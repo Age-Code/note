@@ -1,0 +1,243 @@
+/** 로컬 저장소 조작. 모든 쓰기는 dirty=true로 표시해 다음 동기화에서 올라간다. */
+import { db as defaultDb, tableOf, type ShellDB } from './db';
+import type { Guid, Note, Notebook, SavedSearch, Shortcut, Tag } from '../core/types';
+import { newGuid } from '../core/id';
+import { EMPTY_DOC, summarize } from '../core/content';
+import { assertUniqueName, normalizeNoteTitle, validateName, validateTagName, ValidationError } from '../core/validate';
+import { LIMITS } from '../core/limits';
+import type { AnyEntity, SyncStore } from '../core/sync';
+
+export function createRepo(db: ShellDB = defaultDb) {
+  const now = () => Date.now();
+
+  /** 트랜잭션으로 감싸 동시에 불려도 기본 노트북이 하나만 생긴다. */
+  function ensureDefaultNotebook(): Promise<Notebook> {
+    return db.transaction('rw', db.notebooks, ensureDefaultNotebookTx);
+  }
+  async function ensureDefaultNotebookTx(): Promise<Notebook> {
+    const all = await db.notebooks.toArray();
+    const def = all.find((n) => n.isDefault) ?? all[0];
+    if (def) {
+      if (!def.isDefault) await db.notebooks.update(def.guid, { isDefault: true, dirty: true });
+      return def;
+    }
+    const nb: Notebook = { guid: newGuid(), name: '내 노트북', stack: null, isDefault: true, created: now(), updated: now(), usn: 0, dirty: true };
+    await db.notebooks.add(nb);
+    return nb;
+  }
+
+  async function createNotebook(name: string, stack: string | null = null): Promise<Notebook> {
+    const n = validateName(name, '노트북');
+    assertUniqueName(n, await db.notebooks.toArray(), undefined, '노트북 이름');
+    const nb: Notebook = { guid: newGuid(), name: n, stack: stack ? validateName(stack, '스택') : null, isDefault: false, created: now(), updated: now(), usn: 0, dirty: true };
+    await db.notebooks.add(nb);
+    return nb;
+  }
+
+  async function renameNotebook(guid: Guid, name: string) {
+    const n = validateName(name, '노트북');
+    assertUniqueName(n, await db.notebooks.toArray(), guid, '노트북 이름');
+    await db.notebooks.update(guid, { name: n, updated: now(), dirty: true });
+  }
+
+  async function setNotebookStack(guid: Guid, stack: string | null) {
+    await db.notebooks.update(guid, { stack: stack?.trim() ? validateName(stack, '스택') : null, updated: now(), dirty: true });
+  }
+
+  async function setDefaultNotebook(guid: Guid) {
+    await db.transaction('rw', db.notebooks, async () => {
+      for (const nb of await db.notebooks.toArray()) {
+        if (nb.isDefault !== (nb.guid === guid)) await db.notebooks.update(nb.guid, { isDefault: nb.guid === guid, dirty: true });
+      }
+    });
+  }
+
+  /** 노트북 삭제: 안의 노트는 휴지통으로. 기본 노트북은 지울 수 없다. */
+  async function deleteNotebook(guid: Guid) {
+    const nb = await db.notebooks.get(guid);
+    if (!nb) return;
+    if (nb.isDefault) throw new ValidationError('기본 노트북은 삭제할 수 없습니다. 다른 노트북을 기본으로 지정한 뒤 삭제하세요.');
+    const def = await ensureDefaultNotebook();
+    await db.transaction('rw', db.notes, db.notebooks, db.expunges, async () => {
+      const notes = await db.notes.where('notebookGuid').equals(guid).toArray();
+      for (const n of notes) {
+        // 휴지통 노트도 노트북이 필요하므로 기본 노트북으로 옮긴 뒤 휴지통에 둔다.
+        await db.notes.update(n.guid, { notebookGuid: def.guid, active: false, deleted: n.deleted ?? now(), dirty: true });
+      }
+      await db.notebooks.delete(guid);
+      if (nb.usn > 0) await db.expunges.put({ id: `notebook:${guid}`, kind: 'notebook', guid });
+    });
+  }
+
+  async function createNote(notebookGuid?: Guid, init: Partial<Note> = {}): Promise<Note> {
+    const nbGuid = notebookGuid ?? (await ensureDefaultNotebook()).guid;
+    const content = init.content ?? EMPTY_DOC;
+    const note: Note = {
+      guid: newGuid(), notebookGuid: nbGuid, title: '', content, ...summarize(content),
+      created: now(), updated: now(), deleted: null, active: true, tagGuids: [], attributes: {}, usn: 0, dirty: true,
+      ...init,
+    };
+    await db.notes.add(note);
+    return note;
+  }
+
+  async function updateNoteContent(guid: Guid, content: unknown) {
+    const s = summarize(content);
+    if (s.contentLength > LIMITS.NOTE_CONTENT_MAX) throw new ValidationError('노트가 너무 깁니다.');
+    await db.notes.update(guid, { content, ...s, updated: now(), dirty: true });
+  }
+
+  async function updateNoteTitle(guid: Guid, title: string) {
+    await db.notes.update(guid, { title: normalizeNoteTitle(title), updated: now(), dirty: true });
+  }
+
+  async function moveNote(guid: Guid, notebookGuid: Guid) {
+    await db.notes.update(guid, { notebookGuid, updated: now(), dirty: true });
+  }
+
+  async function duplicateNote(guid: Guid): Promise<Note | undefined> {
+    const n = await db.notes.get(guid);
+    if (!n) return;
+    return createNote(n.notebookGuid, { title: `${n.title || '제목 없음'} 사본`, content: structuredClone(n.content), tagGuids: [...n.tagGuids], attributes: { ...n.attributes } });
+  }
+
+  async function trashNote(guid: Guid) {
+    await db.notes.update(guid, { active: false, deleted: now(), dirty: true });
+  }
+
+  async function restoreNote(guid: Guid) {
+    const n = await db.notes.get(guid);
+    if (!n) return;
+    const nbExists = await db.notebooks.get(n.notebookGuid);
+    await db.notes.update(guid, { active: true, deleted: null, notebookGuid: nbExists ? n.notebookGuid : (await ensureDefaultNotebook()).guid, dirty: true });
+  }
+
+  /** 영구 삭제: 휴지통에 있는 노트만 */
+  async function expungeNote(guid: Guid) {
+    const n = await db.notes.get(guid);
+    if (!n || n.active) return;
+    await db.transaction('rw', db.notes, db.expunges, async () => {
+      await db.notes.delete(guid);
+      if (n.usn > 0) await db.expunges.put({ id: `note:${guid}`, kind: 'note', guid });
+    });
+  }
+
+  async function emptyTrash() {
+    const trashed = await db.notes.filter((n) => !n.active).toArray();
+    for (const n of trashed) await expungeNote(n.guid);
+  }
+
+  async function createTag(name: string, parentGuid: Guid | null = null): Promise<Tag> {
+    const n = validateTagName(name);
+    assertUniqueName(n, await db.tags.toArray(), undefined, '태그');
+    const tag: Tag = { guid: newGuid(), name: n, parentGuid, usn: 0, dirty: true };
+    await db.tags.add(tag);
+    return tag;
+  }
+
+  async function renameTag(guid: Guid, name: string) {
+    const n = validateTagName(name);
+    assertUniqueName(n, await db.tags.toArray(), guid, '태그');
+    await db.tags.update(guid, { name: n, dirty: true });
+  }
+
+  async function setTagParent(guid: Guid, parentGuid: Guid | null) {
+    // 순환 방지
+    let p = parentGuid;
+    while (p) {
+      if (p === guid) throw new ValidationError('태그를 자기 하위로 옮길 수 없습니다.');
+      p = (await db.tags.get(p))?.parentGuid ?? null;
+    }
+    await db.tags.update(guid, { parentGuid, dirty: true });
+  }
+
+  /** 태그 삭제: 노트에서 떼고, 하위 태그는 한 단계 위로 올린다. */
+  async function deleteTag(guid: Guid) {
+    const tag = await db.tags.get(guid);
+    if (!tag) return;
+    await db.transaction('rw', db.tags, db.notes, db.expunges, async () => {
+      for (const n of await db.notes.where('tagGuids').equals(guid).toArray()) {
+        await db.notes.update(n.guid, { tagGuids: n.tagGuids.filter((t) => t !== guid), dirty: true });
+      }
+      for (const child of await db.tags.where('parentGuid').equals(guid).toArray()) {
+        await db.tags.update(child.guid, { parentGuid: tag.parentGuid, dirty: true });
+      }
+      await db.tags.delete(guid);
+      if (tag.usn > 0) await db.expunges.put({ id: `tag:${guid}`, kind: 'tag', guid });
+    });
+  }
+
+  /** 이름으로 태그를 붙인다(없으면 만든다). */
+  async function addTagToNote(noteGuid: Guid, tagName: string) {
+    const n = validateTagName(tagName);
+    const tags = await db.tags.toArray();
+    const tag = tags.find((t) => t.name.toLocaleLowerCase() === n.toLocaleLowerCase()) ?? (await createTag(n));
+    const note = await db.notes.get(noteGuid);
+    if (!note || note.tagGuids.includes(tag.guid)) return;
+    if (note.tagGuids.length >= LIMITS.NOTE_TAGS_MAX) throw new ValidationError(`노트당 태그는 ${LIMITS.NOTE_TAGS_MAX}개까지입니다.`);
+    await db.notes.update(noteGuid, { tagGuids: [...note.tagGuids, tag.guid], dirty: true });
+  }
+
+  async function removeTagFromNote(noteGuid: Guid, tagGuid: Guid) {
+    const note = await db.notes.get(noteGuid);
+    if (!note) return;
+    await db.notes.update(noteGuid, { tagGuids: note.tagGuids.filter((t) => t !== tagGuid), dirty: true });
+  }
+
+  async function saveSearch(name: string, query: string): Promise<SavedSearch> {
+    const n = validateName(name, '저장된 검색');
+    const all = await db.searches.toArray();
+    assertUniqueName(n, all, undefined, '검색 이름');
+    if (all.length >= LIMITS.USER_SAVED_SEARCHES_MAX) throw new ValidationError('저장된 검색은 100개까지입니다.');
+    const s: SavedSearch = { guid: newGuid(), name: n, query: query.slice(0, LIMITS.SEARCH_QUERY_MAX), usn: 0, dirty: true };
+    await db.searches.add(s);
+    return s;
+  }
+
+  async function deleteSearch(guid: Guid) {
+    const s = await db.searches.get(guid);
+    await db.searches.delete(guid);
+    if (s && s.usn > 0) await db.expunges.put({ id: `search:${guid}`, kind: 'search', guid });
+  }
+
+  async function getShortcuts(): Promise<Shortcut[]> {
+    return ((await db.meta.get('shortcuts'))?.value as Shortcut[]) ?? [];
+  }
+
+  async function toggleShortcut(sc: Shortcut) {
+    const list = await getShortcuts();
+    const has = list.some((s) => s.kind === sc.kind && s.id === sc.id);
+    if (!has && list.length >= LIMITS.SHORTCUTS_MAX) throw new ValidationError('바로가기는 250개까지입니다.');
+    await db.meta.put({ key: 'shortcuts', value: has ? list.filter((s) => !(s.kind === sc.kind && s.id === sc.id)) : [...list, sc] });
+  }
+
+  return {
+    ensureDefaultNotebook, createNotebook, renameNotebook, setNotebookStack, setDefaultNotebook, deleteNotebook,
+    createNote, updateNoteContent, updateNoteTitle, moveNote, duplicateNote, trashNote, restoreNote, expungeNote, emptyTrash,
+    createTag, renameTag, setTagParent, deleteTag, addTagToNote, removeTagFromNote,
+    saveSearch, deleteSearch, getShortcuts, toggleShortcut,
+  };
+}
+
+export const repo = createRepo();
+
+/** Dexie를 동기화 저장소로 */
+export function dexieSyncStore(d: ShellDB = defaultDb): SyncStore {
+  return {
+    async getLastUsn() { return ((await d.meta.get('lastUsn'))?.value as number) ?? 0; },
+    async getLastSyncTime() { return ((await d.meta.get('lastSync'))?.value as number) ?? 0; },
+    async setSyncMark(usn, time) { await d.meta.bulkPut([{ key: 'lastUsn', value: usn }, { key: 'lastSync', value: time }]); },
+    async get(kind, guid) { return tableOf(d, kind).get(guid); },
+    async dirty() {
+      const kinds = ['notebook', 'tag', 'search', 'note'] as const;
+      const out: { kind: (typeof kinds)[number]; entity: AnyEntity }[] = [];
+      for (const k of kinds) for (const e of await tableOf(d, k).filter((x: AnyEntity) => x.dirty).toArray()) out.push({ kind: k, entity: e });
+      return out;
+    },
+    async putClean(kind, entity) { await tableOf(d, kind).put({ ...entity, dirty: false }); },
+    async addLocal(kind, entity) { await tableOf(d, kind).put({ ...entity, dirty: true }); },
+    async remove(kind, guid) { await tableOf(d, kind).delete(guid); },
+    async pendingExpunges() { return (await d.expunges.toArray()).map(({ kind, guid }) => ({ kind, guid })); },
+    async clearExpunge(kind, guid) { await d.expunges.delete(`${kind}:${guid}`); },
+  };
+}

@@ -1,0 +1,176 @@
+import { useLiveQuery } from 'dexie-react-hooks';
+import { useMemo } from 'react';
+import { ArrowDownWideNarrow, LayoutGrid, List, Save } from 'lucide-react';
+import { db } from '../db/db';
+import { repo } from '../db/repo';
+import type { Note } from '../core/types';
+import { matchNote, parseQuery } from '../core/search';
+import { useDialogs, useSafe } from './dialogs';
+import { Menu } from './Menu';
+import { relTime, type ListMode, type SortKey, type View } from './view';
+
+interface Props {
+  view: View;
+  selected: string | null;
+  onSelect(guid: string | null): void;
+  sort: SortKey;
+  setSort(s: SortKey): void;
+  mode: ListMode;
+  setMode(m: ListMode): void;
+}
+
+const SORT_LABEL: Record<SortKey, string> = { updated: '수정한 날짜', created: '만든 날짜', title: '제목' };
+
+export function useVisibleNotes(view: View, sort: SortKey) {
+  const data = useLiveQuery(async () => ({
+    notes: await db.notes.toArray(),
+    notebooks: await db.notebooks.toArray(),
+    tags: await db.tags.toArray(),
+  }), []);
+  return useMemo(() => {
+    if (!data) return { notes: [] as Note[], data };
+    const nbMap = new Map(data.notebooks.map((n) => [n.guid, n]));
+    const tagMap = new Map(data.tags.map((t) => [t.guid, t]));
+    let list: Note[];
+    switch (view.type) {
+      case 'trash':
+        list = data.notes.filter((n) => !n.active);
+        break;
+      case 'notebook':
+        list = data.notes.filter((n) => n.active && n.notebookGuid === view.guid);
+        break;
+      case 'stack':
+        list = data.notes.filter((n) => n.active && nbMap.get(n.notebookGuid)?.stack === view.name);
+        break;
+      case 'tag': {
+        // 하위 태그의 노트도 포함
+        const ids = new Set([view.guid]);
+        let grew = true;
+        while (grew) {
+          grew = false;
+          for (const t of data.tags) if (t.parentGuid && ids.has(t.parentGuid) && !ids.has(t.guid)) { ids.add(t.guid); grew = true; }
+        }
+        list = data.notes.filter((n) => n.active && n.tagGuids.some((g) => ids.has(g)));
+        break;
+      }
+      case 'search': {
+        const q = parseQuery(view.query);
+        const ctx = {
+          now: Date.now(),
+          notebookName: (g: string) => nbMap.get(g)?.name ?? '',
+          notebookStack: (g: string) => nbMap.get(g)?.stack ?? null,
+          tagName: (g: string) => tagMap.get(g)?.name ?? '',
+        };
+        list = data.notes.filter((n) => n.active && matchNote(q, n, ctx));
+        break;
+      }
+      default:
+        list = data.notes.filter((n) => n.active);
+    }
+    const cmp: Record<SortKey, (a: Note, b: Note) => number> = {
+      updated: (a, b) => b.updated - a.updated,
+      created: (a, b) => b.created - a.created,
+      title: (a, b) => (a.title || '제목 없음').localeCompare(b.title || '제목 없음'),
+    };
+    if (view.type === 'trash') list.sort((a, b) => (b.deleted ?? 0) - (a.deleted ?? 0));
+    else list.sort(cmp[sort]);
+    return { notes: list, data };
+  }, [data, view, sort]);
+}
+
+export function NoteList({ view, selected, onSelect, sort, setSort, mode, setMode }: Props) {
+  const { notes, data } = useVisibleNotes(view, sort);
+  const { prompt, confirm } = useDialogs();
+  const safe = useSafe();
+  const nbName = (g: string) => data?.notebooks.find((n) => n.guid === g)?.name ?? '';
+
+  const title =
+    view.type === 'all' ? '노트'
+    : view.type === 'trash' ? '휴지통'
+    : view.type === 'notebook' ? nbName(view.guid)
+    : view.type === 'stack' ? view.name
+    : view.type === 'tag' ? `# ${data?.tags.find((t) => t.guid === view.guid)?.name ?? ''}`
+    : '검색 결과';
+
+  const highlightWords = view.type === 'search' ? parseQuery(view.query).terms.filter((t) => t.kind === 'word' && !t.negate).map((t) => t.value.replace(/\*$/, '')) : [];
+
+  return (
+    <section className="flex w-[348px] shrink-0 flex-col border-r border-line">
+      <header className="px-3 pb-2 pt-[18px]">
+        <div className="flex items-baseline gap-2 px-1">
+          <h1 className="truncate text-[22px] font-semibold leading-7 text-ink">{title}</h1>
+          <span className="text-[14px] text-ink-2">{notes.length}</span>
+        </div>
+        {view.type === 'search' && <p className="mt-1 truncate px-1 text-[12px] text-ink-2">{view.query}</p>}
+        <div className="mt-3 flex items-center justify-end gap-1">
+          {view.type === 'search' && !view.savedGuid && (
+            <button
+              onClick={async () => { const n = await prompt({ title: '검색 저장', label: '이름', initial: view.query }); if (n) safe(() => repo.saveSearch(n, view.query)); }}
+              className="mr-auto flex h-7 items-center gap-1 rounded-md px-2 text-[12px] text-ink-2 hover:bg-surface hover:text-ink"
+            >
+              <Save size={14} /> 검색 저장
+            </button>
+          )}
+          {view.type === 'trash' && notes.length > 0 && (
+            <button
+              onClick={async () => {
+                if (await confirm({ title: '휴지통 비우기', body: `노트 ${notes.length}개를 영구 삭제합니다. 되돌릴 수 없습니다.`, confirmText: '영구 삭제', danger: true })) {
+                  await safe(() => repo.emptyTrash());
+                  onSelect(null);
+                }
+              }}
+              className="mr-auto h-7 rounded-md px-2 text-[12px] font-medium text-danger hover:bg-surface"
+            >
+              휴지통 비우기
+            </button>
+          )}
+          {view.type !== 'trash' && (
+            <Menu label="정렬" trigger={<span className="flex items-center gap-1 px-1 text-[12px]"><ArrowDownWideNarrow size={15} /> {SORT_LABEL[sort]}</span>}
+              items={(Object.keys(SORT_LABEL) as SortKey[]).map((k) => ({ label: (k === sort ? '✓ ' : '   ') + SORT_LABEL[k], onSelect: () => setSort(k) }))} />
+          )}
+          <button title={mode === 'snippets' ? '카드 보기' : '스니펫 보기'} onClick={() => setMode(mode === 'snippets' ? 'cards' : 'snippets')} className="flex h-7 w-7 items-center justify-center rounded-md text-ink-2 hover:bg-surface hover:text-ink">
+            {mode === 'snippets' ? <LayoutGrid size={15} /> : <List size={15} />}
+          </button>
+        </div>
+      </header>
+
+      <div className={`flex-1 overflow-y-auto px-3 pb-4 ${mode === 'cards' ? 'grid auto-rows-min grid-cols-2 gap-2' : 'flex flex-col gap-2'}`}>
+        {notes.length === 0 && (
+          <div className="col-span-2 mt-16 px-6 text-center">
+            <p className="text-[14px] font-semibold text-ink">{view.type === 'trash' ? '휴지통이 비어 있습니다' : view.type === 'search' ? '찾는 노트가 없습니다' : '첫 노트를 만들어 보세요'}</p>
+            {view.type === 'search' && <p className="mt-2 text-[12px] leading-5 text-ink-2">intitle: notebook: stack: tag: created:day-7 todo:false any: "구절" -제외 단어*</p>}
+          </div>
+        )}
+        {notes.map((n) => (
+          <button
+            key={n.guid}
+            onClick={() => onSelect(n.guid)}
+            className={`rounded-lg border p-3 pb-4 text-left transition-colors ${selected === n.guid ? 'border-accent bg-editor' : 'border-transparent bg-editor hover:border-line'} ${mode === 'cards' ? 'min-h-[150px]' : ''}`}
+          >
+            <div className="mb-1 truncate text-[12px] font-medium text-ink-2">
+              {nbName(n.notebookGuid)} • {view.type === 'trash' && n.deleted ? `${relTime(n.deleted)} 삭제` : relTime(sort === 'created' ? n.created : n.updated)}
+            </div>
+            <div className="truncate text-[13px] font-semibold text-ink">{n.title || '제목 없음'}</div>
+            <p className={`mt-1 text-[13px] leading-[18px] text-ink-2 ${mode === 'cards' ? 'line-clamp-5' : 'line-clamp-2'}`}>
+              <Highlight text={n.contentText.slice(0, 300) || ' '} words={highlightWords} />
+            </p>
+            {n.tagGuids.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-1">
+                {n.tagGuids.slice(0, 3).map((g) => (
+                  <span key={g} className="rounded-full bg-surface px-2 py-0.5 text-[11px] text-ink-2">{data?.tags.find((t) => t.guid === g)?.name}</span>
+                ))}
+                {n.tagGuids.length > 3 && <span className="text-[11px] text-ink-3">+{n.tagGuids.length - 3}</span>}
+              </div>
+            )}
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function Highlight({ text, words }: { text: string; words: string[] }) {
+  if (!words.length) return <>{text}</>;
+  const re = new RegExp(`(${words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'gi');
+  return <>{text.split(re).map((part, i) => (i % 2 ? <mark key={i} className="sn-hit">{part}</mark> : part))}</>;
+}

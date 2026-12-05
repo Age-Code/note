@@ -1,0 +1,79 @@
+/**
+ * 데이터 모델 — 구현 명세 ① (EDAM Types.thrift) 기준.
+ * - 스택은 별도 엔티티가 아니라 Notebook.stack 문자열이다.
+ * - 휴지통은 Note.active=false + deleted 시각이다.
+ * - 리마인더·출처(web.clip 등)는 NoteAttributes에 둔다.
+ * - usn: 서버가 매긴 마지막 변경 번호(아직 올리지 않았으면 0). dirty: 로컬에서 바뀌어 올려야 함.
+ */
+export type Guid = string;
+export type Timestamp = number; // 1970-01-01 UTC 기준 ms
+
+export interface SyncFields {
+  usn: number;
+  dirty: boolean;
+}
+
+export interface Notebook extends SyncFields {
+  guid: Guid;
+  name: string;
+  stack: string | null;
+  isDefault: boolean;
+  created: Timestamp;
+  updated: Timestamp;
+}
+
+export interface NoteAttributes {
+  subjectDate?: Timestamp;
+  author?: string;
+  source?: string; // web.clip, mail.smtp, mobile.*, enex.import …
+  sourceURL?: string;
+  sourceApplication?: string;
+  reminderTime?: Timestamp;
+  reminderOrder?: Timestamp;
+  reminderDoneTime?: Timestamp;
+  placeName?: string;
+  conflictSourceNoteGuid?: Guid;
+  lastEditedBy?: string;
+}
+
+export interface Note extends SyncFields {
+  guid: Guid;
+  notebookGuid: Guid;
+  title: string;
+  /** 에디터(Tiptap/ProseMirror) JSON 문서. ENML은 ENEX 가져오기·내보내기 때만 변환한다. */
+  content: unknown;
+  /** 검색·스니펫용 평문 */
+  contentText: string;
+  contentHash: string; // contentText 기준 MD5 (16진)
+  contentLength: number;
+  created: Timestamp;
+  updated: Timestamp;
+  deleted: Timestamp | null;
+  active: boolean;
+  tagGuids: Guid[];
+  attributes: NoteAttributes;
+  /** 체크리스트 상태 요약 — todo: 검색용 */
+  hasTodo: boolean;
+  hasCheckedTodo: boolean;
+  hasUncheckedTodo: boolean;
+}
+
+export interface Tag extends SyncFields {
+  guid: Guid;
+  name: string;
+  parentGuid: Guid | null;
+}
+
+export interface SavedSearch extends SyncFields {
+  guid: Guid;
+  name: string;
+  query: string;
+}
+
+export type ShortcutKind = 'note' | 'notebook' | 'tag' | 'search' | 'stack';
+export interface Shortcut {
+  kind: ShortcutKind;
+  id: string;
+}
+
+export type EntityKind = 'note' | 'notebook' | 'tag' | 'search';

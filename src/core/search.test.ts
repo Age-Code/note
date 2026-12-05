@@ -1,0 +1,62 @@
+import { describe, expect, it } from 'vitest';
+import { matchNote, parseQuery, resolveDate, tokenize } from './search';
+import type { Note } from './types';
+
+const NOW = new Date(2026, 11, 5, 12).getTime(); // 2026-12-05 (토)
+const DAY = 86_400_000;
+const base: Note = {
+  guid: 'n', notebookGuid: 'work', title: '주간 회의록', content: null,
+  contentText: '예산 검토와 Evernote 이전 계획', contentHash: '', contentLength: 0,
+  created: NOW - 3 * DAY, updated: NOW - DAY, deleted: null, active: true,
+  tagGuids: ['t1'], attributes: {}, hasTodo: true, hasCheckedTodo: false, hasUncheckedTodo: true, usn: 0, dirty: false,
+};
+const ctx = {
+  now: NOW,
+  notebookName: (g: string) => ({ work: '업무', home: '집' })[g] ?? '',
+  notebookStack: (g: string) => (g === 'work' ? '회사' : null),
+  tagName: (g: string) => ({ t1: '회의', t2: '완료' })[g] ?? '',
+};
+const m = (q: string, n: Partial<Note> = {}) => matchNote(parseQuery(q), { ...base, ...n }, ctx);
+
+describe('검색 문법', () => {
+  it('따옴표 안 공백을 유지한다', () => {
+    expect(tokenize('notebook:"내 업무" 회의')).toEqual(['notebook:"내 업무"', '회의']);
+  });
+  it('단어는 모두 포함(AND), 대소문자 무시', () => {
+    expect(m('예산 evernote')).toBe(true);
+    expect(m('예산 여행')).toBe(false);
+  });
+  it('구절·접두어·제외', () => {
+    expect(m('"이전 계획"')).toBe(true);
+    expect(m('"계획 이전"')).toBe(false);
+    expect(m('Ever*')).toBe(true);
+    expect(m('-예산')).toBe(false);
+  });
+  it('any: 는 OR', () => {
+    expect(m('any: 여행 예산')).toBe(true);
+    expect(m('any: 여행 휴가')).toBe(false);
+  });
+  it('intitle / notebook / stack / tag', () => {
+    expect(m('intitle:회의')).toBe(true);
+    expect(m('intitle:예산')).toBe(false);
+    expect(m('notebook:업무')).toBe(true);
+    expect(m('notebook:집')).toBe(false);
+    expect(m('stack:회사')).toBe(true);
+    expect(m('tag:회의 -tag:완료')).toBe(true);
+    expect(m('tag:*')).toBe(true);
+    expect(m('-tag:*')).toBe(false);
+  });
+  it('created / updated 상대·절대 날짜', () => {
+    expect(m('created:day-2')).toBe(false);
+    expect(m('created:day-3')).toBe(true);
+    expect(m('updated:day-1')).toBe(true);
+    expect(m('created:20261201')).toBe(true);
+    expect(m('created:20261203')).toBe(false);
+    expect(resolveDate('month', NOW)).toBe(new Date(2026, 11, 1).getTime());
+  });
+  it('todo:', () => {
+    expect(m('todo:false')).toBe(true);
+    expect(m('todo:true')).toBe(false);
+    expect(m('todo:*')).toBe(true);
+  });
+});

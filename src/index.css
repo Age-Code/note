@@ -1,0 +1,199 @@
+@import 'tailwindcss';
+
+/*
+ * 디자인 토큰 — 회색 단계와 크기는 구현 명세 ④ 웹 실측(다크)값, 브랜드 색만 Shellnote 색으로 바꿈.
+ * 라이트 테마 회색은 명세 ⑤ 스크린샷 추정값과 계정 페이지 실측값으로 채운 추정이다.
+ */
+:root,
+[data-theme='dark'] {
+  --app: #262626;
+  --panel: #1a1a1a;
+  --editor: #141414;
+  --surface: #343332;
+  --line: #41403f;
+  --ink: #f9f8f8;
+  --body: #e6e6e6;
+  --ink-2: #b3b2b1;
+  --ink-menu: #cdcccb;
+  --ink-3: #837f7e;
+  --accent: #2fa4b8;
+  --primary: #f2673f;
+  --on-primary: #141414;
+  --link: #3fb6ca;
+  --danger: #ff6b5e;
+  color-scheme: dark;
+}
+[data-theme='light'] {
+  --app: #f4f4f4;
+  --panel: #ffffff;
+  --editor: #ffffff;
+  --surface: #ececec;
+  --line: #dedede;
+  --ink: #262626;
+  --body: #262626;
+  --ink-2: #737373;
+  --ink-menu: #404040;
+  --ink-3: #a6a6a6;
+  --accent: #1f8a9c;
+  --primary: #f2673f;
+  --on-primary: #141414;
+  --link: #2386a0;
+  --danger: #d93a2b;
+  color-scheme: light;
+}
+
+@theme {
+  --color-app: var(--app);
+  --color-panel: var(--panel);
+  --color-editor: var(--editor);
+  --color-surface: var(--surface);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-body: var(--body);
+  --color-ink-2: var(--ink-2);
+  --color-ink-menu: var(--ink-menu);
+  --color-ink-3: var(--ink-3);
+  --color-accent: var(--accent);
+  --color-primary: var(--primary);
+  --color-on-primary: var(--on-primary);
+  --color-link: var(--link);
+  --color-danger: var(--danger);
+  --font-sans: 'Inter', 'Pretendard', system-ui, -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+  --shadow-pop: rgba(0, 0, 21, 0.12) 0 8px 24px -8px, rgba(0, 0, 21, 0.04) 0 14px 40px -8px;
+  --shadow-modal: rgba(0, 0, 21, 0.18) 0 20px 40px -5px;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+body {
+  margin: 0;
+  background: var(--app);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+}
+button {
+  cursor: pointer;
+}
+
+/* 에디터 본문 — 명세 ④ 타이포그래피 */
+.sn-prose {
+  color: var(--body);
+  font-size: 16px;
+  line-height: 24px;
+  outline: none;
+  min-height: 60vh;
+}
+.sn-prose p {
+  padding: 4px 0;
+  margin: 0;
+}
+.sn-prose h1 {
+  font-size: 30px;
+  line-height: 36px;
+  font-weight: 600;
+  margin: 28px 0 0;
+  padding: 4px 0 6px;
+  color: var(--ink);
+}
+.sn-prose h2 {
+  font-size: 24px;
+  line-height: 30px;
+  font-weight: 600;
+  margin: 24px 0 0;
+  color: var(--ink);
+}
+.sn-prose h3 {
+  font-size: 18px;
+  line-height: 23.4px;
+  font-weight: 600;
+  margin: 20px 0 0;
+  color: var(--ink);
+}
+.sn-prose > :first-child {
+  margin-top: 0;
+}
+.sn-prose ul,
+.sn-prose ol {
+  padding-left: 24px;
+  margin: 4px 0;
+}
+.sn-prose ul {
+  list-style: disc;
+}
+.sn-prose ol {
+  list-style: decimal;
+}
+.sn-prose blockquote {
+  margin: 8px 0;
+  border-left: 2px solid var(--ink-menu);
+  padding-left: 16px;
+}
+.sn-prose code {
+  background: var(--surface);
+  border-radius: 4px;
+  padding: 1px 4px;
+  font-size: 0.9em;
+}
+.sn-prose pre {
+  background: var(--surface);
+  border-radius: 8px;
+  padding: 12px 16px;
+  margin: 8px 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 14px;
+  overflow-x: auto;
+}
+.sn-prose pre code {
+  background: none;
+  padding: 0;
+}
+.sn-prose hr {
+  border: none;
+  border-top: 1px solid var(--line);
+  margin: 16px 0;
+}
+.sn-prose a {
+  color: var(--link);
+  text-decoration: underline;
+}
+.sn-prose ul[data-type='taskList'] {
+  list-style: none;
+  padding-left: 2px;
+}
+.sn-prose ul[data-type='taskList'] li {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.sn-prose ul[data-type='taskList'] li > label {
+  margin-top: 8px;
+}
+.sn-prose ul[data-type='taskList'] li > label input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}
+.sn-prose ul[data-type='taskList'] li > div {
+  flex: 1;
+}
+.sn-prose ul[data-type='taskList'] li[data-checked='true'] > div {
+  text-decoration: line-through;
+  color: var(--ink-3);
+}
+.sn-prose p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  color: #737373;
+  float: left;
+  height: 0;
+  pointer-events: none;
+}
+mark.sn-hit {
+  background: #ffe066;
+  color: #141414;
+  border-radius: 2px;
+}
