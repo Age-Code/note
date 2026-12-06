@@ -128,6 +128,15 @@ function EditorInner({ note, focusTitle, onClosed }: { note: Note; focusTitle: b
   });
   const editorRef = useRef<TEditor | null>(null);
   editorRef.current = editor;
+
+  // 다른 기기에서 고친 내용이 동기화로 들어오면, 이 화면에서 고치는 중이 아닐 때만 반영한다.
+  useEffect(() => {
+    if (note.dirty || Object.keys(pending.current).length) return;
+    if (note.title !== title) setTitle(note.title);
+    if (editor && JSON.stringify(editor.getJSON()) !== JSON.stringify(note.content)) {
+      editor.commands.setContent(note.content as object, { emitUpdate: false });
+    }
+  }, [note.usn, note.dirty, note.title, note.content, editor]);
   const hostRef = useRef<HTMLDivElement>(null);
 
   const nb = notebooks.find((n) => n.guid === note.notebookGuid);

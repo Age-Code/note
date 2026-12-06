@@ -1,9 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Loader2 } from 'lucide-react';
 import { Sidebar, SidebarRail } from './ui/Sidebar';
 import { NoteList, useVisibleNotes } from './ui/NoteList';
 import { Empty, NoteEditor } from './ui/Editor';
-import { DialogProvider } from './ui/dialogs';
-import { repo } from './db/repo';
+import { DialogProvider, useDialogs } from './ui/dialogs';
+import { AuthScreen } from './ui/AuthScreen';
+import type { Account } from './ui/Account';
+import { claimLocalData, clearLocalData, pendingChanges, repo } from './db/repo';
+import { supabase, supabaseSyncServer } from './db/supabase';
+import { SyncController } from './db/syncController';
+import { authMessage, signOut, useAuth } from './db/auth';
 import type { ListMode, SortKey, View } from './ui/view';
 
 type Theme = 'dark' | 'light';
@@ -24,13 +30,86 @@ const useStored = <T,>(k: string, d: T) => {
 export default function App() {
   return (
     <DialogProvider>
-      <Shell />
+      <Gate />
     </DialogProvider>
   );
 }
 
-function Shell() {
+/**
+ * 로그인 관문. 서버 설정이 없으면 예전처럼 이 브라우저에만 저장한다.
+ * 설정이 있으면 로그인하거나 '로그인 없이 쓰기'를 고른다. 로그인 전에 쓴 노트는 처음 로그인한 계정으로 올라간다.
+ */
+function Gate() {
   const [theme, setTheme] = useStored<Theme>('theme', window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+  const [guest, setGuest] = useStored('guest', false);
+  const auth = useAuth();
+  const { confirm, toast } = useDialogs();
+  const userId = auth.session?.user.id ?? null;
+  const [claimed, setClaimed] = useState<string | null>(null);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
+
+  // 로컬 사본을 이 계정 것으로 맞춘 뒤에 앱을 연다
+  useEffect(() => {
+    if (!userId) return setClaimed(null);
+    let live = true;
+    claimLocalData(userId).then(() => live && setClaimed(userId));
+    return () => { live = false; };
+  }, [userId]);
+
+  const controller = useMemo(() => (userId && supabase ? new SyncController(supabaseSyncServer(supabase)) : null), [userId]);
+  useEffect(() => {
+    if (!controller || claimed !== userId) return;
+    controller.start();
+    return () => controller.stop();
+  }, [controller, claimed, userId]);
+
+  const doSignOut = async () => {
+    if (!controller) return;
+    await controller.syncNow();
+    const pending = await pendingChanges();
+    if (pending > 0) {
+      const ok = await confirm({
+        title: '아직 올리지 못한 변경이 있습니다',
+        body: `서버에 올라가지 않은 변경 ${pending}개가 있습니다. 지금 로그아웃하면 이 변경은 사라집니다. 인터넷 연결을 확인한 뒤 다시 시도하는 것을 권합니다.`,
+        confirmText: '그래도 로그아웃',
+        danger: true,
+      });
+      if (!ok) return;
+    }
+    controller.stop();
+    try {
+      await clearLocalData();
+      await signOut();
+      setGuest(false);
+    } catch (e) {
+      toast(authMessage(e));
+    }
+  };
+
+  const toggleTheme = () => setTheme(theme === 'dark' ? 'light' : 'dark');
+
+  if (!auth.configured) return <Shell theme={theme} toggleTheme={toggleTheme} account={{ kind: 'local' }} />;
+  if (auth.loading || (userId && claimed !== userId)) return <Splash />;
+  if (auth.recovery) return <AuthScreen initial="newPassword" onDone={() => { auth.endRecovery(); toast('비밀번호를 바꿨습니다.'); }} />;
+  if (!auth.session || !controller) {
+    if (guest) return <Shell theme={theme} toggleTheme={toggleTheme} account={{ kind: 'guest', onSignIn: () => setGuest(false) }} />;
+    return <AuthScreen onGuest={() => setGuest(true)} />;
+  }
+  return <Shell theme={theme} toggleTheme={toggleTheme} account={{ kind: 'user', email: auth.session.user.email ?? '', controller, onSignOut: doSignOut }} />;
+}
+
+function Splash() {
+  return (
+    <div className="flex h-full items-center justify-center bg-app text-ink-2">
+      <Loader2 size={20} className="animate-spin" />
+    </div>
+  );
+}
+
+function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): void; account: Account }) {
   const [view, setViewRaw] = useState<View>({ type: 'all' });
   const [selected, setSelected] = useState<string | null>(null);
   const [sort, setSort] = useStored<SortKey>('sort', 'updated');
@@ -39,10 +118,6 @@ function Shell() {
   const [collapsed, setCollapsed] = useStored('collapsed', false);
   const searchRef = useRef<HTMLInputElement>(null);
   const { notes } = useVisibleNotes(view, sort);
-
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-  }, [theme]);
 
   useEffect(() => {
     repo.ensureDefaultNotebook();
@@ -114,7 +189,7 @@ function Shell() {
       {collapsed ? (
         <SidebarRail onExpand={() => setCollapsed(false)} onNewNote={newNote} onSearch={() => { setCollapsed(false); setTimeout(() => searchRef.current?.focus()); }} />
       ) : (
-        <Sidebar ref={searchRef} view={view} setView={setView} onNewNote={newNote} theme={theme} toggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')} query={query} setQuery={setQuery} onCollapse={() => setCollapsed(true)} />
+        <Sidebar ref={searchRef} view={view} setView={setView} onNewNote={newNote} theme={theme} toggleTheme={toggleTheme} account={account} query={query} setQuery={setQuery} onCollapse={() => setCollapsed(true)} />
       )}
       <main className="my-2 mr-2 flex min-w-0 flex-1 overflow-hidden rounded-lg bg-panel shadow-pop">
         <NoteList view={view} selected={selected} onSelect={setSelected} sort={sort} setSort={setSort} mode={mode} setMode={setMode} onNewNote={newNote} />

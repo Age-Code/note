@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { NoteDB } from './db';
-import { createRepo, dexieSyncStore } from './repo';
+import { claimLocalData, createRepo, dexieSyncStore, pendingChanges } from './repo';
 import { MemorySyncServer, runSync } from '../core/sync';
 
 let db: NoteDB;
@@ -89,5 +89,58 @@ describe('동시 호출', () => {
   it('기본 노트북을 동시에 요청해도 하나만 만든다', async () => {
     await Promise.all([repo.ensureDefaultNotebook(), repo.ensureDefaultNotebook(), repo.createNote()]);
     expect(await db.notebooks.count()).toBe(1);
+  });
+});
+
+describe('로그인과 기기 사이 동기화', () => {
+  const device = () => {
+    const d = new NoteDB(`t-${Math.random()}`);
+    return { d, r: createRepo(d), store: dexieSyncStore(d) };
+  };
+
+  it('새 기기에서 자동으로 만든 기본 노트북은 서버의 기본 노트북과 합쳐진다', async () => {
+    const server = new MemorySyncServer();
+    const a = device();
+    const nbA = await a.r.ensureDefaultNotebook();
+    await a.r.createNote(nbA.guid, { title: '첫 기기 노트' });
+    await runSync(a.store, server);
+
+    const b = device();
+    await b.r.ensureDefaultNotebook(); // 앱을 열면 바로 생김
+    await runSync(b.store, server);
+    const nbs = await b.d.notebooks.toArray();
+    expect(nbs).toHaveLength(1);
+    expect(nbs[0].guid).toBe(nbA.guid);
+    expect(server.updateCount).toBe(2); // 빈 노트북은 서버에 올라가지 않음
+  });
+
+  it('로그인 전에 쓴 노트는 기존 계정의 기본 노트북으로 합쳐진다', async () => {
+    const server = new MemorySyncServer();
+    const a = device();
+    const nbA = await a.r.ensureDefaultNotebook();
+    await runSync(a.store, server);
+
+    const guest = device();
+    const g = await guest.r.ensureDefaultNotebook();
+    const n = await guest.r.createNote(g.guid, { title: '로그인 전 노트' });
+    expect(await claimLocalData('user-1', guest.d)).toBe(false);
+    await runSync(guest.store, server);
+    expect(await guest.d.notebooks.count()).toBe(1);
+    expect((await guest.d.notes.get(n.guid))!.notebookGuid).toBe(nbA.guid);
+    expect(await pendingChanges(guest.d)).toBe(0);
+
+    await runSync(a.store, server);
+    expect((await a.d.notes.get(n.guid))!.title).toBe('로그인 전 노트');
+  });
+
+  it('다른 계정으로 로그인하면 이전 계정의 사본을 지운다', async () => {
+    const x = device();
+    await claimLocalData('user-1', x.d);
+    await x.r.createNote(undefined, { title: '1번 계정 노트' });
+    expect(await claimLocalData('user-1', x.d)).toBe(false);
+    expect(await x.d.notes.count()).toBe(1);
+    expect(await claimLocalData('user-2', x.d)).toBe(true);
+    expect(await x.d.notes.count()).toBe(0);
+    expect((await x.d.meta.get('owner'))?.value).toBe('user-2');
   });
 });

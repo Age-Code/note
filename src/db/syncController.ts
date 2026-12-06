@@ -1,0 +1,127 @@
+/**
+ * 언제 동기화할지 정한다: 로그인 직후, 로컬 변경 2초 뒤, 30초마다, 창으로 돌아왔을 때, 다시 온라인이 됐을 때.
+ * 실패하면 30초부터 최대 5분까지 간격을 늘려 다시 시도한다.
+ */
+import { runSync, type SyncReport, type SyncServer } from '../core/sync';
+import { db as defaultDb, type NoteDB } from './db';
+import { dexieSyncStore, pendingChanges } from './repo';
+
+export type SyncPhase = 'idle' | 'syncing' | 'offline' | 'error';
+export interface SyncStatus {
+  phase: SyncPhase;
+  lastSync: number | null;
+  pending: number;
+  error: string | null;
+  lastReport: SyncReport | null;
+}
+
+const EDIT_DELAY = 2000;
+const POLL = 30_000;
+const MAX_BACKOFF = 5 * 60_000;
+
+export class SyncController {
+  status: SyncStatus = { phase: 'idle', lastSync: null, pending: 0, error: null, lastReport: null };
+  private listeners = new Set<(s: SyncStatus) => void>();
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private poll: ReturnType<typeof setInterval> | null = null;
+  private running: Promise<void> | null = null;
+  private again = false;
+  private failures = 0;
+  private stopped = true;
+  private cleanups: (() => void)[] = [];
+
+  constructor(private server: SyncServer, private d: NoteDB = defaultDb) {}
+
+  subscribe(fn: (s: SyncStatus) => void) {
+    this.listeners.add(fn);
+    fn(this.status);
+    return () => void this.listeners.delete(fn);
+  }
+
+  private set(patch: Partial<SyncStatus>) {
+    this.status = { ...this.status, ...patch };
+    for (const fn of this.listeners) fn(this.status);
+  }
+
+  start() {
+    if (!this.stopped) return;
+    this.stopped = false;
+    // 로컬 쓰기를 감지해 잠시 뒤 올린다.
+    const onWrite = () => this.schedule(EDIT_DELAY);
+    for (const t of [this.d.notes, this.d.notebooks, this.d.tags, this.d.searches, this.d.expunges]) {
+      t.hook('creating', onWrite);
+      t.hook('updating', onWrite);
+      t.hook('deleting', onWrite);
+      this.cleanups.push(() => {
+        t.hook('creating').unsubscribe(onWrite);
+        t.hook('updating').unsubscribe(onWrite);
+        t.hook('deleting').unsubscribe(onWrite);
+      });
+    }
+    const now = () => this.schedule(0);
+    const offline = () => this.set({ phase: 'offline' });
+    const visible = () => document.visibilityState === 'visible' && now();
+    window.addEventListener('online', now);
+    window.addEventListener('offline', offline);
+    window.addEventListener('focus', now);
+    document.addEventListener('visibilitychange', visible);
+    this.cleanups.push(() => {
+      window.removeEventListener('online', now);
+      window.removeEventListener('offline', offline);
+      window.removeEventListener('focus', now);
+      document.removeEventListener('visibilitychange', visible);
+    });
+    this.poll = setInterval(() => this.schedule(0), POLL);
+    this.schedule(0);
+  }
+
+  stop() {
+    this.stopped = true;
+    if (this.timer) clearTimeout(this.timer);
+    if (this.poll) clearInterval(this.poll);
+    this.timer = this.poll = null;
+    for (const c of this.cleanups.splice(0)) c();
+  }
+
+  private schedule(ms: number) {
+    // 동기화 중의 쓰기(받은 노트 저장 등)는 무시한다. 그사이 사용자가 고친 것은 끝난 뒤 pending으로 잡힌다.
+    if (this.stopped || this.running) return;
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = setTimeout(() => void this.syncNow(), ms);
+  }
+
+  /** 지금 동기화 (이미 도는 중이면 그것이 끝날 때까지 기다린 뒤 한 번 더) */
+  async syncNow(): Promise<void> {
+    if (this.running) {
+      this.again = true;
+      return this.running;
+    }
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      this.set({ phase: 'offline', pending: await pendingChanges(this.d) });
+      return;
+    }
+    this.running = (async () => {
+      this.set({ phase: 'syncing' });
+      try {
+        const report = await runSync(dexieSyncStore(this.d), this.server);
+        this.failures = 0;
+        this.set({ phase: 'idle', lastSync: Date.now(), error: null, lastReport: report, pending: await pendingChanges(this.d) });
+      } catch (e) {
+        this.failures++;
+        this.set({ phase: 'error', error: e instanceof Error ? e.message : String(e), pending: await pendingChanges(this.d) });
+      }
+    })();
+    await this.running;
+    this.running = null;
+    if (this.stopped) return;
+    if (this.status.phase === 'error') {
+      this.again = false;
+      this.schedule(Math.min(POLL * 2 ** (this.failures - 1), MAX_BACKOFF));
+    } else if (this.again || this.status.pending > 0) {
+      this.again = false;
+      this.schedule(EDIT_DELAY);
+    }
+  }
+}
