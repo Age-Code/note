@@ -1,5 +1,5 @@
 /** 로컬 저장소 조작. 모든 쓰기는 dirty=true로 표시해 다음 동기화에서 올라간다. */
-import { db as defaultDb, tableOf, type ShellDB } from './db';
+import { db as defaultDb, tableOf, type NoteDB } from './db';
 import type { Guid, Note, Notebook, SavedSearch, Shortcut, Tag } from '../core/types';
 import { newGuid } from '../core/id';
 import { EMPTY_DOC, summarize } from '../core/content';
@@ -7,7 +7,7 @@ import { assertUniqueName, normalizeNoteTitle, validateName, validateTagName, Va
 import { LIMITS } from '../core/limits';
 import type { AnyEntity, SyncStore } from '../core/sync';
 
-export function createRepo(db: ShellDB = defaultDb) {
+export function createRepo(db: NoteDB = defaultDb) {
   const now = () => Date.now();
 
   /** 트랜잭션으로 감싸 동시에 불려도 기본 노트북이 하나만 생긴다. */
@@ -222,7 +222,7 @@ export function createRepo(db: ShellDB = defaultDb) {
 export const repo = createRepo();
 
 /** Dexie를 동기화 저장소로 */
-export function dexieSyncStore(d: ShellDB = defaultDb): SyncStore {
+export function dexieSyncStore(d: NoteDB = defaultDb): SyncStore {
   return {
     async getLastUsn() { return ((await d.meta.get('lastUsn'))?.value as number) ?? 0; },
     async getLastSyncTime() { return ((await d.meta.get('lastSync'))?.value as number) ?? 0; },

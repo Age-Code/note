@@ -1,13 +1,13 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { ShellDB } from './db';
+import { NoteDB } from './db';
 import { createRepo, dexieSyncStore } from './repo';
 import { MemorySyncServer, runSync } from '../core/sync';
 
-let db: ShellDB;
+let db: NoteDB;
 let repo: ReturnType<typeof createRepo>;
 beforeEach(async () => {
-  db = new ShellDB(`t-${Math.random()}`);
+  db = new NoteDB(`t-${Math.random()}`);
   repo = createRepo(db);
 });
 
@@ -71,7 +71,7 @@ describe('로컬 저장소', () => {
 
   it('두 브라우저 DB가 메모리 서버를 통해 동기화된다', async () => {
     const server = new MemorySyncServer();
-    const other = new ShellDB(`t-${Math.random()}`);
+    const other = new NoteDB(`t-${Math.random()}`);
     const n = await repo.createNote(undefined, { title: '동기화 테스트' });
     await runSync(dexieSyncStore(db), server);
     await runSync(dexieSyncStore(other), server);

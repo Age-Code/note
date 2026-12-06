@@ -96,7 +96,7 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
       <div className="mb-4 flex items-center justify-between px-1">
         <div className="flex items-center gap-2">
           <img src="/logo.svg" alt="" className="h-6 w-6" />
-          <span className="text-[15px] font-semibold text-ink">Shellnote</span>
+          <span className="text-[15px] font-semibold text-ink">note</span>
         </div>
         <button onClick={toggleTheme} title={theme === 'dark' ? '라이트 테마' : '다크 테마'} className="flex h-7 w-7 items-center justify-center rounded-md text-ink-2 hover:bg-surface">
           {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}

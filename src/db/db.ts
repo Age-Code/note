@@ -12,7 +12,7 @@ export interface ExpungeRow {
 }
 
 /** 브라우저 로컬 사본(IndexedDB). 오프라인 편집과 증분 동기화의 기준. */
-export class ShellDB extends Dexie {
+export class NoteDB extends Dexie {
   notebooks!: Table<Notebook, Guid>;
   notes!: Table<Note, Guid>;
   tags!: Table<Tag, Guid>;
@@ -20,7 +20,7 @@ export class ShellDB extends Dexie {
   meta!: Table<MetaRow, string>;
   expunges!: Table<ExpungeRow, string>;
 
-  constructor(name = 'shellnote') {
+  constructor(name = 'note') {
     super(name);
     this.version(1).stores({
       notebooks: 'guid, name, stack',
@@ -33,9 +33,9 @@ export class ShellDB extends Dexie {
   }
 }
 
-export const db = new ShellDB();
+export const db = new NoteDB();
 
-export function tableOf(d: ShellDB, kind: EntityKind): Table<any, Guid> {
+export function tableOf(d: NoteDB, kind: EntityKind): Table<any, Guid> {
   switch (kind) {
     case 'note':
       return d.notes;
