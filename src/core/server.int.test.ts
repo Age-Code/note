@@ -8,7 +8,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ApiError, createHttp, type Http } from './api';
+import { ApiError, createBinHttp, createHttp, type Http } from './api';
+import { FileApi } from './fileApi';
+import { md5Bytes } from './files';
 import { HttpSyncServer } from './httpServer';
 import { makePatch, ShareApi } from './sharing';
 import { runSync } from './sync';
@@ -340,5 +342,36 @@ describe.skipIf(!enabled)('자체 서버 (FastAPI + SQLite)', () => {
     await owner.sync.expunge('note', guid);
     expect(await owner.api.myShared()).toEqual([]);
     await expect(bob.api.get(owner.id, guid)).rejects.toThrow(/권한/);
+  });
+  it('첨부: 올리고 받기, 공유받은 사람·링크 방문자는 그 노트에 든 것만', async () => {
+    const owner = await newUser();
+    const files = new FileApi(owner.http, createBinHttp({ baseUrl: base, token: () => owner.token }));
+    const pic = new TextEncoder().encode('그림 내용');
+    const h = md5Bytes(pic);
+    expect(await files.missing([h])).toEqual([h]);
+    await files.put(h, pic, 'image/png');
+    expect(await files.missing([h])).toEqual([]);
+    const got = await files.get(h);
+    expect(new TextDecoder().decode(got!.data)).toBe('그림 내용');
+    expect(got!.mime).toBe('image/png');
+    await expect(files.put(md5Bytes(new Uint8Array([1])), pic, 'image/png')).rejects.toThrow(/해시/);
+
+    const store = new MemorySyncStore();
+    const nbg = uuid(), guid = uuid();
+    await store.addLocal('notebook', nb(nbg));
+    await store.addLocal('note', { ...note(guid, '그림 노트', nbg), content: { type: 'doc', content: [{ type: 'image', attrs: { hash: h, mime: 'image/png' } }] } });
+    await runSync(store, owner.sync);
+
+    const bob = await newUser();
+    const bobFiles = new FileApi(bob.http, createBinHttp({ baseUrl: base, token: () => bob.token }));
+    const scope = { kind: 'shared', owner: owner.id, guid } as const;
+    await expect(bobFiles.get(h, scope)).rejects.toThrow(/권한/);
+    expect(await bobFiles.get(h)).toBeNull(); // 밥의 공간에는 없음
+    await owner.api.invite(owner.id, guid, bob.email, 'read');
+    expect((await bobFiles.get(h, scope))!.data.byteLength).toBe(pic.byteLength);
+    const token = (await owner.api.setLink(owner.id, guid, 'view'))!;
+    const anon = new FileApi(anonHttp(), createBinHttp({ baseUrl: base }));
+    expect((await anon.get(h, { kind: 'public', token }))!.data.byteLength).toBe(pic.byteLength);
+    expect(await anon.get(md5Bytes(new Uint8Array([9])), { kind: 'public', token })).toBeNull();
   });
 });

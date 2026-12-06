@@ -2,7 +2,8 @@
  * 자체 서버 연결. 기본은 화면과 같은 주소(서버가 화면도 내줌)이고, 다른 주소면 .env.local의 VITE_API_URL로 정한다.
  * 서버가 없으면(정적 호스팅·개발 중 서버 미실행) 로그인 없이 이 브라우저에만 저장하는 모드로 동작한다.
  */
-import { ApiError, createHttp } from '../core/api';
+import { ApiError, createBinHttp, createHttp, type HttpOptions } from '../core/api';
+import { FileApi } from '../core/fileApi';
 import { HttpSyncServer } from '../core/httpServer';
 import { ShareApi } from '../core/sharing';
 
@@ -54,15 +55,17 @@ if (typeof window !== 'undefined')
     for (const fn of listeners) fn(session);
   });
 
-export const http = createHttp({
+const httpOptions: HttpOptions = {
   baseUrl: DISABLED ? '' : API_URL,
   token: () => session?.token ?? null,
   // 로그인이 만료됐으면 세션만 지운다. 이 기기의 노트는 남고, 같은 계정으로 다시 로그인하면 이어서 동기화된다.
   onUnauthorized: () => setSession(null),
-});
+};
+export const http = createHttp(httpOptions);
 
 export const syncServer = new HttpSyncServer(http);
 export const shareApi = new ShareApi(http);
+export const fileApi = new FileApi(http, createBinHttp(httpOptions));
 
 /** 서버가 있는지 확인 (3초 안에 /api/health가 note 서버로 답하면 있음) */
 export async function probeServer(): Promise<boolean> {

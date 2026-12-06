@@ -16,7 +16,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from . import db
-from .deps import User, conn, current_user
+from .config import Settings
+from .deps import User, conn, current_user, settings
 from .security import now_ms
 
 router = APIRouter(prefix="/api/sync")
@@ -127,9 +128,10 @@ def upload(kind: str, guid: str, body: UploadIn, user: User = Depends(current_us
 
 
 @router.delete("/{kind}/{guid}")
-def expunge(kind: str, guid: str, user: User = Depends(current_user), c: sqlite3.Connection = Depends(conn)):
+def expunge(kind: str, guid: str, user: User = Depends(current_user), c: sqlite3.Connection = Depends(conn), s: Settings = Depends(settings)):
     check_kind(kind)
     guid = check_guid(guid)
+    old = c.execute("select data from sync_entities where user_id = ? and kind = ? and guid = ?", (user.id, kind, guid)).fetchone()
     with db.write(c):
         n = bump_usn(c, user.id)
         c.execute("delete from sync_entities where user_id = ? and kind = ? and guid = ?", (user.id, kind, guid))
@@ -140,4 +142,8 @@ def expunge(kind: str, guid: str, user: User = Depends(current_user), c: sqlite3
         )
         if kind == "note":
             delete_shares(c, user.id, guid)  # 노트를 영구 삭제하면 공유도 함께 지운다
+    if kind == "note" and old is not None:
+        from .files import gc_user, referenced_in  # files가 sync를 불러오므로 여기서
+
+        gc_user(c, s, user.id, only=referenced_in(old["data"]))  # 다른 노트에 없는 첨부는 디스크에서도 지운다
     return {"usn": n}

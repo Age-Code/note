@@ -3,8 +3,11 @@
  * 실패하면 30초부터 최대 5분까지 간격을 늘려 다시 시도한다.
  */
 import { runSync, type SyncReport, type SyncServer } from '../core/sync';
+import type { Table } from 'dexie';
 import { db as defaultDb, type NoteDB } from './db';
 import { dexieSyncStore, pendingChanges } from './repo';
+import { gcLocalFiles, uploadPendingFiles } from './files';
+import type { FileApi } from '../core/fileApi';
 
 export type SyncPhase = 'idle' | 'syncing' | 'offline' | 'error';
 export interface SyncStatus {
@@ -30,7 +33,7 @@ export class SyncController {
   private stopped = true;
   private cleanups: (() => void)[] = [];
 
-  constructor(private server: SyncServer, private d: NoteDB = defaultDb) {}
+  constructor(private server: SyncServer, private d: NoteDB = defaultDb, private files: FileApi | null = null) {}
 
   subscribe(fn: (s: SyncStatus) => void) {
     this.listeners.add(fn);
@@ -48,7 +51,7 @@ export class SyncController {
     this.stopped = false;
     // 로컬 쓰기를 감지해 잠시 뒤 올린다.
     const onWrite = () => this.schedule(EDIT_DELAY);
-    for (const t of [this.d.notes, this.d.notebooks, this.d.tags, this.d.searches, this.d.expunges]) {
+    for (const t of [this.d.notes, this.d.notebooks, this.d.tags, this.d.searches, this.d.expunges, this.d.files] as Table<any, any>[]) {
       t.hook('creating', onWrite);
       t.hook('updating', onWrite);
       t.hook('deleting', onWrite);
@@ -105,7 +108,12 @@ export class SyncController {
     this.running = (async () => {
       this.set({ phase: 'syncing' });
       try {
+        // 첨부를 먼저 올려야 노트를 받은 다른 기기가 바로 그림을 받을 수 있다
+        if (this.files) await uploadPendingFiles(this.files, this.d);
         const report = await runSync(dexieSyncStore(this.d), this.server);
+        // 받는 동안 새로 들어온 노트에 든 파일(이 기기에서 넣었던 것)도 올린다
+        if (this.files) await uploadPendingFiles(this.files, this.d);
+        await gcLocalFiles(this.d).catch(() => 0);
         this.failures = 0;
         this.set({ phase: 'idle', lastSync: Date.now(), error: null, lastReport: report, pending: await pendingChanges(this.d) });
       } catch (e) {

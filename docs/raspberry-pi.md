@@ -149,12 +149,16 @@ docker compose exec note python -m app.cli set-password me@example.com      # �
 
 ## 백업
 
-서버를 멈추지 않고 DB를 파일 하나로 복사합니다.
+노트는 DB 파일 하나(`/data/note.db`)에, 첨부한 이미지·파일은 `/data/files/` 폴더에 있습니다. 둘 다 챙기세요.
+서버를 멈추지 않고 DB를 파일 하나로 복사하고, 첨부 폴더를 통째로 꺼냅니다.
 
 ```bash
 docker compose exec note python -m app.cli backup /data/backup.db
 docker compose cp note:/data/backup.db ./note-backup-$(date +%F).db
+docker compose cp note:/data/files ./note-files-$(date +%F)
 ```
+
+첨부는 내용의 MD5로 이름이 붙어 한 번 저장되면 바뀌지 않으므로, 매번 통째로 복사하는 대신 `rsync` 로 새 파일만 옮겨도 됩니다.
 
 매일 하려면 `crontab -e` 에 다음을 넣습니다(경로는 저장소 위치에 맞게).
 
@@ -162,7 +166,13 @@ docker compose cp note:/data/backup.db ./note-backup-$(date +%F).db
 0 4 * * * cd /home/pi/note && docker compose exec -T note python -m app.cli backup /data/backup.db && docker compose cp note:/data/backup.db /home/pi/note-backups/note-$(date +\%F).db
 ```
 
-되돌리기: 서버를 멈추고(`docker compose stop`) 백업 파일을 `/data/note.db` 로 넣은 뒤 다시 켭니다.
+되돌리기: 서버를 멈추고(`docker compose stop`) 백업 파일을 `/data/note.db` 로, 첨부 폴더를 `/data/files` 로 넣은 뒤 다시 켭니다.
+
+## 첨부 파일
+
+- 파일 하나는 25 MB까지(`NOTE_MAX_FILE_MB`), 계정마다 쓸 수 있는 용량은 기본 무제한입니다(`NOTE_USER_QUOTA_MB`로 제한).
+- 노트를 영구 삭제하면 다른 노트에 없는 첨부는 디스크에서도 지웁니다. 그래도 남은 것(넣었다가 바로 지운 그림 등)은 `gc-files` 명령으로 정리합니다.
+- Caddy·Cloudflare Tunnel 뒤에 둘 때 올리기 크기 제한이 25 MB보다 작지 않은지 확인하세요(둘 다 기본값은 넉넉합니다).
 
 ## 관리 명령 모음
 
@@ -173,6 +183,7 @@ docker compose exec note python -m app.cli set-password 이메일     # 모든 �
 docker compose exec note python -m app.cli confirm 이메일
 docker compose exec note python -m app.cli delete-user 이메일      # 노트까지 모두 삭제
 docker compose exec note python -m app.cli backup /data/backup.db
+docker compose exec note python -m app.cli gc-files               # 어느 노트에도 없는 첨부 정리
 ```
 
 API 문서는 서버의 `/api/docs` 에서 볼 수 있습니다.

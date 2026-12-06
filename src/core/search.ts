@@ -2,10 +2,12 @@
  * 검색 문법 — 구현 명세 ③ §3.
  * 지원: 단어(AND), "구절", 접두어*, -제외, any:(OR), intitle:, notebook:, stack:, tag:, -tag:, tag:*,
  *       created:, updated: (YYYYMMDD 또는 day-N / week-N / month-N / year-N), todo:true|false|*
- * 아직 안 함: AND/OR/NOT 괄호식, resource:, source:, contains:, encryption: (다음 단계)
+ *       resource:image/* · resource:application/pdf (첨부 형식), 파일 이름도 단어로 찾는다
+ * 아직 안 함: AND/OR/NOT 괄호식, source:, contains:, encryption: (다음 단계)
  * 한국어는 형태소 분석 없이 대소문자 무시 부분 일치로 찾는다(추정: 개인 노트 규모에서는 충분).
  */
 import type { Note } from './types';
+import { mimeMatches } from './files';
 
 export type Term =
   | { kind: 'word'; value: string; negate: boolean }
@@ -14,7 +16,8 @@ export type Term =
   | { kind: 'stack'; value: string; negate: boolean }
   | { kind: 'tag'; value: string; negate: boolean }
   | { kind: 'created' | 'updated'; value: string; negate: boolean }
-  | { kind: 'todo'; value: 'true' | 'false' | '*'; negate: boolean };
+  | { kind: 'todo'; value: 'true' | 'false' | '*'; negate: boolean }
+  | { kind: 'resource'; value: string; negate: boolean };
 
 export interface ParsedQuery {
   any: boolean;
@@ -41,7 +44,7 @@ export function tokenize(q: string): string[] {
 
 const unquote = (s: string) => s.replace(/^"(.*)"$/s, '$1').replace(/"/g, '');
 
-const MODIFIERS = ['intitle', 'notebook', 'stack', 'tag', 'created', 'updated', 'todo'] as const;
+const MODIFIERS = ['intitle', 'notebook', 'stack', 'tag', 'created', 'updated', 'todo', 'resource'] as const;
 
 export function parseQuery(q: string): ParsedQuery {
   const tokens = tokenize(q.trim());
@@ -127,7 +130,7 @@ export function resolveDate(value: string, now: number): number | null {
 function termMatches(term: Term, note: Note, ctx: SearchContext): boolean {
   switch (term.kind) {
     case 'word':
-      return textMatches(note.title, term.value) || textMatches(note.contentText, term.value);
+      return textMatches(note.title, term.value) || textMatches(note.contentText, term.value) || (note.resources ?? []).some((r) => textMatches(r.fileName, term.value));
     case 'intitle':
       return textMatches(note.title, term.value);
     case 'notebook':
@@ -145,6 +148,8 @@ function termMatches(term: Term, note: Note, ctx: SearchContext): boolean {
       if (t == null) return true; // 해석 못 하는 값은 조건에서 뺀다
       return (term.kind === 'created' ? note.created : note.updated) >= t;
     }
+    case 'resource':
+      return (note.resources ?? []).some((r) => mimeMatches(r.mime, term.value));
     case 'todo':
       if (term.value === '*') return note.hasTodo;
       if (term.value === 'false') return note.hasUncheckedTodo;

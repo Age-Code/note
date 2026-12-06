@@ -4,6 +4,7 @@
              python -m app.cli list-users
              python -m app.cli delete-user someone@example.com
              python -m app.cli backup /data/backup-2026-12-07.db
+             python -m app.cli gc-files
 """
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ import uuid
 from pathlib import Path
 
 from . import db
+from .files import files_root, gc_user, remove_user_files
 from .auth import PASSWORD_MAX, PASSWORD_MIN, norm_email
 from .config import load
 from .security import hash_password, now_ms
@@ -38,7 +40,8 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("confirm", help="이메일 확인 처리").add_argument("email")
     sub.add_parser("list-users", help="계정 목록")
     sub.add_parser("delete-user", help="계정과 그 노트를 모두 지우기").add_argument("email")
-    sub.add_parser("backup", help="서버를 멈추지 않고 DB를 파일 하나로 백업").add_argument("path")
+    sub.add_parser("backup", help="서버를 멈추지 않고 DB를 파일 하나로 백업 (첨부는 files 폴더를 따로 복사)").add_argument("path")
+    sub.add_parser("gc-files", help="어느 노트에도 없는 첨부 파일 정리")
     args = ap.parse_args(argv)
 
     s = load()
@@ -52,6 +55,10 @@ def main(argv: list[str] | None = None) -> None:
             finally:
                 dest.close()
             print(f"백업했습니다: {args.path}")
+            return
+        if args.cmd == "gc-files":
+            total = sum(gc_user(conn, s, r["id"]) for r in conn.execute("select id from users").fetchall())
+            print(f"첨부 {total}개를 지웠습니다. (위치: {files_root(s)})")
             return
         if args.cmd == "list-users":
             for r in conn.execute("select email, email_confirmed_at, created_at from users order by created_at"):
@@ -90,6 +97,7 @@ def main(argv: list[str] | None = None) -> None:
             with db.write(conn):
                 conn.execute("delete from note_shares where email = ?", (email,))
                 conn.execute("delete from users where id = ?", (row["id"],))
+            remove_user_files(s, row["id"])
             print("지웠습니다.")
     finally:
         conn.close()

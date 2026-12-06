@@ -28,7 +28,7 @@ router = APIRouter(prefix="/api")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 PERSON = ("read", "modify", "full")
 LINK = ("view", "edit")
-PATCH_KEYS = ("title", "content", "contentText", "contentHash", "contentLength", "hasTodo", "hasCheckedTodo", "hasUncheckedTodo", "todoDone", "todoTotal")
+PATCH_KEYS = ("title", "content", "contentText", "contentHash", "contentLength", "hasTodo", "hasCheckedTodo", "hasUncheckedTodo", "todoDone", "todoTotal", "resources")
 MAX_PEOPLE = 100
 
 NO_ACCESS = "이 노트를 열 권한이 없습니다."
@@ -94,6 +94,8 @@ def apply_patch(c: sqlite3.Connection, owner: str, guid: str, patch: Any, expect
         raise HTTPException(422, "본문이 올바르지 않습니다.")
     if "contentText" in clean and not isinstance(clean["contentText"], str):
         raise HTTPException(422, "본문이 올바르지 않습니다.")
+    if "resources" in clean and not isinstance(clean["resources"], list):
+        raise HTTPException(422, "첨부 목록이 올바르지 않습니다.")
     if len(json.dumps(clean, ensure_ascii=False).encode()) > MAX_ENTITY_BYTES:
         raise HTTPException(413, "노트가 너무 큽니다.")
     cur = note_row(c, owner, guid)

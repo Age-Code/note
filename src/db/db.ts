@@ -5,6 +5,15 @@ export interface MetaRow {
   key: string;
   value: unknown;
 }
+/** 첨부 파일 내용 (해시로 찾는다). uploaded: 서버에 올렸거나 서버에서 받은 것이면 1 */
+export interface FileRow {
+  hash: string;
+  data: ArrayBuffer;
+  mime: string;
+  size: number;
+  uploaded: 0 | 1;
+  created: number;
+}
 export interface ExpungeRow {
   id: string; // `${kind}:${guid}`
   kind: EntityKind;
@@ -19,6 +28,7 @@ export class NoteDB extends Dexie {
   searches!: Table<SavedSearch, Guid>;
   meta!: Table<MetaRow, string>;
   expunges!: Table<ExpungeRow, string>;
+  files!: Table<FileRow, string>;
 
   constructor(name = 'note') {
     super(name);
@@ -30,6 +40,7 @@ export class NoteDB extends Dexie {
       meta: 'key',
       expunges: 'id',
     });
+    this.version(2).stores({ files: 'hash, uploaded, created' });
   }
 }
 

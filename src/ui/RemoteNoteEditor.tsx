@@ -6,9 +6,14 @@
 import { useEditor, EditorContent } from '@tiptap/react';
 import { BubbleMenu } from '@tiptap/react/menus';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Bold, CheckSquare, Code, Italic, List, ListOrdered, Quote, Redo2, Strikethrough, Underline as UnderlineIcon, Undo2 } from 'lucide-react';
+import { Bold, CheckSquare, Code, Italic, List, ListOrdered, Paperclip, Quote, Redo2, Strikethrough, Table as TableIcon, Underline as UnderlineIcon, Undo2 } from 'lucide-react';
 import { makePatch, type SaveResult, type SharedNoteView } from '../core/sharing';
-import { noteExtensions, Sep, TB } from './Editor';
+import { noteExtensions, pickFiles, Sep, TB } from './Editor';
+import { insertFiles } from './fileNodes';
+import { remoteFileSource } from './fileSource';
+import { TableBar } from './TableBar';
+import type { FileScope } from '../core/fileApi';
+import { fileApi } from '../db/server';
 import { useDialogs } from './dialogs';
 import { relTime } from './view';
 
@@ -18,9 +23,11 @@ const REFRESH = 15_000;
 type Status = 'saved' | 'saving' | 'error';
 
 export function RemoteNoteEditor({
-  note: initial, editable, save, reload, header,
+  note: initial, editable, save, reload, header, files,
 }: {
   note: SharedNoteView;
+  /** 첨부를 읽고 올릴 곳 (공유받은 노트 / 링크) */
+  files: FileScope;
   editable: boolean;
   save(patch: Record<string, unknown>, expectedUsn: number): Promise<SaveResult>;
   reload(): Promise<SharedNoteView | null>;
@@ -36,8 +43,11 @@ export function RemoteNoteEditor({
   const busy = useRef(false);
   const failed = useRef(false);
 
+  const [source] = useState(() => remoteFileSource(fileApi, files, editable));
+  const onFileError = (m: string) => toast(m);
+
   const editor = useEditor({
-    extensions: noteExtensions(editable ? '내용을 입력하세요.' : ''),
+    extensions: noteExtensions(editable ? '내용을 입력하세요.' : '', { source, onError: onFileError }),
     content: initial.content as object,
     editable,
     shouldRerenderOnTransaction: true,
@@ -145,8 +155,12 @@ export function RemoteNoteEditor({
           <Sep />
           <TB label="인용" active={editor.isActive('blockquote')} onClick={() => editor.chain().focus().toggleBlockquote().run()}><Quote size={16} /></TB>
           <TB label="코드 블록" active={editor.isActive('codeBlock')} onClick={() => editor.chain().focus().toggleCodeBlock().run()}><Code size={16} /></TB>
+          <Sep />
+          <TB label="표 넣기" active={editor.isActive('table')} onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}><TableIcon size={16} /></TB>
+          <TB label="이미지·파일 첨부" onClick={() => pickFiles((fs) => void insertFiles(editor, fs, source, onFileError))}><Paperclip size={16} /></TB>
         </div>
       )}
+      {editor && editable && editor.isActive('table') && <TableBar editor={editor} />}
       <div className="relative flex-1 overflow-y-auto">
         <div className="mx-auto max-w-[840px] px-[86px] pb-24 pt-6 max-lg:px-6">
           <div className="mb-1 text-[13px] text-ink-2">

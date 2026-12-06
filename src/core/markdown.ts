@@ -36,6 +36,22 @@ function block(n: PMNode, indent = ''): string {
       return '```' + String(n.attrs?.language ?? '') + '\n' + inline(n.content) + '\n```';
     case 'horizontalRule':
       return '---';
+    case 'image': {
+      const name = String(n.attrs?.fileName ?? n.attrs?.alt ?? '이미지');
+      const src = typeof n.attrs?.src === 'string' ? n.attrs.src : name;
+      return `${indent}![${name}](${encodeURI(src)})`;
+    }
+    case 'attachment': {
+      const name = String(n.attrs?.fileName ?? '파일');
+      return `${indent}[${name}](${encodeURI(name)})`;
+    }
+    case 'table': {
+      const rows = (n.content ?? []).map((r) => (r.content ?? []).map((c) => (c.content ?? []).map((p) => block(p)).join(' ').replace(/\|/g, '\\|').replace(/\n/g, ' ')));
+      if (!rows.length) return '';
+      const cols = Math.max(...rows.map((r) => r.length));
+      const line = (r: string[]) => `| ${Array.from({ length: cols }, (_, i) => r[i] ?? '').join(' | ')} |`;
+      return [line(rows[0]), `|${' --- |'.repeat(cols)}`, ...rows.slice(1).map(line)].join('\n');
+    }
     case 'bulletList':
     case 'orderedList':
     case 'taskList':

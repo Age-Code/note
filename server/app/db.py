@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 SCHEMA = """
 create table if not exists users (
@@ -85,6 +85,16 @@ create table if not exists note_links (
   permission text not null check (permission in ('view', 'edit')),
   created_at integer not null,
   unique (owner_id, note_guid)
+);
+
+-- 첨부 파일 (내용은 디스크 files/<user>/<hash 앞 2자>/<hash>, 여기는 목록만)
+create table if not exists files (
+  user_id text not null references users (id) on delete cascade,
+  hash text not null,
+  size integer not null,
+  mime text not null,
+  created_at integer not null,
+  primary key (user_id, hash)
 );
 """
 

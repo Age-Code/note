@@ -127,6 +127,7 @@ function SharedNote({ api, owner, guid, myEmail, onLeft }: { api: ShareApi; owne
         save={(patch, usn) => api.save(owner, guid, patch, usn)}
         reload={async () => (await api.get(owner, guid)).note}
         header={header}
+        files={{ kind: 'shared', owner, guid }}
       />
       {sharing && <ShareDialog api={api} owner={owner} guid={guid} title={data.note.title} onClose={() => setSharing(false)} />}
     </>
@@ -168,6 +169,7 @@ export function PublicNotePage({ api, token }: { api: ShareApi | null; token: st
       editable={data.permission === 'edit'}
       save={(patch, usn) => api.publicSave(token, patch, usn)}
       reload={async () => (await api.publicGet(token))?.note ?? null}
+      files={{ kind: 'public', token }}
     />
   );
 

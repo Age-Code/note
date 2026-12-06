@@ -59,4 +59,13 @@ describe('검색 문법', () => {
     expect(m('todo:true')).toBe(false);
     expect(m('todo:*')).toBe(true);
   });
+  it('resource: 와 파일 이름', () => {
+    const resources = [{ hash: '0'.repeat(32), mime: 'image/png', size: 1, fileName: '영수증.png' }, { hash: '1'.repeat(32), mime: 'application/pdf', size: 1, fileName: 'a.pdf' }];
+    expect(m('resource:image/*', { resources })).toBe(true);
+    expect(m('resource:application/pdf', { resources })).toBe(true);
+    expect(m('resource:audio/*', { resources })).toBe(false);
+    expect(m('-resource:image/*', { resources })).toBe(false);
+    expect(m('resource:image/*')).toBe(false);
+    expect(m('영수증', { resources })).toBe(true);
+  });
 });

@@ -20,3 +20,21 @@ describe('Markdown 내보내기', () => {
     expect(toMarkdown('장보기', doc)).toBe('# 장보기\n\n## 할 일\n\n**굵게** 와 [링크](https://a.b)\n\n- [x] 우유\n- [ ] 빵\n\n1. 하나\n\n> 인용\n\n```\nx = 1\n```\n');
   });
 });
+
+describe('표·첨부 Markdown', () => {
+  it('표는 GFM 표로, 이미지·파일은 이름으로', () => {
+    const cell = (t: string, type = 'tableCell') => ({ type, content: [{ type: 'paragraph', content: [{ type: 'text', text: t }] }] });
+    const doc = {
+      type: 'doc',
+      content: [
+        { type: 'table', content: [{ type: 'tableRow', content: [cell('이름', 'tableHeader'), cell('값', 'tableHeader')] }, { type: 'tableRow', content: [cell('a|b'), cell('1')] }] },
+        { type: 'image', attrs: { hash: '0'.repeat(32), fileName: '사진 1.png' } },
+        { type: 'attachment', attrs: { hash: '1'.repeat(32), fileName: '계약서.pdf' } },
+      ],
+    };
+    const md = toMarkdown('t', doc);
+    expect(md).toContain('| 이름 | 값 |\n| --- | --- |\n| a\\|b | 1 |');
+    expect(md).toContain('![사진 1.png](%EC%82%AC%EC%A7%84%201.png)');
+    expect(md).toContain('[계약서.pdf]');
+  });
+});

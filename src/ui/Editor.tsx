@@ -4,10 +4,11 @@ import StarterKit from '@tiptap/starter-kit';
 import Placeholder from '@tiptap/extension-placeholder';
 import TaskList from '@tiptap/extension-task-list';
 import TaskItem from '@tiptap/extension-task-item';
+import { TableKit } from '@tiptap/extension-table';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  BookOpen, Bold, CheckSquare, ChevronDown, ChevronRight, Code, Heading, Italic, Link as LinkIcon, List, ListOrdered, Minus, Quote, Redo2, Share2, Strikethrough, Tag as TagIcon, Underline as UnderlineIcon, Undo2, Users, X,
+  BookOpen, Bold, CheckSquare, ChevronDown, ChevronRight, Code, Heading, Italic, Link as LinkIcon, List, ListOrdered, Minus, Paperclip, Quote, Redo2, Share2, Strikethrough, Table as TableIcon, Tag as TagIcon, Underline as UnderlineIcon, Undo2, Users, X,
 } from 'lucide-react';
 import { db } from '../db/db';
 import { repo } from '../db/repo';
@@ -17,22 +18,37 @@ import { Menu } from './Menu';
 import { filterSlash, slashQuery, type SlashItem } from './slash';
 import { relTime } from './view';
 import { toMarkdown } from '../core/markdown';
+import { AttachmentNode, FileDrop, ImageNode, insertFiles } from './fileNodes';
+import { localFileSource, type FileSource } from './fileSource';
+import { fileApi, getSession } from '../db/server';
+import { TableBar } from './TableBar';
+import { exportNotesToEnex, saveText } from '../db/enexIO';
 
-function download(name: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: 'text/markdown;charset=utf-8' }));
-  const a = Object.assign(document.createElement('a'), { href: url, download: name });
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
+/** 내 노트의 첨부: 이 기기 → (로그인했으면) 서버 */
+export const myFiles = localFileSource(() => (getSession() ? fileApi : null));
+
+export const download = (name: string, text: string, type = 'text/markdown;charset=utf-8') => saveText(name, text, type);
 
 /** 노트 본문 에디터 확장 (내 노트·공유 노트·링크 페이지가 같은 모양으로 그린다) */
-export function noteExtensions(placeholder: string) {
+export function noteExtensions(placeholder: string, files: { source: FileSource | null; onError(message: string): void } = { source: null, onError: () => {} }) {
   return [
     StarterKit.configure({ link: { openOnClick: false, autolink: true } }),
     TaskList,
     TaskItem.configure({ nested: true }),
     Placeholder.configure({ placeholder }),
+    TableKit.configure({ table: { resizable: false } }),
+    ImageNode.configure(files),
+    AttachmentNode.configure(files),
+    FileDrop.configure(files),
   ];
+}
+
+/** 파일 고르기 창을 열어 고른 파일을 넣는다 */
+export function pickFiles(onPick: (files: File[]) => void, accept?: string) {
+  const input = Object.assign(document.createElement('input'), { type: 'file', multiple: true });
+  if (accept) input.accept = accept;
+  input.onchange = () => onPick([...(input.files ?? [])]);
+  input.click();
 }
 
 export interface ShareHook {
@@ -81,11 +97,13 @@ function EditorInner({ note, focusTitle, onClosed, share }: { note: Note; focusT
     const jobs: Promise<unknown>[] = [];
     if (p.content !== undefined) jobs.push(repo.updateNoteContent(note.guid, p.content));
     if (p.title !== undefined) jobs.push(repo.updateNoteTitle(note.guid, p.title));
-    if (jobs.length) Promise.all(jobs).then(() => setSave('saved'), (e) => toast(String(e?.message ?? e)));
+    const all = Promise.all(jobs);
+    if (jobs.length) all.then(() => setSave('saved'), (e) => toast(String(e?.message ?? e)));
+    return all.catch(() => undefined);
   };
-  useEffect(() => () => flush(), []); // 노트를 떠날 때 저장
+  useEffect(() => () => void flush(), []); // 노트를 떠날 때 저장
   useEffect(() => {
-    const onHide = () => flush();
+    const onHide = () => void flush();
     window.addEventListener('beforeunload', onHide);
     return () => window.removeEventListener('beforeunload', onHide);
   }, []);
@@ -104,15 +122,17 @@ function EditorInner({ note, focusTitle, onClosed, share }: { note: Note; focusT
   const items = useMemo(() => (slash ? filterSlash(slash.query) : []), [slash]);
   slashRef.current = { slash, slashIdx, items };
 
+  const attach = (ed: TEditor | null, accept?: string) => ed && pickFiles((fs) => void insertFiles(ed, fs, myFiles, (m) => toast(m)), accept);
+
   const runSlash = (ed: TEditor, item: SlashItem) => {
     const q = slashQuery(ed);
     if (q) ed.chain().focus().deleteRange({ from: q.from, to: q.to }).run();
-    item.run(ed);
+    item.run(ed, { pickFiles: (accept) => attach(ed, accept) });
     setSlash(null);
   };
 
   const editor = useEditor({
-    extensions: noteExtensions('내용을 입력하세요. / 를 누르면 요소를 넣을 수 있습니다.'),
+    extensions: noteExtensions('내용을 입력하세요. / 를 누르면 요소를 넣을 수 있습니다.', { source: myFiles, onError: (m) => toast(m) }),
     content: note.content as object,
     shouldRerenderOnTransaction: true,
     editable: !readOnly,
@@ -220,6 +240,7 @@ function EditorInner({ note, focusTitle, onClosed, share }: { note: Note; focusT
               { label: '복제', onSelect: () => { flush(); safe(() => repo.duplicateNote(note.guid)); } },
               { label: isShortcut ? '바로가기에서 빼기' : '바로가기에 추가', onSelect: () => safe(() => repo.toggleShortcut({ kind: 'note', id: note.guid })) },
               { label: 'Markdown으로 내보내기', onSelect: () => { flush(); download(`${(title || '제목 없음').replace(/[\\/:*?"<>|]/g, '_')}.md`, toMarkdown(title, editor?.getJSON() ?? note.content)); } },
+              { label: 'ENEX로 내보내기', onSelect: async () => { await flush(); await safe(() => exportNotesToEnex([note.guid], title || '제목 없음')); } },
               { label: '노트 정보', onSelect: () => toast(`만든 날짜 ${new Date(note.created).toLocaleString('ko-KR')} · 수정 ${new Date(note.updated).toLocaleString('ko-KR')} · ${note.contentLength}자`) },
               { label: '휴지통으로 이동', danger: true, separatorBefore: true, onSelect: trash },
             ]}
@@ -257,8 +278,12 @@ function EditorInner({ note, focusTitle, onClosed, share }: { note: Note; focusT
           <TB label="코드 블록" active={editor.isActive('codeBlock')} onClick={() => editor.chain().focus().toggleCodeBlock().run()}><Code size={16} /></TB>
           <TB label="구분선" onClick={() => editor.chain().focus().setHorizontalRule().run()}><Minus size={16} /></TB>
           <TB label="링크" active={editor.isActive('link')} onClick={setLink}><LinkIcon size={16} /></TB>
+          <Sep />
+          <TB label="표 넣기" active={editor.isActive('table')} onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}><TableIcon size={16} /></TB>
+          <TB label="이미지·파일 첨부" onClick={() => attach(editor)}><Paperclip size={16} /></TB>
         </div>
       )}
+      {editor && !readOnly && editor.isActive('table') && <TableBar editor={editor} />}
 
       <div ref={hostRef} className="relative flex-1 overflow-y-auto">
         <div className="mx-auto max-w-[840px] px-[86px] pb-24 pt-6 max-lg:px-8">
