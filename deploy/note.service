@@ -1,0 +1,26 @@
+# Docker 없이 systemd로 돌릴 때 (docs/raspberry-pi.md의 "방법 B")
+#   sudo cp deploy/note.service /etc/systemd/system/ && sudo systemctl enable --now note
+[Unit]
+Description=note server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=note
+Group=note
+WorkingDirectory=/opt/note/server
+EnvironmentFile=-/opt/note/server/.env
+Environment=NOTE_DB=/var/lib/note/note.db
+Environment=NOTE_STATIC_DIR=/opt/note/dist
+ExecStart=/opt/note/venv/bin/uvicorn --factory app.main:get_app --host 0.0.0.0 --port 8000 --proxy-headers
+Restart=on-failure
+RestartSec=3
+# 보호 설정
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/note
+
+[Install]
+WantedBy=multi-user.target

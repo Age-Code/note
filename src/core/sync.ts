@@ -4,7 +4,7 @@
  * 로컬에서 바뀐(dirty) 객체는 '기대 USN'과 함께 올린다. 서버가 먼저 바뀌었으면 서버본을 유지하고
  * 로컬 노트는 conflictSourceNoteGuid를 단 새 노트로 남긴다(절대 덮어쓰지 않음).
  *
- * 1단계에서는 MemorySyncServer로 프로토콜을 검증하고, 서버(Supabase)는 같은 인터페이스로 붙인다.
+ * 1단계에서는 MemorySyncServer로 프로토콜을 검증하고, 자체 서버(server/, HttpSyncServer)도 같은 인터페이스로 붙인다.
  */
 import type { EntityKind, Guid, Note, Notebook, SavedSearch, Tag } from './types';
 import { newGuid } from './id';

@@ -10,9 +10,9 @@ import { DialogProvider, useDialogs } from './ui/dialogs';
 import { AuthScreen } from './ui/AuthScreen';
 import type { Account } from './ui/Account';
 import { claimLocalData, clearLocalData, pendingChanges, repo } from './db/repo';
-import { shareApi, supabase, supabaseSyncServer } from './db/supabase';
+import { shareApi, syncServer } from './db/server';
 import { SyncController } from './db/syncController';
-import { authMessage, signOut, useAuth } from './db/auth';
+import { authMessage, confirmEmail, resendConfirm, signOut, useAuth } from './db/auth';
 import type { ListMode, SortKey, View } from './ui/view';
 
 type Theme = 'dark' | 'light';
@@ -48,8 +48,19 @@ function PublicPage({ token }: { token: string }) {
   return <PublicNotePage api={shareApi} token={token} />;
 }
 
+/** 메일 링크로 들어온 값(?reset=…, ?confirm=…)을 한 번 읽고 주소창에서 지운다 */
+function takeParam(name: string): string | null {
+  const url = new URL(location.href);
+  const v = url.searchParams.get(name);
+  if (v) {
+    url.searchParams.delete(name);
+    history.replaceState(null, '', url.pathname + url.search + url.hash);
+  }
+  return v;
+}
+
 /**
- * 로그인 관문. 서버 설정이 없으면 예전처럼 이 브라우저에만 저장한다.
+ * 로그인 관문. 서버가 없으면 예전처럼 이 브라우저에만 저장한다.
  * 설정이 있으면 로그인하거나 '로그인 없이 쓰기'를 고른다. 로그인 전에 쓴 노트는 처음 로그인한 계정으로 올라간다.
  */
 function Gate() {
@@ -59,6 +70,13 @@ function Gate() {
   const { confirm, toast } = useDialogs();
   const userId = auth.session?.user.id ?? null;
   const [claimed, setClaimed] = useState<string | null>(null);
+  const [resetToken, setResetToken] = useState(() => takeParam('reset'));
+
+  // 확인 메일의 링크로 들어왔으면 확인 처리
+  useEffect(() => {
+    const t = takeParam('confirm');
+    if (t) confirmEmail(t).then((email) => toast(`${email} 이메일을 확인했습니다.`), (e) => toast(authMessage(e)));
+  }, [toast]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -72,7 +90,7 @@ function Gate() {
     return () => { live = false; };
   }, [userId]);
 
-  const controller = useMemo(() => (userId && supabase ? new SyncController(supabaseSyncServer(supabase)) : null), [userId]);
+  const controller = useMemo(() => (userId ? new SyncController(syncServer) : null), [userId]);
   useEffect(() => {
     if (!controller || claimed !== userId) return;
     controller.start();
@@ -106,12 +124,21 @@ function Gate() {
 
   if (!auth.configured) return <Shell theme={theme} toggleTheme={toggleTheme} account={{ kind: 'local' }} />;
   if (auth.loading || (userId && claimed !== userId)) return <Splash />;
-  if (auth.recovery) return <AuthScreen initial="newPassword" onDone={() => { auth.endRecovery(); toast('비밀번호를 바꿨습니다.'); }} />;
+  if (resetToken) return <AuthScreen initial="newPassword" resetToken={resetToken} onDone={() => { setResetToken(null); toast('비밀번호를 바꿨습니다.'); }} />;
   if (!auth.session || !controller) {
     if (guest) return <Shell theme={theme} toggleTheme={toggleTheme} account={{ kind: 'guest', onSignIn: () => setGuest(false) }} />;
-    return <AuthScreen onGuest={() => setGuest(true)} />;
+    return <AuthScreen onGuest={() => setGuest(true)} onNotice={toast} />;
   }
-  return <Shell theme={theme} toggleTheme={toggleTheme} account={{ kind: 'user', userId: auth.session.user.id, email: auth.session.user.email ?? '', controller, onSignOut: doSignOut }} />;
+  const { user } = auth.session;
+  const onResendConfirm = () =>
+    resendConfirm().then(() => toast(`${user.email}로 확인 메일을 다시 보냈습니다.`), (e) => toast(authMessage(e)));
+  return (
+    <Shell
+      theme={theme}
+      toggleTheme={toggleTheme}
+      account={{ kind: 'user', userId: user.id, email: user.email, emailConfirmed: user.emailConfirmed, controller, onSignOut: doSignOut, onResendConfirm }}
+    />
+  );
 }
 
 function Splash() {
@@ -134,10 +161,10 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
   const { toast } = useDialogs();
 
   // 공유: 내가 공유 중인 노트 목록과 공유 창
-  const user = account.kind === 'user' && shareApi ? account : null;
+  const user = account.kind === 'user' ? account : null;
   const [sharedGuids, setSharedGuids] = useState<Set<string>>(new Set());
   const [shareFor, setShareFor] = useState<{ guid: string; title: string } | null>(null);
-  const refreshShared = () => shareApi?.myShared().then((g) => setSharedGuids(new Set(g)), () => undefined);
+  const refreshShared = () => shareApi.myShared().then((g) => setSharedGuids(new Set(g)), () => undefined);
   useEffect(() => {
     if (user) void refreshShared();
   }, [user?.userId]);
@@ -227,8 +254,8 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
         <Sidebar ref={searchRef} view={view} setView={setView} onNewNote={newNote} theme={theme} toggleTheme={toggleTheme} account={account} query={query} setQuery={setQuery} onCollapse={() => setCollapsed(true)} />
       )}
       <main className="my-2 mr-2 flex min-w-0 flex-1 overflow-hidden rounded-lg bg-panel shadow-pop">
-        {view.type === 'shared' && user && shareApi ? (
-          <SharedPane api={shareApi} myEmail={user.email} />
+        {view.type === 'shared' && user ? (
+          <SharedPane api={shareApi} myEmail={user.email} emailConfirmed={user.emailConfirmed} />
         ) : (
           <>
             <NoteList view={view} selected={selected} onSelect={setSelected} sort={sort} setSort={setSort} mode={mode} setMode={setMode} onNewNote={newNote} />
@@ -238,7 +265,7 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
           </>
         )}
       </main>
-      {shareFor && user && shareApi && (
+      {shareFor && user && (
         <ShareDialog api={shareApi} owner={user.userId} guid={shareFor.guid} title={shareFor.title} onClose={() => { setShareFor(null); void refreshShared(); }} />
       )}
     </div>

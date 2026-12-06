@@ -12,11 +12,12 @@
 - 검색: 단어 AND, `"구절"`, `접두어*`, `-제외`, `any:`, `intitle:`, `notebook:`, `stack:`, `tag:` / `-tag:` / `tag:*`, `created:` / `updated:` (`20261201`, `day-7`, `week`, `month-1` …), `todo:true|false|*`, 검색 저장
 - 바로가기(노트·노트북·태그·저장된 검색), 정렬(수정일·생성일·제목), 스니펫/카드 보기
 - 단축키: ⌘K / Ctrl+K 검색, Alt+N 새 노트
-- 데이터는 브라우저 IndexedDB에 먼저 저장되고(오프라인에서도 동작), 로그인하면 서버(Supabase)와 동기화됩니다.
+- 데이터는 브라우저 IndexedDB에 먼저 저장되고(오프라인에서도 동작), 로그인하면 자체 서버(`server/`, FastAPI + SQLite)와 동기화됩니다.
 
 ## 로그인과 동기화
 
-- 이메일 + 비밀번호 로그인·가입·비밀번호 재설정. 로그인 없이 이 브라우저에서만 쓰는 것도 고를 수 있습니다.
+- 이메일 + 비밀번호 로그인·가입·비밀번호 재설정(메일 링크). 로그인 없이 이 브라우저에서만 쓰는 것도 고를 수 있습니다.
+- 가입하면 바로 로그인됩니다. 이메일 확인은 공유받기에만 필요합니다(남의 주소로 가입해 공유를 가로채지 못하게).
 - 로그인 전에 쓴 노트는 처음 로그인한 계정으로 올라가고, 기본 노트북이 겹치면 하나로 합칩니다.
 - 동기화 시점: 로그인 직후, 고친 뒤 2초, 30초마다, 창으로 돌아왔을 때, 다시 온라인이 됐을 때. 실패하면 30초~5분 간격으로 다시 시도합니다.
 - 같은 노트를 두 기기에서 동시에 고치면 서버본을 두고 내 변경은 `(충돌 사본)` 노트로 남깁니다(덮어쓰지 않음).
@@ -28,30 +29,40 @@
 - 노트 위 **공유** 버튼: 이메일로 사람 초대(보기 가능 / 편집 가능 / 편집·초대 가능), 일반 액세스(초대한 사람만 / 링크 있는 누구나 보기 / 링크 있는 누구나 편집).
 - 받은 사람은 사이드바 **나와 공유됨**에서 열고, 권한에 따라 고치거나 스스로 나갈 수 있습니다. 고친 내용은 소유자 기기에 평소 동기화로 들어옵니다.
 - 링크(`/?share=…`)는 로그인 없이 열립니다. 동시에 고치면 늦게 저장한 쪽에 '내 변경 다시 적용'을 띄웁니다.
-- 서버는 `supabase/migrations/0002_sharing.sql`. 공유 테이블은 직접 읽고 쓸 수 없고 함수로만 다루며, 받은 사람은 제목·본문만 바꿀 수 있습니다. 이메일 확인을 마친 계정만 공유를 받습니다.
+- 서버는 `server/app/sharing.py`. 받은 사람은 제목·본문만 바꿀 수 있고, 이메일 확인을 마친 계정만 공유를 받습니다.
 
-- 서버 설정 방법은 [docs/supabase-setup.md](docs/supabase-setup.md)를 보세요. 설정하지 않으면 예전처럼 로그인 없이 동작합니다.
+## 서버 (라즈베리파이)
+
+- 서버는 `server/` 의 Python(FastAPI) + SQLite 파일 하나입니다. 화면도 같은 서버가 내주므로 `docker compose up -d --build` 한 번이면 `http://<주소>:8000` 에서 씁니다. 메모리 40 MB 안팎.
+- 설치·설정·HTTPS·백업: [docs/raspberry-pi.md](docs/raspberry-pi.md)
+- 서버가 없으면(정적 호스팅, 개발 중 서버 미실행) 예전처럼 로그인 없이 이 브라우저에만 저장합니다.
 
 ## 구조
 
 ```
 src/core   화면과 무관한 순수 로직 — 데이터 모델, 한도·검증, 검색 문법, USN 동기화 엔진
-src/db     IndexedDB(Dexie) 로컬 저장소, Supabase 연결·로그인, 동기화 시점 관리
+src/db     IndexedDB(Dexie) 로컬 저장소, 서버 연결·로그인, 동기화 시점 관리
 src/ui     React 화면
-supabase   서버 스키마(SQL)와 테스트용 auth 흉내
+server     자체 서버 (FastAPI + SQLite): 계정, USN 동기화, 공유 API와 관리 명령
+deploy     systemd 서비스 파일 (Docker 없이 돌릴 때)
 ```
 
 - 데이터 모델은 구현 명세 ①(EDAM)을 따릅니다. 스택은 Notebook.stack, 휴지통은 Note.active=false, 리마인더·출처는 NoteAttributes.
 - 노트 본문은 에디터 JSON으로 저장하고, ENML은 ENEX 가져오기·내보내기 때만 변환합니다(예정).
-- 동기화는 USN 방식입니다. `src/core/sync.ts`의 `runSync`가 증분 받기 → 영구 삭제 올리기 → 변경 올리기를 하고, 충돌하면 서버본을 유지하고 로컬 노트를 `(충돌 사본)`으로 남깁니다. 서버는 `supabase/migrations/0001_sync.sql`의 함수 4개(`note_sync_state`, `note_sync_chunk`, `note_upload`, `note_expunge`)이고, `src/core/rpcServer.ts`가 이를 같은 `SyncServer` 인터페이스로 감쌉니다. 사용자별 행 잠금으로 USN을 1씩 올리고, 테이블은 행 수준 보안으로 자기 데이터만 읽을 수 있으며 쓰기는 함수로만 됩니다.
+- 동기화는 USN 방식입니다. `src/core/sync.ts`의 `runSync`가 증분 받기 → 영구 삭제 올리기 → 변경 올리기를 하고, 충돌하면 서버본을 유지하고 로컬 노트를 `(충돌 사본)`으로 남깁니다. 서버 API는 `server/app/sync.py`의 4개(`GET /api/sync/state`, `GET /api/sync/chunk`, `PUT /api/sync/{kind}/{guid}`, `DELETE /api/sync/{kind}/{guid}`)이고, `src/core/httpServer.ts`가 이를 같은 `SyncServer` 인터페이스로 감쌉니다. 쓰기는 SQLite 쓰기 잠금(BEGIN IMMEDIATE)으로 한 번에 하나씩만 돌아 USN이 겹치지 않습니다.
+- 로그인은 무작위 세션 토큰(서버에는 해시만 저장, 로그아웃하면 바로 끊김), 비밀번호는 scrypt 해시, 로그인·메일 요청 횟수 제한이 있습니다.
 
 ## 실행
 
 ```bash
 npm install
-npm run dev      # http://localhost:5173
-npm test         # 단위 테스트 (검색 문법, 동기화, 저장소)
-npm run test:db  # 서버 SQL 테스트 (로컬 Supabase 또는 PG_TEST_URL의 Postgres 필요)
+python3 -m venv .venv && .venv/bin/pip install -r server/requirements-dev.txt
+
+npm run server       # 서버 http://127.0.0.1:8000 (가상환경을 켠 상태에서. 데이터는 server/data/note.db)
+npm run dev          # 화면 http://localhost:5173 (/api는 위 서버로 넘김)
+npm test             # 단위 테스트 (검색 문법, 동기화, 저장소)
+npm run test:server  # 실제 서버를 띄워 동기화·공유 API 검사 (NOTE_PYTHON=.venv/bin/python)
+cd server && python -m pytest   # 서버 테스트 (계정·검증)
 npm run build
 ```
 

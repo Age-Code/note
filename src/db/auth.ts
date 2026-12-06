@@ -1,73 +1,82 @@
-/** 로그인 상태와 계정 동작 (Supabase Auth, 이메일 + 비밀번호) */
+/** 로그인 상태와 계정 동작 (자체 서버, 이메일 + 비밀번호) */
 import { useEffect, useState } from 'react';
-import type { Session } from '@supabase/supabase-js';
-import { supabase } from './supabase';
+import { ApiError } from '../core/api';
+import { getSession, http, onSession, probeServer, setSession, type Session } from './server';
 
 export interface AuthState {
+  /** 서버가 있어 로그인할 수 있음 */
   configured: boolean;
   loading: boolean;
   session: Session | null;
-  /** 비밀번호 재설정 메일의 링크로 들어온 상태 */
-  recovery: boolean;
 }
 
-export function useAuth(): AuthState & { endRecovery(): void } {
-  const [state, setState] = useState<AuthState>({ configured: !!supabase, loading: !!supabase, session: null, recovery: false });
+export function useAuth(): AuthState {
+  const [session, set] = useState<Session | null>(getSession);
+  // 로그인해 둔 기기는 서버에 닿지 않아도(오프라인) 바로 연다
+  const [configured, setConfigured] = useState<boolean | null>(getSession() ? true : null);
+  useEffect(() => onSession(set), []);
   useEffect(() => {
-    if (!supabase) return;
-    supabase.auth.getSession().then(({ data }) => setState((s) => ({ ...s, loading: false, session: data.session })));
-    const { data } = supabase.auth.onAuthStateChange((event, session) => {
-      setState((s) => ({ ...s, loading: false, session, recovery: event === 'PASSWORD_RECOVERY' ? true : s.recovery }));
-    });
-    return () => data.subscription.unsubscribe();
-  }, []);
-  return { ...state, endRecovery: () => setState((s) => ({ ...s, recovery: false })) };
+    if (configured === null) void probeServer().then(setConfigured);
+  }, [configured]);
+  // 이메일 확인 여부 등 계정 정보 새로 고침 (오프라인이면 조용히 넘어감)
+  const token = session?.token;
+  useEffect(() => {
+    if (!token) return;
+    http('GET', '/api/auth/me').then(
+      (user) => {
+        const cur = getSession();
+        if (cur?.token === token) setSession({ ...cur, user: user as Session['user'] });
+      },
+      () => undefined,
+    );
+  }, [token]);
+  return { configured: !!configured, loading: configured === null, session };
 }
 
-/** Supabase 오류 문구를 화면용 한국어로 */
+/** 서버 오류를 화면용 문구로 (서버가 이미 한국어로 답한다) */
 export function authMessage(e: unknown): string {
-  const raw = e instanceof Error ? e.message : String(e);
-  const m = raw.toLowerCase();
-  if (m.includes('invalid login credentials')) return '이메일 또는 비밀번호가 맞지 않습니다.';
-  if (m.includes('email not confirmed')) return '이메일 인증이 아직 안 됐습니다. 받은 편지함의 확인 메일을 열어 주세요.';
-  if (m.includes('already registered') || m.includes('already been registered')) return '이미 가입된 이메일입니다. 로그인하세요.';
-  if (m.includes('password should be') || m.includes('weak password')) return '비밀번호가 너무 약합니다. 6자 이상으로 정해 주세요.';
-  if (m.includes('rate limit') || m.includes('security purposes')) return '요청이 너무 잦습니다. 잠시 뒤 다시 시도하세요.';
-  if (m.includes('invalid email') || m.includes('unable to validate email')) return '이메일 주소 형식을 확인하세요.';
-  if (m.includes('same password') || m.includes('different from the old')) return '이전과 다른 비밀번호를 정해 주세요.';
-  if (m.includes('failed to fetch') || m.includes('network')) return '서버에 연결하지 못했습니다. 인터넷 연결을 확인하세요.';
-  if (m.includes('signups not allowed') || m.includes('signup is disabled')) return '지금은 새 가입을 받지 않습니다.';
-  return raw;
-}
-
-function client() {
-  if (!supabase) throw new Error('서버가 설정되지 않았습니다.');
-  return supabase;
+  if (e instanceof ApiError) return e.message;
+  return e instanceof Error ? e.message : String(e);
 }
 
 export async function signIn(email: string, password: string) {
-  const { error } = await client().auth.signInWithPassword({ email: email.trim(), password });
-  if (error) throw error;
+  setSession((await http('POST', '/api/auth/login', { email: email.trim(), password })) as Session);
 }
 
-/** 가입. 이메일 확인을 켜 둔 프로젝트면 session 없이 돌아온다. */
+/** 가입하면 바로 로그인된다. 이메일 확인 전이면 공유만 받을 수 없다. */
 export async function signUp(email: string, password: string): Promise<{ needsConfirm: boolean }> {
-  const { data, error } = await client().auth.signUp({ email: email.trim(), password, options: { emailRedirectTo: window.location.origin } });
-  if (error) throw error;
-  return { needsConfirm: !data.session };
+  const s = (await http('POST', '/api/auth/signup', { email: email.trim(), password })) as Session;
+  setSession(s);
+  return { needsConfirm: !s.user.emailConfirmed };
 }
 
 export async function sendPasswordReset(email: string) {
-  const { error } = await client().auth.resetPasswordForEmail(email.trim(), { redirectTo: window.location.origin });
-  if (error) throw error;
+  await http('POST', '/api/auth/reset', { email: email.trim() });
 }
 
-export async function updatePassword(password: string) {
-  const { error } = await client().auth.updateUser({ password });
-  if (error) throw error;
+/** 재설정 메일 링크(?reset=…)로 들어와 새 비밀번호를 정한다. 성공하면 로그인된다. */
+export async function finishPasswordReset(token: string, password: string) {
+  setSession((await http('POST', '/api/auth/reset/confirm', { token, password })) as Session);
 }
 
+/** 확인 메일 링크(?confirm=…) */
+export async function confirmEmail(token: string): Promise<string> {
+  const r = (await http('POST', '/api/auth/confirm', { token })) as { email: string };
+  const cur = getSession();
+  if (cur && cur.user.email === r.email) setSession({ ...cur, user: { ...cur.user, emailConfirmed: true } });
+  return r.email;
+}
+
+export async function resendConfirm() {
+  await http('POST', '/api/auth/confirm/resend');
+}
+
+/** 서버 세션을 끊고 이 기기의 로그인 정보를 지운다. 서버에 닿지 않아도 이 기기에서는 로그아웃된다. */
 export async function signOut() {
-  const { error } = await client().auth.signOut();
-  if (error) throw error;
+  try {
+    await http('POST', '/api/auth/logout');
+  } catch {
+    // 오프라인이거나 이미 만료됨
+  }
+  setSession(null);
 }

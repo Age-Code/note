@@ -9,10 +9,10 @@
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc -b",
-    "test:db": "PG_TEST_URL=${PG_TEST_URL:-postgres://postgres:postgres@127.0.0.1:54322/postgres} vitest run --no-file-parallelism src/core/rpcServer.pg.test.ts src/core/sharing.pg.test.ts"
+    "test:server": "NOTE_SERVER_TEST=1 vitest run --no-file-parallelism src/core/server.int.test.ts",
+    "server": "cd server && python3 -m uvicorn --factory app.main:get_app --reload --port 8000"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.120.0",
     "@tiptap/extension-bubble-menu": "^3.35.1",
     "@tiptap/extension-placeholder": "^3.35.1",
     "@tiptap/extension-task-item": "^3.35.1",
@@ -30,13 +30,11 @@
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^26.6.11",
-    "@types/pg": "^8.23.1",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@types/spark-md5": "^3.0.5",
     "@vitejs/plugin-react": "^6.3.1",
     "fake-indexeddb": "^6.2.9",
-    "pg": "^8.23.1",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
     "vite": "^8.4.1",

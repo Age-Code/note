@@ -1,11 +1,11 @@
 /**
- * 노트 공유 (구현 명세 ③ §6) — supabase/migrations/0002_sharing.sql의 함수를 감싼다.
+ * 노트 공유 (구현 명세 ③ §6) — server/app/sharing.py의 REST API를 감싼다.
  * 사람 초대: 보기(read) / 편집(modify) / 편집+초대(full). 링크: 링크 있는 누구나 보기(view) / 편집(edit).
  * 공유된 노트는 받은 쪽 기기에 저장하지 않고 열 때마다 서버에서 읽는다(온라인 전용).
  */
 import { summarize } from './content';
 import { normalizeNoteTitle } from './validate';
-import type { Rpc } from './rpcServer';
+import { ApiError, seg, type Http } from './api';
 import type { Guid } from './types';
 
 export type PersonPermission = 'read' | 'modify' | 'full';
@@ -60,43 +60,47 @@ export function shareUrl(token: string, origin = typeof location !== 'undefined'
   return `${origin}/?share=${encodeURIComponent(token)}`;
 }
 
-const view = (n: SharedNoteView): SharedNoteView => ({ ...n, usn: Number(n.usn), updated: Number(n.updated), created: Number(n.created) });
-const saved = (r: SaveResult): SaveResult => (r.ok ? { ok: true, usn: Number(r.usn) } : { ok: false, note: view(r.note) });
-
 export class ShareApi {
-  constructor(private rpc: Rpc) {}
+  constructor(private http: Http) {}
+
+  private note(owner: string, guid: Guid) {
+    return `/api/notes/${seg(owner)}/${seg(guid)}`;
+  }
 
   async info(owner: string, guid: Guid): Promise<ShareInfo> {
-    return (await this.rpc('note_share_info', { p_owner: owner, p_guid: guid })) as ShareInfo;
+    return (await this.http('GET', `${this.note(owner, guid)}/share`)) as ShareInfo;
   }
   async setLink(owner: string, guid: Guid, permission: LinkPermission | 'none'): Promise<string | null> {
-    return (await this.rpc('note_share_link', { p_owner: owner, p_guid: guid, p_permission: permission })) as string | null;
+    return ((await this.http('PUT', `${this.note(owner, guid)}/share/link`, { permission })) as { token: string | null }).token;
   }
   async invite(owner: string, guid: Guid, email: string, permission: PersonPermission): Promise<void> {
-    await this.rpc('note_share_invite', { p_owner: owner, p_guid: guid, p_email: email, p_permission: permission });
+    await this.http('PUT', `${this.note(owner, guid)}/share/people`, { email, permission });
   }
   async remove(owner: string, guid: Guid, email: string): Promise<void> {
-    await this.rpc('note_share_remove', { p_owner: owner, p_guid: guid, p_email: email });
+    await this.http('DELETE', `${this.note(owner, guid)}/share/people?email=${seg(email)}`);
   }
   async myShared(): Promise<Guid[]> {
-    return (await this.rpc('note_my_shared', {})) as Guid[];
+    return (await this.http('GET', '/api/shares/mine')) as Guid[];
   }
   async sharedWithMe(): Promise<SharedListItem[]> {
-    const r = (await this.rpc('note_shared_with_me', {})) as SharedListItem[];
-    return r.map((x) => ({ ...x, updated: Number(x.updated) }));
+    return (await this.http('GET', '/api/shares/with-me')) as SharedListItem[];
   }
   async get(owner: string, guid: Guid): Promise<{ permission: Role; ownerEmail: string; note: SharedNoteView }> {
-    const r = (await this.rpc('note_shared_get', { p_owner: owner, p_guid: guid })) as { permission: Role; ownerEmail: string; note: SharedNoteView };
-    return { ...r, note: view(r.note) };
+    return (await this.http('GET', this.note(owner, guid))) as { permission: Role; ownerEmail: string; note: SharedNoteView };
   }
   async save(owner: string, guid: Guid, patch: Record<string, unknown>, expectedUsn: number): Promise<SaveResult> {
-    return saved((await this.rpc('note_shared_save', { p_owner: owner, p_guid: guid, p_patch: patch, p_expected_usn: expectedUsn })) as SaveResult);
+    return (await this.http('PUT', this.note(owner, guid), { patch, expectedUsn })) as SaveResult;
   }
+  /** 링크가 없거나 꺼졌으면 null */
   async publicGet(token: string): Promise<{ permission: LinkPermission; note: SharedNoteView } | null> {
-    const r = (await this.rpc('note_public_get', { p_token: token })) as { permission: LinkPermission; note: SharedNoteView } | null;
-    return r && { ...r, note: view(r.note) };
+    try {
+      return (await this.http('GET', `/api/public/${seg(token)}`)) as { permission: LinkPermission; note: SharedNoteView };
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) return null;
+      throw e;
+    }
   }
   async publicSave(token: string, patch: Record<string, unknown>, expectedUsn: number): Promise<SaveResult> {
-    return saved((await this.rpc('note_public_save', { p_token: token, p_patch: patch, p_expected_usn: expectedUsn })) as SaveResult);
+    return (await this.http('PUT', `/api/public/${seg(token)}`, { patch, expectedUsn })) as SaveResult;
   }
 }

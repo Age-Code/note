@@ -12,7 +12,7 @@ import { relTime } from './view';
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-export function SharedPane({ api, myEmail }: { api: ShareApi; myEmail: string }) {
+export function SharedPane({ api, myEmail, emailConfirmed = true }: { api: ShareApi; myEmail: string; emailConfirmed?: boolean }) {
   const [items, setItems] = useState<SharedListItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<{ owner: string; guid: string } | null>(null);
@@ -48,7 +48,11 @@ export function SharedPane({ api, myEmail }: { api: ShareApi; myEmail: string })
             <div className="px-6 py-12 text-center">
               <Users size={28} className="mx-auto mb-3 text-ink-3" />
               <p className="text-[14px] font-semibold text-ink">아직 공유받은 노트가 없습니다</p>
-              <p className="mt-2 text-[12px] leading-5 text-ink-2">다른 사람이 {myEmail} 주소로 노트를 공유하면 여기에 보입니다.</p>
+              <p className="mt-2 text-[12px] leading-5 text-ink-2">
+                {emailConfirmed
+                  ? `다른 사람이 ${myEmail} 주소로 노트를 공유하면 여기에 보입니다.`
+                  : `${myEmail} 이메일을 확인해야 공유받은 노트가 보입니다. 받은 편지함의 확인 메일을 열어 주세요(계정 메뉴에서 다시 보낼 수 있습니다).`}
+              </p>
             </div>
           ) : (
             items.map((it) => {

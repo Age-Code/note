@@ -1,12 +1,26 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { Loader2 } from 'lucide-react';
-import { authMessage, sendPasswordReset, signIn, signUp, updatePassword } from '../db/auth';
+import { authMessage, finishPasswordReset, sendPasswordReset, signIn, signUp } from '../db/auth';
 import { LIMITS } from '../core/limits';
 
 type Mode = 'signin' | 'signup' | 'reset' | 'newPassword';
 
 /** 로그인 · 가입 · 비밀번호 재설정 화면 */
-export function AuthScreen({ initial = 'signin', onGuest, onDone }: { initial?: Mode; onGuest?: () => void; onDone?: () => void }) {
+export function AuthScreen({
+  initial = 'signin',
+  resetToken,
+  onGuest,
+  onDone,
+  onNotice,
+}: {
+  initial?: Mode;
+  /** 재설정 메일 링크의 토큰 (newPassword 모드) */
+  resetToken?: string;
+  onGuest?: () => void;
+  onDone?: () => void;
+  /** 화면이 바뀐 뒤에도 보여 줄 안내 (토스트) */
+  onNotice?: (text: string) => void;
+}) {
   const [mode, setMode] = useState<Mode>(initial);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -33,15 +47,12 @@ export function AuthScreen({ initial = 'signin', onGuest, onDone }: { initial?: 
       if (mode === 'signin') await signIn(email, password);
       else if (mode === 'signup') {
         const { needsConfirm } = await signUp(email, password);
-        if (needsConfirm) {
-          setInfo(`${email.trim()}로 확인 메일을 보냈습니다. 메일의 링크를 누르면 가입이 끝나고 바로 로그인됩니다.`);
-          setMode('signin');
-        }
+        if (needsConfirm) onNotice?.(`${email.trim()}로 확인 메일을 보냈습니다. 메일의 링크를 누르면 다른 사람이 공유한 노트도 받을 수 있습니다.`);
       } else if (mode === 'reset') {
         await sendPasswordReset(email);
         setInfo('비밀번호 재설정 메일을 보냈습니다. 메일의 링크를 누르면 새 비밀번호를 정하는 화면이 열립니다.');
       } else {
-        await updatePassword(password);
+        await finishPasswordReset(resetToken ?? '', password);
         onDone?.();
       }
     } catch (err) {

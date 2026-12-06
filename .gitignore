@@ -3,3 +3,7 @@ dist
 *.local
 .DS_Store
 *.tsbuildinfo
+data
+server/.env
+__pycache__
+.pytest_cache

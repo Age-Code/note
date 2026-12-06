@@ -7,7 +7,7 @@ import { Menu } from './Menu';
 export type Account =
   | { kind: 'local' } // 서버 설정 없음
   | { kind: 'guest'; onSignIn(): void }
-  | { kind: 'user'; userId: string; email: string; controller: SyncController; onSignOut(): void };
+  | { kind: 'user'; userId: string; email: string; emailConfirmed: boolean; controller: SyncController; onSignOut(): void; onResendConfirm(): void };
 
 export function useSyncStatus(controller: SyncController | null): SyncStatus | null {
   const [s, setS] = useState<SyncStatus | null>(controller?.status ?? null);
@@ -67,7 +67,10 @@ export function AccountBar({ account }: { account: Account }) {
       <div className="flex items-center gap-2 rounded-lg px-1.5 py-1.5 hover:bg-surface/60">
         <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent text-[13px] font-semibold text-on-primary">{initial}</span>
         <div className="min-w-0 flex-1">
-          <div className="truncate text-[12px] text-ink" title={account.email}>{account.email}</div>
+          <div className="truncate text-[12px] text-ink" title={account.emailConfirmed ? account.email : `${account.email} · 이메일 확인 전에는 공유받은 노트가 보이지 않습니다`}>
+            {account.email}
+            {!account.emailConfirmed && <span className="ml-1 text-[11px] text-primary">· 미확인</span>}
+          </div>
           <div
             className={`flex items-center gap-1 text-[11px] ${tone === 'error' ? 'text-danger' : tone === 'warn' ? 'text-primary' : 'text-ink-3'}`}
             title={status?.error ?? undefined}
@@ -83,6 +86,7 @@ export function AccountBar({ account }: { account: Account }) {
           up
           items={[
             { label: '지금 동기화', onSelect: () => void account.controller.syncNow() },
+            ...(account.emailConfirmed ? [] : [{ label: '확인 메일 다시 보내기', onSelect: account.onResendConfirm }]),
             { label: '로그아웃', separatorBefore: true, onSelect: account.onSignOut },
           ]}
         />
