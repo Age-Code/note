@@ -17,6 +17,8 @@ export interface ContentSummary {
   hasTodo: boolean;
   hasCheckedTodo: boolean;
   hasUncheckedTodo: boolean;
+  todoDone: number;
+  todoTotal: number;
 }
 
 export function summarize(doc: unknown): ContentSummary {
@@ -41,6 +43,8 @@ export function summarize(doc: unknown): ContentSummary {
     hasTodo: checked + unchecked > 0,
     hasCheckedTodo: checked > 0,
     hasUncheckedTodo: unchecked > 0,
+    todoDone: checked,
+    todoTotal: checked + unchecked,
   };
 }
 

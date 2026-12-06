@@ -7,7 +7,7 @@ import TaskItem from '@tiptap/extension-task-item';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  Bold, CheckSquare, ChevronRight, Code, Heading, Italic, Link as LinkIcon, List, ListOrdered, Minus, Quote, Redo2, Strikethrough, Tag as TagIcon, Underline as UnderlineIcon, Undo2, X,
+  BookOpen, Bold, CheckSquare, ChevronDown, ChevronRight, Code, Heading, Italic, Link as LinkIcon, List, ListOrdered, Minus, Quote, Redo2, Strikethrough, Tag as TagIcon, Underline as UnderlineIcon, Undo2, X,
 } from 'lucide-react';
 import { db } from '../db/db';
 import { repo } from '../db/repo';
@@ -16,6 +16,14 @@ import { useDialogs, useSafe } from './dialogs';
 import { Menu } from './Menu';
 import { filterSlash, slashQuery, type SlashItem } from './slash';
 import { relTime } from './view';
+import { toMarkdown } from '../core/markdown';
+
+function download(name: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/markdown;charset=utf-8' }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: name });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 export function NoteEditor({ guid, focusTitle, onClosed }: { guid: string; focusTitle: boolean; onClosed(): void }) {
   const note = useLiveQuery(() => db.notes.get(guid), [guid]);
@@ -24,10 +32,12 @@ export function NoteEditor({ guid, focusTitle, onClosed }: { guid: string; focus
   return <EditorInner key={guid} note={note} focusTitle={focusTitle} onClosed={onClosed} />;
 }
 
-export function Empty() {
+export function Empty({ onNewNote }: { onNewNote?: () => void }) {
   return (
-    <div className="flex flex-1 items-center justify-center text-[14px] text-ink-3">
-      노트를 고르거나 새 노트를 만드세요
+    <div className="flex flex-1 flex-col items-center justify-center gap-4 text-[14px] text-ink-3">
+      <img src="/logo.svg" alt="" className="h-12 w-12 opacity-80" />
+      <span>노트를 고르거나 새 노트를 만드세요</span>
+      {onNewNote && <button onClick={onNewNote} className="h-9 rounded-full border border-line px-4 text-[13px] font-medium text-ink hover:bg-surface">새 노트 (⌥N)</button>}
     </div>
   );
 }
@@ -145,7 +155,16 @@ function EditorInner({ note, focusTitle, onClosed }: { note: Note; focusTitle: b
       {/* 헤더: 경로 · 저장 상태 · ··· */}
       <header className="flex h-[52px] shrink-0 items-center gap-2 border-b border-line px-4">
         <div className="flex min-w-0 flex-1 items-center gap-1 text-[13px] text-ink-2">
-          <span className="truncate">{nb?.stack ? `${nb.stack} › ` : ''}{nb?.name ?? '노트북 없음'}</span>
+          {readOnly ? (
+            <span className="truncate">{nb?.stack ? `${nb.stack} › ` : ''}{nb?.name ?? '노트북 없음'}</span>
+          ) : (
+            <Menu
+              label="노트북 바꾸기"
+              align="left"
+              trigger={<span className="flex max-w-[260px] items-center gap-1 truncate px-1 text-[13px]"><BookOpen size={14} className="shrink-0" />{nb?.stack ? `${nb.stack} › ` : ''}{nb?.name ?? '노트북 없음'}<ChevronDown size={13} className="shrink-0" /></span>}
+              items={notebooks.map((n) => ({ label: (n.guid === note.notebookGuid ? '✓ ' : '   ') + (n.stack ? `${n.stack} › ` : '') + n.name, onSelect: () => safe(() => repo.moveNote(note.guid, n.guid)) }))}
+            />
+          )}
           <ChevronRight size={13} className="shrink-0" />
           <span className="truncate">{title || '제목 없음'}</span>
         </div>
@@ -167,9 +186,9 @@ function EditorInner({ note, focusTitle, onClosed }: { note: Note; focusTitle: b
         ) : (
           <Menu
             items={[
-              ...notebooks.filter((n) => n.guid !== note.notebookGuid).slice(0, 12).map((n, i) => ({ label: `이동: ${n.name}`, separatorBefore: i === 0 && false, onSelect: () => safe(() => repo.moveNote(note.guid, n.guid)) })),
-              { label: '복제', separatorBefore: notebooks.length > 1, onSelect: () => { flush(); safe(() => repo.duplicateNote(note.guid)); } },
+              { label: '복제', onSelect: () => { flush(); safe(() => repo.duplicateNote(note.guid)); } },
               { label: isShortcut ? '바로가기에서 빼기' : '바로가기에 추가', onSelect: () => safe(() => repo.toggleShortcut({ kind: 'note', id: note.guid })) },
+              { label: 'Markdown으로 내보내기', onSelect: () => { flush(); download(`${(title || '제목 없음').replace(/[\\/:*?"<>|]/g, '_')}.md`, toMarkdown(title, editor?.getJSON() ?? note.content)); } },
               { label: '노트 정보', onSelect: () => toast(`만든 날짜 ${new Date(note.created).toLocaleString('ko-KR')} · 수정 ${new Date(note.updated).toLocaleString('ko-KR')} · ${note.contentLength}자`) },
               { label: '휴지통으로 이동', danger: true, separatorBefore: true, onSelect: trash },
             ]}
@@ -285,7 +304,7 @@ function EditorInner({ note, focusTitle, onClosed }: { note: Note; focusTitle: b
           })}
           {!readOnly && <TagInput onAdd={(name) => safe(() => repo.addTagToNote(note.guid, name))} suggestions={tags.filter((t) => !note.tagGuids.includes(t.guid)).map((t) => t.name)} />}
         </div>
-        <span className="shrink-0 text-[13px] text-ink-3">{readOnly ? '' : save === 'saving' ? '저장 중…' : '모든 변경 사항 저장됨'}</span>
+        <span className="shrink-0 text-[13px] text-ink-3">{note.contentLength.toLocaleString('ko-KR')}자 · {readOnly ? '휴지통' : save === 'saving' ? '저장 중…' : '저장됨'}</span>
       </footer>
     </div>
   );

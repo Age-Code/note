@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useState, type ReactNode, forwardRef } from 'react';
-import { BookOpen, ChevronDown, ChevronRight, FileText, Hash, Layers, Moon, Plus, Search, Star, Sun, Trash2 } from 'lucide-react';
+import { BookOpen, ChevronDown, ChevronRight, FileText, Hash, Layers, Moon, PanelLeftClose, PanelLeftOpen, Plus, Search, Star, Sun, Trash2, X } from 'lucide-react';
 import { db } from '../db/db';
 import { repo } from '../db/repo';
 import type { Notebook, Shortcut, Tag } from '../core/types';
@@ -16,9 +16,10 @@ interface Props {
   toggleTheme(): void;
   query: string;
   setQuery(q: string): void;
+  onCollapse(): void;
 }
 
-export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ view, setView, onNewNote, theme, toggleTheme, query, setQuery }, searchRef) {
+export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ view, setView, onNewNote, theme, toggleTheme, query, setQuery, onCollapse }, searchRef) {
   const notebooks = useLiveQuery(() => db.notebooks.orderBy('name').toArray(), []) ?? [];
   const tags = useLiveQuery(() => db.tags.orderBy('name').toArray(), []) ?? [];
   const searches = useLiveQuery(() => db.searches.orderBy('name').toArray(), []) ?? [];
@@ -96,11 +97,16 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
       <div className="mb-4 flex items-center justify-between px-1">
         <div className="flex items-center gap-2">
           <img src="/logo.svg" alt="" className="h-6 w-6" />
-          <span className="text-[15px] font-semibold text-ink">note</span>
+          <span className="text-[16px] font-semibold tracking-tight text-ink">note</span>
         </div>
+        <div className="flex items-center">
+        <button onClick={onCollapse} title="사이드바 접기 (⌥⌘S)" aria-label="사이드바 접기" className="flex h-7 w-7 items-center justify-center rounded-md text-ink-2 hover:bg-surface">
+          <PanelLeftClose size={15} />
+        </button>
         <button onClick={toggleTheme} title={theme === 'dark' ? '라이트 테마' : '다크 테마'} className="flex h-7 w-7 items-center justify-center rounded-md text-ink-2 hover:bg-surface">
           {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
         </button>
+        </div>
       </div>
 
       <form
@@ -115,10 +121,16 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
           ref={searchRef}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => e.key === 'Escape' && setQuery('')}
           placeholder="검색 (⌘K)"
           aria-label="노트 검색"
-          className="h-10 w-full rounded-lg bg-surface pl-9 pr-3 text-[14px] text-ink outline-none placeholder:text-ink-2 focus:ring-1 focus:ring-accent"
+          className="h-10 w-full rounded-lg bg-surface pl-9 pr-8 text-[14px] text-ink outline-none placeholder:text-ink-2 focus:ring-1 focus:ring-accent"
         />
+        {query && (
+          <button type="button" onClick={() => setQuery('')} aria-label="검색어 지우기" className="absolute right-2 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded text-ink-2 hover:text-ink">
+            <X size={14} />
+          </button>
+        )}
       </form>
 
       <button onClick={onNewNote} className="mb-4 flex h-10 w-fit items-center gap-1.5 rounded-full bg-primary px-4 text-[14px] font-semibold text-on-primary hover:brightness-105">
@@ -175,10 +187,22 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
         </div>
       </nav>
 
-      <div className="mt-auto px-2 pt-4 text-[11px] leading-4 text-ink-3">이 브라우저에 저장됩니다 · 서버 동기화는 다음 단계</div>
+      <div className="mt-auto px-2 pt-4 text-[11px] leading-4 text-ink-3">이 브라우저에 저장됩니다</div>
     </aside>
   );
 });
+
+/** 접힌 사이드바: 펼치기 · 새 노트 · 검색 */
+export function SidebarRail({ onExpand, onNewNote, onSearch }: { onExpand(): void; onNewNote(): void; onSearch(): void }) {
+  return (
+    <aside className="flex w-14 shrink-0 flex-col items-center gap-2 pt-4">
+      <img src="/logo.svg" alt="note" className="mb-2 h-6 w-6" />
+      <button onClick={onExpand} title="사이드바 펼치기 (⌥⌘S)" aria-label="사이드바 펼치기" className="flex h-9 w-9 items-center justify-center rounded-lg text-ink-2 hover:bg-surface"><PanelLeftOpen size={17} /></button>
+      <button onClick={onSearch} title="검색" aria-label="검색" className="flex h-9 w-9 items-center justify-center rounded-lg text-ink-2 hover:bg-surface"><Search size={17} /></button>
+      <button onClick={onNewNote} title="새 노트" aria-label="새 노트" className="flex h-9 w-9 items-center justify-center rounded-full bg-primary text-on-primary"><Plus size={18} strokeWidth={2.5} /></button>
+    </aside>
+  );
+}
 
 const hasShortcut = (list: Shortcut[], kind: Shortcut['kind'], id: string) => list.some((s) => s.kind === kind && s.id === id);
 

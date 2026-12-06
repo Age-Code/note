@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useMemo } from 'react';
-import { ArrowDownWideNarrow, LayoutGrid, List, Save } from 'lucide-react';
+import { ArrowDownWideNarrow, CheckSquare, LayoutGrid, List, Plus, Save } from 'lucide-react';
 import { db } from '../db/db';
 import { repo } from '../db/repo';
 import type { Note } from '../core/types';
@@ -17,6 +17,7 @@ interface Props {
   setSort(s: SortKey): void;
   mode: ListMode;
   setMode(m: ListMode): void;
+  onNewNote(): void;
 }
 
 const SORT_LABEL: Record<SortKey, string> = { updated: '수정한 날짜', created: '만든 날짜', title: '제목' };
@@ -78,7 +79,7 @@ export function useVisibleNotes(view: View, sort: SortKey) {
   }, [data, view, sort]);
 }
 
-export function NoteList({ view, selected, onSelect, sort, setSort, mode, setMode }: Props) {
+export function NoteList({ view, selected, onSelect, sort, setSort, mode, setMode, onNewNote }: Props) {
   const { notes, data } = useVisibleNotes(view, sort);
   const { prompt, confirm } = useDialogs();
   const safe = useSafe();
@@ -139,6 +140,11 @@ export function NoteList({ view, selected, onSelect, sort, setSort, mode, setMod
           <div className="col-span-2 mt-16 px-6 text-center">
             <p className="text-[14px] font-semibold text-ink">{view.type === 'trash' ? '휴지통이 비어 있습니다' : view.type === 'search' ? '찾는 노트가 없습니다' : '첫 노트를 만들어 보세요'}</p>
             {view.type === 'search' && <p className="mt-2 text-[12px] leading-5 text-ink-2">intitle: notebook: stack: tag: created:day-7 todo:false any: "구절" -제외 단어*</p>}
+            {view.type !== 'search' && view.type !== 'trash' && (
+              <button onClick={onNewNote} className="mt-4 inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-[13px] font-semibold text-on-primary">
+                <Plus size={15} strokeWidth={2.5} /> 새 노트
+              </button>
+            )}
           </div>
         )}
         {notes.map((n) => (
@@ -154,6 +160,11 @@ export function NoteList({ view, selected, onSelect, sort, setSort, mode, setMod
             <p className={`mt-1 text-[13px] leading-[18px] text-ink-2 ${mode === 'cards' ? 'line-clamp-5' : 'line-clamp-2'}`}>
               <Highlight text={n.contentText.slice(0, 300) || ' '} words={highlightWords} />
             </p>
+            {(n.todoTotal ?? 0) > 0 && (
+              <span className={`mt-2 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${n.todoDone === n.todoTotal ? 'bg-accent/15 text-accent' : 'bg-surface text-ink-2'}`}>
+                <CheckSquare size={11} /> {n.todoDone}/{n.todoTotal}
+              </span>
+            )}
             {n.tagGuids.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-1">
                 {n.tagGuids.slice(0, 3).map((g) => (

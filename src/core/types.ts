@@ -56,6 +56,9 @@ export interface Note extends SyncFields {
   hasTodo: boolean;
   hasCheckedTodo: boolean;
   hasUncheckedTodo: boolean;
+  /** 체크리스트 진행 (예전 노트에는 없을 수 있음) */
+  todoDone?: number;
+  todoTotal?: number;
 }
 
 export interface Tag extends SyncFields {
