@@ -7,7 +7,7 @@ import { Menu } from './Menu';
 export type Account =
   | { kind: 'local' } // 서버 설정 없음
   | { kind: 'guest'; onSignIn(): void }
-  | { kind: 'user'; email: string; controller: SyncController; onSignOut(): void };
+  | { kind: 'user'; userId: string; email: string; controller: SyncController; onSignOut(): void };
 
 export function useSyncStatus(controller: SyncController | null): SyncStatus | null {
   const [s, setS] = useState<SyncStatus | null>(controller?.status ?? null);

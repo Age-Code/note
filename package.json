@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc -b",
-    "test:db": "PG_TEST_URL=${PG_TEST_URL:-postgres://postgres:postgres@127.0.0.1:54322/postgres} vitest run src/core/rpcServer.pg.test.ts"
+    "test:db": "PG_TEST_URL=${PG_TEST_URL:-postgres://postgres:postgres@127.0.0.1:54322/postgres} vitest run --no-file-parallelism src/core/rpcServer.pg.test.ts src/core/sharing.pg.test.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",

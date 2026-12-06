@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useState, type ReactNode, forwardRef } from 'react';
-import { BookOpen, ChevronDown, ChevronRight, FileText, Hash, Layers, Moon, PanelLeftClose, PanelLeftOpen, Plus, Search, Star, Sun, Trash2, X } from 'lucide-react';
+import { BookOpen, ChevronDown, ChevronRight, FileText, Hash, Layers, Moon, PanelLeftClose, PanelLeftOpen, Plus, Search, Star, Sun, Trash2, Users, X } from 'lucide-react';
 import { db } from '../db/db';
 import { repo } from '../db/repo';
 import type { Notebook, Shortcut, Tag } from '../core/types';
@@ -185,6 +185,7 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
         )}
 
         <div className="mt-2">
+          {account.kind === 'user' && <NavItem icon={<Users size={16} />} label="나와 공유됨" active={isActive({ type: 'shared' })} onClick={() => setView({ type: 'shared' })} />}
           <NavItem icon={<Trash2 size={16} />} label="휴지통" count={counts?.trash || undefined} active={isActive({ type: 'trash' })} onClick={() => setView({ type: 'trash' })} />
         </div>
       </nav>
