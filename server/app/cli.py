@@ -96,6 +96,7 @@ def main(argv: list[str] | None = None) -> None:
                 sys.exit("취소했습니다.")
             with db.write(conn):
                 conn.execute("delete from note_shares where email = ?", (email,))
+                conn.execute("delete from notebook_shares where email = ?", (email,))
                 conn.execute("delete from users where id = ?", (row["id"],))
             remove_user_files(s, row["id"])
             print("지웠습니다.")

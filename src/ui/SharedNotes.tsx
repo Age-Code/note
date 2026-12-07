@@ -2,9 +2,10 @@
  * '나와 공유됨' 화면과 링크로 연 노트 페이지.
  * 공유된 노트는 이 기기에 저장하지 않고 서버에서 바로 읽고 쓴다(온라인 전용).
  */
-import { useCallback, useEffect, useState } from 'react';
-import { Loader2, LogOut, RotateCw, Share2, Users } from 'lucide-react';
-import { canEdit, PERSON_LABEL, type LinkPermission, type Role, type ShareApi, type SharedListItem, type SharedNoteView } from '../core/sharing';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { BookOpen, ChevronDown, ChevronRight, Loader2, LogOut, Plus, RotateCw, Share2, Users } from 'lucide-react';
+import { canEdit, PERSON_LABEL, type LinkPermission, type Role, type ShareApi, type SharedListItem, type SharedNotebookItem, type SharedNotebookView, type SharedNoteView } from '../core/sharing';
+import { newGuid } from '../core/id';
 import { RemoteNoteEditor } from './RemoteNoteEditor';
 import { ShareDialog } from './ShareDialog';
 import { useDialogs } from './dialogs';
@@ -12,15 +13,41 @@ import { relTime } from './view';
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-export function SharedPane({ api, myEmail, emailConfirmed = true }: { api: ShareApi; myEmail: string; emailConfirmed?: boolean }) {
-  const [items, setItems] = useState<SharedListItem[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [selected, setSelected] = useState<{ owner: string; guid: string } | null>(null);
+type Sel = { owner: string; guid: string; via?: string };
+const nbKey = (owner: string, guid: string) => `${owner}/${guid}`;
 
-  const load = useCallback(() => {
-    setError(null);
-    return api.sharedWithMe().then(setItems, (e) => setError(errText(e)));
+export function SharedPane({ api, myEmail, emailConfirmed = true }: { api: ShareApi; myEmail: string; emailConfirmed?: boolean }) {
+  const { confirm, toast } = useDialogs();
+  const [items, setItems] = useState<SharedListItem[] | null>(null);
+  const [nbs, setNbs] = useState<SharedNotebookItem[]>([]);
+  const [opened, setOpened] = useState<Record<string, SharedNotebookView | null>>({});
+  const [error, setError] = useState<string | null>(null);
+  const [selected, setSelected] = useState<Sel | null>(null);
+  const savedTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const openedRef = useRef(opened);
+  openedRef.current = opened;
+
+  const loadNb = useCallback(async (owner: string, guid: string) => {
+    try {
+      const v = await api.notebook(owner, guid);
+      setOpened((o) => (nbKey(owner, guid) in o ? { ...o, [nbKey(owner, guid)]: v } : o));
+    } catch {
+      setOpened((o) => { const n = { ...o }; delete n[nbKey(owner, guid)]; return n; });
+    }
   }, [api]);
+
+  const load = useCallback(async () => {
+    setError(null);
+    try {
+      const [notes, books] = await Promise.all([api.sharedWithMe(), api.notebooksWithMe()]);
+      setItems(notes);
+      setNbs(books);
+      // 펼쳐 둔 노트북은 노트 목록도 새로
+      await Promise.all(Object.keys(openedRef.current).map((k) => { const [o, g] = k.split('/'); return loadNb(o, g); }));
+    } catch (e) {
+      setError(errText(e));
+    }
+  }, [api, loadNb]);
   useEffect(() => {
     void load();
     const t = setInterval(() => !document.hidden && void load(), 30_000);
@@ -30,7 +57,43 @@ export function SharedPane({ api, myEmail, emailConfirmed = true }: { api: Share
     if (!selected && items?.[0]) setSelected({ owner: items[0].owner, guid: items[0].guid });
   }, [items, selected]);
 
-  const current = items?.find((i) => i.owner === selected?.owner && i.guid === selected?.guid);
+  const toggle = (b: SharedNotebookItem) => {
+    const k = nbKey(b.owner, b.guid);
+    if (k in opened) {
+      setOpened((o) => { const n = { ...o }; delete n[k]; return n; });
+    } else {
+      setOpened((o) => ({ ...o, [k]: null }));
+      void loadNb(b.owner, b.guid);
+    }
+  };
+
+  const createIn = async (b: SharedNotebookItem) => {
+    try {
+      const { guid } = await api.createInNotebook(b.owner, b.guid, newGuid());
+      const k = nbKey(b.owner, b.guid);
+      setOpened((o) => ({ ...o, [k]: o[k] ?? null }));
+      await loadNb(b.owner, b.guid);
+      setSelected({ owner: b.owner, guid, via: b.guid });
+    } catch (e) {
+      toast(errText(e));
+    }
+  };
+
+  const leaveNb = async (b: SharedNotebookItem) => {
+    if (!(await confirm({ title: '노트북 공유에서 나가기', body: `'${b.name}' 노트북과 그 안의 노트가 목록에서 사라집니다. 다시 보려면 소유자가 다시 초대해야 합니다.`, confirmText: '나가기', danger: true }))) return;
+    try {
+      await api.notebookRemove(b.owner, b.guid, myEmail);
+      if (selected?.via === b.guid) setSelected(null);
+      await load();
+    } catch (e) {
+      toast(errText(e));
+    }
+  };
+
+  const inNotebook = selected?.via ? opened[nbKey(selected.owner, selected.via)]?.notes.some((n) => n.guid === selected.guid) : false;
+  const current = selected && (inNotebook || items?.some((i) => i.owner === selected.owner && i.guid === selected.guid));
+  const empty = items && items.length === 0 && nbs.length === 0;
+  const isSel = (owner: string, guid: string) => owner === selected?.owner && guid === selected?.guid;
 
   return (
     <>
@@ -44,46 +107,104 @@ export function SharedPane({ api, myEmail, emailConfirmed = true }: { api: Share
             <p className="px-5 text-[13px] text-danger">{error}</p>
           ) : !items ? (
             <div className="flex justify-center py-8 text-ink-2"><Loader2 size={18} className="animate-spin" /></div>
-          ) : items.length === 0 ? (
+          ) : empty ? (
             <div className="px-6 py-12 text-center">
               <Users size={28} className="mx-auto mb-3 text-ink-3" />
               <p className="text-[14px] font-semibold text-ink">아직 공유받은 노트가 없습니다</p>
               <p className="mt-2 text-[12px] leading-5 text-ink-2">
                 {emailConfirmed
-                  ? `다른 사람이 ${myEmail} 주소로 노트를 공유하면 여기에 보입니다.`
+                  ? `다른 사람이 ${myEmail} 주소로 노트나 노트북을 공유하면 여기에 보입니다.`
                   : `${myEmail} 이메일을 확인해야 공유받은 노트가 보입니다. 받은 편지함의 확인 메일을 열어 주세요(계정 메뉴에서 다시 보낼 수 있습니다).`}
               </p>
             </div>
           ) : (
-            items.map((it) => {
-              const active = it.owner === selected?.owner && it.guid === selected?.guid;
-              return (
+            <>
+              {nbs.length > 0 && <h2 className="px-5 pb-1 pt-2 text-[12px] font-semibold text-ink-2">노트북</h2>}
+              {nbs.map((b) => {
+                const k = nbKey(b.owner, b.guid);
+                const open = k in opened;
+                const view = opened[k];
+                const writable = b.permission !== 'read';
+                return (
+                  <div key={k} className="border-b border-line">
+                    <div className="group flex items-center gap-1 pr-3">
+                      <button onClick={() => toggle(b)} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-2 px-5 py-3 text-left hover:bg-surface/50">
+                        {open ? <ChevronDown size={14} className="shrink-0 text-ink-2" /> : <ChevronRight size={14} className="shrink-0 text-ink-2" />}
+                        <BookOpen size={15} className="shrink-0 text-ink-2" />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[14px] font-semibold text-ink">{b.name || '이름 없는 노트북'}</span>
+                          <span className="block truncate text-[12px] text-ink-3">{b.ownerEmail} · {PERSON_LABEL[b.permission]}</span>
+                        </span>
+                      </button>
+                      {writable && (
+                        <button onClick={() => createIn(b)} title="이 노트북에 새 노트" aria-label={`${b.name}에 새 노트`} className="rounded-full p-1.5 text-ink-2 hover:bg-surface"><Plus size={15} /></button>
+                      )}
+                      <button onClick={() => leaveNb(b)} title="공유에서 나가기" aria-label={`${b.name} 공유에서 나가기`} className="rounded-full p-1.5 text-ink-2 hover:bg-surface"><LogOut size={14} /></button>
+                    </div>
+                    {open && (
+                      view == null ? (
+                        <div className="flex justify-center pb-3 text-ink-2"><Loader2 size={16} className="animate-spin" /></div>
+                      ) : view.notes.length === 0 ? (
+                        <p className="px-12 pb-3 text-[12px] text-ink-3">노트가 없습니다</p>
+                      ) : (
+                        view.notes.map((n) => (
+                          <button
+                            key={n.guid}
+                            onClick={() => setSelected({ owner: b.owner, guid: n.guid, via: b.guid })}
+                            className={`block w-full py-2 pl-12 pr-5 text-left ${isSel(b.owner, n.guid) ? 'bg-surface' : 'hover:bg-surface/50'}`}
+                          >
+                            <div className="truncate text-[13px] font-semibold text-ink">{n.title || '제목 없음'}</div>
+                            {n.snippet && <div className="mt-0.5 truncate text-[12px] text-ink-2">{n.snippet}</div>}
+                            <div className="mt-0.5 text-[11px] text-ink-3">{relTime(n.updated)}</div>
+                          </button>
+                        ))
+                      )
+                    )}
+                  </div>
+                );
+              })}
+              {nbs.length > 0 && items.length > 0 && <h2 className="px-5 pb-1 pt-4 text-[12px] font-semibold text-ink-2">노트</h2>}
+              {items.map((it) => (
                 <button
                   key={`${it.owner}/${it.guid}`}
                   onClick={() => setSelected({ owner: it.owner, guid: it.guid })}
-                  className={`block w-full border-b border-line px-5 py-3 text-left ${active ? 'bg-surface' : 'hover:bg-surface/50'}`}
+                  className={`block w-full border-b border-line px-5 py-3 text-left ${isSel(it.owner, it.guid) && !selected?.via ? 'bg-surface' : 'hover:bg-surface/50'}`}
                 >
                   <div className="truncate text-[14px] font-semibold text-ink">{it.title || '제목 없음'}</div>
                   <div className="mt-1 line-clamp-2 text-[13px] leading-5 text-ink-2">{it.snippet}</div>
                   <div className="mt-1.5 truncate text-[12px] text-ink-3">{it.ownerEmail} · {PERSON_LABEL[it.permission]} · {relTime(it.updated)}</div>
                 </button>
-              );
-            })
+              ))}
+            </>
           )}
         </div>
       </section>
       <div className="flex min-w-0 flex-1 bg-editor">
         {selected && current ? (
-          <SharedNote key={`${selected.owner}/${selected.guid}`} api={api} owner={selected.owner} guid={selected.guid} myEmail={myEmail} onLeft={() => { setSelected(null); void load(); }} />
+          <SharedNote
+            key={`${selected.owner}/${selected.guid}`}
+            api={api}
+            owner={selected.owner}
+            guid={selected.guid}
+            myEmail={myEmail}
+            canLeave={!selected.via}
+            onSaved={() => {
+              // 목록의 제목·미리보기를 맞춘다 (잠깐 모아서 한 번)
+              clearTimeout(savedTimer.current);
+              const { owner, via } = selected;
+              savedTimer.current = setTimeout(() => void (via ? loadNb(owner, via) : load()), 800);
+            }}
+            onLeft={() => { setSelected(null); void load(); }}
+          />
         ) : (
-          <div className="flex flex-1 items-center justify-center text-[14px] text-ink-3">{items?.length ? '노트를 고르세요' : ''}</div>
+          <div className="flex flex-1 items-center justify-center text-[14px] text-ink-3">{items?.length || nbs.length ? '노트를 고르세요' : ''}</div>
         )}
       </div>
     </>
   );
 }
 
-function SharedNote({ api, owner, guid, myEmail, onLeft }: { api: ShareApi; owner: string; guid: string; myEmail: string; onLeft(): void }) {
+function SharedNote({ api, owner, guid, myEmail, onLeft, canLeave = true, onSaved }: { api: ShareApi; owner: string; guid: string; myEmail: string; onLeft(): void; canLeave?: boolean; onSaved?(): void }) {
   const { confirm, toast } = useDialogs();
   const [data, setData] = useState<{ permission: Role; ownerEmail: string; note: SharedNoteView } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -113,7 +234,7 @@ function SharedNote({ api, owner, guid, myEmail, onLeft }: { api: ShareApi; owne
       {(data.permission === 'full' || data.permission === 'owner') && (
         <button onClick={() => setSharing(true)} className="flex h-8 items-center gap-1.5 rounded-full bg-primary px-3.5 text-[13px] font-semibold text-on-primary"><Share2 size={14} /> 공유</button>
       )}
-      {data.permission !== 'owner' && (
+      {data.permission !== 'owner' && canLeave && (
         <button onClick={leave} className="flex h-8 items-center gap-1.5 rounded-full px-3 text-[13px] text-ink-2 hover:bg-surface"><LogOut size={14} /> 나가기</button>
       )}
     </header>
@@ -124,7 +245,7 @@ function SharedNote({ api, owner, guid, myEmail, onLeft }: { api: ShareApi; owne
       <RemoteNoteEditor
         note={data.note}
         editable={canEdit(data.permission)}
-        save={(patch, usn) => api.save(owner, guid, patch, usn)}
+        save={async (patch, usn) => { const r = await api.save(owner, guid, patch, usn); if (r.ok) onSaved?.(); return r; }}
         reload={async () => (await api.get(owner, guid)).note}
         header={header}
         files={{ kind: 'shared', owner, guid }}

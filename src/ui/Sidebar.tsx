@@ -20,9 +20,11 @@ interface Props {
   setQuery(q: string): void;
   onCollapse(): void;
   account: Account;
+  /** 로그인했을 때만: 노트북 공유 */
+  notebookShare?: { isShared(guid: string): boolean; open(nb: Notebook): void };
 }
 
-export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ view, setView, onNewNote, theme, toggleTheme, query, setQuery, onCollapse, account }, searchRef) {
+export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ view, setView, onNewNote, theme, toggleTheme, query, setQuery, onCollapse, account, notebookShare }, searchRef) {
   const notebooks = useLiveQuery(() => db.notebooks.orderBy('name').toArray(), []) ?? [];
   const tags = useLiveQuery(() => db.tags.orderBy('name').toArray(), []) ?? [];
   const searches = useLiveQuery(() => db.searches.orderBy('name').toArray(), []) ?? [];
@@ -72,6 +74,7 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
     { label: nb.stack ? '스택 바꾸기·빼기' : '스택에 넣기', onSelect: async () => { const s = await prompt({ title: '스택', label: '스택 이름 (비우면 스택에서 뺌)', initial: nb.stack ?? '' }); if (s != null) safe(() => repo.setNotebookStack(nb.guid, s)); } },
     { label: '기본 노트북으로 지정', disabled: nb.isDefault, onSelect: () => safe(() => repo.setDefaultNotebook(nb.guid)) },
     { label: hasShortcut(shortcuts, 'notebook', nb.guid) ? '바로가기에서 빼기' : '바로가기에 추가', onSelect: () => safe(() => repo.toggleShortcut({ kind: 'notebook', id: nb.guid })) },
+    ...(notebookShare ? [{ label: notebookShare.isShared(nb.guid) ? '노트북 공유 설정' : '노트북 공유', onSelect: () => notebookShare.open(nb) }] : []),
     { label: 'ENEX로 내보내기', onSelect: async () => {
       const guids = await db.notes.where('notebookGuid').equals(nb.guid).filter((n) => n.active).primaryKeys();
       if (!guids.length) return toast('이 노트북에 노트가 없습니다.');
@@ -185,12 +188,12 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
             <div key={stack}>
               <NavItem depth={1} icon={<Layers size={14} />} label={stack} active={isActive({ type: 'stack', name: stack })} onClick={() => setView({ type: 'stack', name: stack })} />
               {nbs.map((nb) => (
-                <NavItem key={nb.guid} depth={2} label={nb.name + (nb.isDefault ? ' (기본)' : '')} count={counts?.byNb.get(nb.guid)} active={isActive({ type: 'notebook', guid: nb.guid })} onClick={() => setView({ type: 'notebook', guid: nb.guid })} menu={notebookMenu(nb)} />
+                <NavItem key={nb.guid} depth={2} icon={notebookShare?.isShared(nb.guid) ? <Users size={13} aria-label="공유 중" /> : undefined} label={nb.name + (nb.isDefault ? ' (기본)' : '')} count={counts?.byNb.get(nb.guid)} active={isActive({ type: 'notebook', guid: nb.guid })} onClick={() => setView({ type: 'notebook', guid: nb.guid })} menu={notebookMenu(nb)} />
               ))}
             </div>
           ))}
           {loose.map((nb) => (
-            <NavItem key={nb.guid} depth={1} label={nb.name + (nb.isDefault ? ' (기본)' : '')} count={counts?.byNb.get(nb.guid)} active={isActive({ type: 'notebook', guid: nb.guid })} onClick={() => setView({ type: 'notebook', guid: nb.guid })} menu={notebookMenu(nb)} />
+            <NavItem key={nb.guid} depth={1} icon={notebookShare?.isShared(nb.guid) ? <Users size={13} aria-label="공유 중" /> : undefined} label={nb.name + (nb.isDefault ? ' (기본)' : '')} count={counts?.byNb.get(nb.guid)} active={isActive({ type: 'notebook', guid: nb.guid })} onClick={() => setView({ type: 'notebook', guid: nb.guid })} menu={notebookMenu(nb)} />
           ))}
         </Group>
 

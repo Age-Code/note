@@ -27,6 +27,7 @@ router = APIRouter(prefix="/api")
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 PERSON = ("read", "modify", "full")
+RANK = {"read": 1, "modify": 2, "full": 3}
 LINK = ("view", "edit")
 PATCH_KEYS = ("title", "content", "contentText", "contentHash", "contentLength", "hasTodo", "hasCheckedTodo", "hasUncheckedTodo", "todoDone", "todoTotal", "resources")
 MAX_PEOPLE = 100
@@ -48,7 +49,16 @@ def access(c: sqlite3.Connection, owner: str, guid: str, user: User | None) -> s
     if user.confirmed_email is None:
         return None
     r = c.execute("select permission from note_shares where owner_id = ? and note_guid = ? and email = ?", (owner, guid, user.confirmed_email)).fetchone()
-    return r["permission"] if r else None
+    best = r["permission"] if r else None
+    # 노트가 든 노트북을 공유받았으면 그 권한도 (둘 중 큰 것)
+    nb = json.loads(note_row(c, owner, guid)["data"]).get("notebookGuid")
+    if nb:
+        n = c.execute(
+            "select permission from notebook_shares where owner_id = ? and notebook_guid = ? and email = ?", (owner, nb, user.confirmed_email)
+        ).fetchone()
+        if n and (best is None or RANK[n["permission"]] > RANK[best]):
+            best = n["permission"]
+    return best
 
 
 def require(c: sqlite3.Connection, owner: str, guid: str, user: User, need: tuple[str, ...]) -> str:

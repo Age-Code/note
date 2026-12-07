@@ -57,7 +57,7 @@ describe.skipIf(!enabled)('자체 서버 (FastAPI + SQLite)', () => {
     await store.addLocal('notebook', nb(nbg));
     await store.addLocal('note', note(guid, title, nbg));
     await runSync(store, owner.sync);
-    return { owner, store, guid };
+    return { owner, store, guid, nbg };
   };
 
   beforeAll(async () => {
@@ -375,6 +375,36 @@ describe.skipIf(!enabled)('자체 서버 (FastAPI + SQLite)', () => {
     expect((await anon.get(h, { kind: 'public', token }))!.data.byteLength).toBe(pic.byteLength);
     expect(await anon.get(md5Bytes(new Uint8Array([9])), { kind: 'public', token })).toBeNull();
   });
+  it('노트북 공유: 안의 노트를 같은 권한으로 열고, 편집 권한이면 새 노트를 만든다', async () => {
+    const { owner, store, guid, nbg } = await ownerWithNote('노트북 안 노트');
+    const bob = await newUser();
+    await expect(bob.api.notebook(owner.id, nbg)).rejects.toMatchObject({ status: 403 });
+    await owner.api.notebookInvite(owner.id, nbg, bob.email, 'read');
+    expect(await owner.api.mySharedNotebooks()).toEqual([nbg]);
+    expect((await owner.api.notebookInfo(owner.id, nbg)).people).toEqual([{ email: bob.email.toLowerCase(), permission: 'read' }]);
+    expect(await bob.api.notebooksWithMe()).toMatchObject([{ owner: owner.id, guid: nbg, permission: 'read' }]);
+    const v = await bob.api.notebook(owner.id, nbg);
+    expect(v.notes.map((n) => n.guid)).toEqual([guid]);
+    const got = await bob.api.get(owner.id, guid);
+    expect(got.permission).toBe('read');
+    await expect(bob.api.save(owner.id, guid, makePatch({ title: 'x' }), got.note.usn)).rejects.toMatchObject({ status: 403 });
+    await expect(bob.api.createInNotebook(owner.id, nbg, uuid())).rejects.toMatchObject({ status: 403 });
+
+    await owner.api.notebookInvite(owner.id, nbg, bob.email, 'modify');
+    const fresh = uuid();
+    await bob.api.createInNotebook(owner.id, nbg, fresh);
+    const opened = await bob.api.get(owner.id, fresh);
+    expect((await bob.api.save(owner.id, fresh, makePatch({ title: '밥의 새 노트', content: doc('함께 쓰기') }), opened.note.usn)).ok).toBe(true);
+    // 소유자 기기는 평소 동기화로 받는다 (클라이언트 검사도 통과해야 한다)
+    await runSync(store, owner.sync);
+    const n = (await store.get('note', fresh)) as Note;
+    expect(n).toMatchObject({ title: '밥의 새 노트', notebookGuid: nbg, contentText: '함께 쓰기', active: true });
+    // 스스로 나가면 더 못 연다
+    await bob.api.notebookRemove(owner.id, nbg, bob.email);
+    expect(await bob.api.notebooksWithMe()).toEqual([]);
+    await expect(bob.api.get(owner.id, fresh)).rejects.toMatchObject({ status: 403 });
+  });
+
   it('실시간 알림: 내 계정 USN, 공유받은 노트 USN, 권한이 없으면 끝남', async () => {
     const { owner, store, guid } = await ownerWithNote('실시간');
     const got: Record<string, unknown>[] = [];

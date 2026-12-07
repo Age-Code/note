@@ -9,7 +9,11 @@ import { useDialogs } from './dialogs';
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-export function ShareDialog({ api, owner, guid, title, onClose }: { api: ShareApi; owner: string; guid: string; title: string; onClose(): void }) {
+export function ShareDialog({ api, owner, guid, title, onClose, kind = 'note' }: { api: ShareApi; owner: string; guid: string; title: string; onClose(): void; kind?: 'note' | 'notebook' }) {
+  const nb = kind === 'notebook';
+  const ops = nb
+    ? { info: api.notebookInfo.bind(api), invite: api.notebookInvite.bind(api), remove: api.notebookRemove.bind(api) }
+    : { info: api.info.bind(api), invite: api.invite.bind(api), remove: api.remove.bind(api) };
   const { toast } = useDialogs();
   const [info, setInfo] = useState<ShareInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -18,7 +22,7 @@ export function ShareDialog({ api, owner, guid, title, onClose }: { api: ShareAp
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
 
-  const load = () => api.info(owner, guid).then(setInfo, (e) => setError(errText(e)));
+  const load = () => ops.info(owner, guid).then(setInfo, (e) => setError(errText(e)));
   useEffect(() => { void load(); }, [owner, guid]);
 
   const run = async (fn: () => Promise<unknown>) => {
@@ -37,7 +41,7 @@ export function ShareDialog({ api, owner, guid, title, onClose }: { api: ShareAp
     const v = email.trim();
     if (!v) return;
     void run(async () => {
-      await api.invite(owner, guid, v, perm);
+      await ops.invite(owner, guid, v, perm);
       setEmail('');
       toast(`${v} 님과 공유했습니다. 그 주소로 로그인하면 '나와 공유됨'에 보입니다.`);
     });
@@ -55,13 +59,13 @@ export function ShareDialog({ api, owner, guid, title, onClose }: { api: ShareAp
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/20 backdrop-blur-[2px]" onMouseDown={onClose}>
       <div
         role="dialog"
-        aria-label="노트 공유"
+        aria-label={nb ? '노트북 공유' : '노트 공유'}
         className="w-[480px] max-w-[calc(100vw-32px)] rounded-2xl border border-line bg-app p-6 shadow-modal"
         onMouseDown={(e) => e.stopPropagation()}
         onKeyDown={(e) => e.key === 'Escape' && onClose()}
       >
         <div className="mb-4 flex items-start gap-3">
-          <h2 className="min-w-0 flex-1 truncate text-[20px] font-semibold text-ink">'{title || '제목 없음'}' 공유</h2>
+          <h2 className="min-w-0 flex-1 truncate text-[20px] font-semibold text-ink">'{title || '제목 없음'}' {nb ? '노트북 ' : ''}공유</h2>
           <button onClick={onClose} aria-label="닫기" className="rounded-full p-1 text-ink-2 hover:bg-surface"><X size={18} /></button>
         </div>
 
@@ -98,14 +102,19 @@ export function ShareDialog({ api, owner, guid, title, onClose }: { api: ShareAp
                 <li key={p.email} className="flex h-10 items-center gap-3 text-[14px]">
                   <Avatar email={p.email} />
                   <span className="min-w-0 flex-1 truncate text-ink">{p.email}</span>
-                  <PermSelect value={p.permission} onChange={(v) => run(() => api.invite(owner, guid, p.email, v))} label={`${p.email} 권한`} />
-                  <button onClick={() => run(() => api.remove(owner, guid, p.email))} aria-label={`${p.email} 공유 끊기`} title="공유 끊기" className="rounded-full p-1 text-ink-2 hover:bg-surface hover:text-danger">
+                  <PermSelect value={p.permission} onChange={(v) => run(() => ops.invite(owner, guid, p.email, v))} label={`${p.email} 권한`} />
+                  <button onClick={() => run(() => ops.remove(owner, guid, p.email))} aria-label={`${p.email} 공유 끊기`} title="공유 끊기" className="rounded-full p-1 text-ink-2 hover:bg-surface hover:text-danger">
                     <X size={15} />
                   </button>
                 </li>
               ))}
             </ul>
 
+            {nb ? (
+              <p className="mt-4 text-[12px] leading-relaxed text-ink-3">
+                초대한 사람은 이 노트북의 모든 노트(앞으로 넣는 노트 포함)를 같은 권한으로 엽니다. 편집 권한이 있으면 새 노트도 만들 수 있습니다. 링크 공유는 노트마다 따로 켭니다.
+              </p>
+            ) : (<>
             <h3 className="mb-2 mt-5 text-[12px] font-semibold text-ink-2">일반 액세스</h3>
             <div className="flex items-center gap-3">
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface text-ink-2">{linkPerm === 'none' ? <Lock size={15} /> : <Globe size={15} />}</span>
@@ -132,6 +141,7 @@ export function ShareDialog({ api, owner, guid, title, onClose }: { api: ShareAp
                 </button>
               </div>
             )}
+            </>)}
             {info.role === 'full' && <p className="mt-4 text-[12px] text-ink-3">편집·초대 권한으로 공유 설정을 바꾸고 있습니다.</p>}
           </>
         )}

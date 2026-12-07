@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 SCHEMA = """
 create table if not exists users (
@@ -86,6 +86,18 @@ create table if not exists note_links (
   created_at integer not null,
   unique (owner_id, note_guid)
 );
+
+-- 노트북 공유: 노트북 안의 모든 노트(나중에 넣은 것 포함)를 같은 권한으로
+create table if not exists notebook_shares (
+  owner_id text not null references users (id) on delete cascade,
+  notebook_guid text not null,
+  email text not null,
+  permission text not null check (permission in ('read', 'modify', 'full')),
+  invited_by text,
+  created_at integer not null,
+  primary key (owner_id, notebook_guid, email)
+);
+create index if not exists notebook_shares_email on notebook_shares (email);
 
 -- 첨부 파일 (내용은 디스크 files/<user>/<hash 앞 2자>/<hash>, 여기는 목록만)
 create table if not exists files (

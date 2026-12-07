@@ -44,6 +44,21 @@ export interface SharedListItem {
   snippet: string;
 }
 
+export interface SharedNotebookItem {
+  owner: string;
+  ownerEmail: string;
+  guid: Guid;
+  permission: PersonPermission;
+  name: string;
+}
+
+export interface SharedNotebookView {
+  permission: Role;
+  ownerEmail: string;
+  name: string;
+  notes: { guid: Guid; title: string; updated: number; snippet: string }[];
+}
+
 export type SaveResult = { ok: true; usn: number } | { ok: false; note: SharedNoteView };
 
 /** 받은 사람이 고친 제목·본문을 서버에 보낼 모양으로 (검색용 평문·체크리스트 요약 포함) */
@@ -91,6 +106,34 @@ export class ShareApi {
   async save(owner: string, guid: Guid, patch: Record<string, unknown>, expectedUsn: number): Promise<SaveResult> {
     return (await this.http('PUT', this.note(owner, guid), { patch, expectedUsn })) as SaveResult;
   }
+
+  // ── 노트북 공유 (사람 초대만, 링크 없음) ──
+  private nb(owner: string, guid: Guid) {
+    return `/api/notebooks/${seg(owner)}/${seg(guid)}`;
+  }
+  async notebookInfo(owner: string, guid: Guid): Promise<ShareInfo> {
+    return (await this.http('GET', `${this.nb(owner, guid)}/share`)) as ShareInfo;
+  }
+  async notebookInvite(owner: string, guid: Guid, email: string, permission: PersonPermission): Promise<void> {
+    await this.http('PUT', `${this.nb(owner, guid)}/share/people`, { email, permission });
+  }
+  async notebookRemove(owner: string, guid: Guid, email: string): Promise<void> {
+    await this.http('DELETE', `${this.nb(owner, guid)}/share/people?email=${seg(email)}`);
+  }
+  async mySharedNotebooks(): Promise<Guid[]> {
+    return (await this.http('GET', '/api/shares/mine-notebooks')) as Guid[];
+  }
+  async notebooksWithMe(): Promise<SharedNotebookItem[]> {
+    return (await this.http('GET', '/api/shares/notebooks-with-me')) as SharedNotebookItem[];
+  }
+  async notebook(owner: string, guid: Guid): Promise<SharedNotebookView> {
+    return (await this.http('GET', this.nb(owner, guid))) as SharedNotebookView;
+  }
+  /** 공유받은 노트북에 새 노트 (노트북 주인의 계정에 생긴다) */
+  async createInNotebook(owner: string, notebook: Guid, guid: Guid, title = ''): Promise<{ guid: Guid; usn: number }> {
+    return (await this.http('POST', `${this.nb(owner, notebook)}/notes`, { guid, title })) as { guid: Guid; usn: number };
+  }
+
   /** 링크가 없거나 꺼졌으면 null */
   async publicGet(token: string): Promise<{ permission: LinkPermission; note: SharedNoteView } | null> {
     try {
