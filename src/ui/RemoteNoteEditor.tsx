@@ -1,7 +1,7 @@
 /**
  * 서버에만 있는 노트(나와 공유된 노트, 링크로 연 노트)를 보고 고치는 에디터.
  * 고치면 0.8초 뒤 USN을 붙여 저장한다. 다른 사람이 먼저 고쳤으면 서버본으로 바꾸고 '내 변경 다시 적용'을 띄운다.
- * 고치는 중이 아니면 15초마다 서버본을 다시 읽는다.
+ * 고치는 중이 아니면, 서버가 바뀌었다고 알려 올 때(실시간) 또는 1분마다 서버본을 다시 읽는다.
  */
 import { useEditor, EditorContent } from '@tiptap/react';
 import { BubbleMenu } from '@tiptap/react/menus';
@@ -13,12 +13,12 @@ import { insertFiles } from './fileNodes';
 import { remoteFileSource } from './fileSource';
 import { TableBar } from './TableBar';
 import type { FileScope } from '../core/fileApi';
-import { fileApi } from '../db/server';
+import { fileApi, openLive } from '../db/server';
 import { useDialogs } from './dialogs';
 import { relTime } from './view';
 
 const SAVE_DELAY = 800;
-const REFRESH = 15_000;
+const REFRESH = 60_000;
 
 type Status = 'saved' | 'saving' | 'error';
 
@@ -122,18 +122,32 @@ export function RemoteNoteEditor({
     };
   }, []);
 
-  // 다른 사람이 고친 내용 받아 오기
+  // 다른 사람이 고친 내용 받아 오기: 서버 알림을 받으면 바로, 알림이 끊겼을 때를 대비해 1분마다도
+  const pull = async () => {
+    if (busy.current || Object.keys(pending.current).length) return;
+    try {
+      const n = await reload();
+      if (n && n.usn !== usn.current && !Object.keys(pending.current).length) apply(n);
+    } catch {
+      /* 다음에 다시 */
+    }
+  };
+  const pullRef = useRef(pull);
+  pullRef.current = pull;
   useEffect(() => {
-    const t = setInterval(async () => {
-      if (busy.current || Object.keys(pending.current).length || document.hidden) return;
-      try {
-        const n = await reload();
-        if (n && n.usn !== usn.current && !Object.keys(pending.current).length) apply(n);
-      } catch {
-        /* 다음 주기에 다시 */
-      }
-    }, REFRESH);
-    return () => clearInterval(t);
+    const t = setInterval(() => { if (!document.hidden) void pullRef.current(); }, REFRESH);
+    const path = files.kind === 'shared'
+      ? `/api/notes/${encodeURIComponent(files.owner)}/${encodeURIComponent(files.guid)}/events`
+      : files.kind === 'public' ? `/api/public/${encodeURIComponent(files.token)}/events` : null;
+    const stop = path
+      ? openLive(path, (d) => {
+          if (typeof d.usn === 'number' && d.usn !== usn.current) void pullRef.current();
+        })
+      : () => {};
+    return () => {
+      clearInterval(t);
+      stop();
+    };
   }, [editor]);
 
   return (

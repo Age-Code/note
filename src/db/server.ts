@@ -4,6 +4,7 @@
  */
 import { ApiError, createBinHttp, createHttp, type HttpOptions } from '../core/api';
 import { FileApi } from '../core/fileApi';
+import { listen } from '../core/live';
 import { HttpSyncServer } from '../core/httpServer';
 import { ShareApi } from '../core/sharing';
 
@@ -81,3 +82,9 @@ export async function probeServer(): Promise<boolean> {
 }
 
 export { ApiError };
+
+/** 서버 알림 스트림 열기 (path 예: /api/sync/events). 서버가 없으면 아무것도 하지 않는다. */
+export function openLive(path: string, onData: (d: Record<string, unknown>) => void, onState?: (connected: boolean) => void): () => void {
+  if (DISABLED) return () => {};
+  return listen({ url: `${API_URL}${path}`, token: () => session?.token ?? null, onData, onState });
+}

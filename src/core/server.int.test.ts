@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ApiError, createBinHttp, createHttp, type Http } from './api';
 import { FileApi } from './fileApi';
+import { listen } from './live';
 import { md5Bytes } from './files';
 import { HttpSyncServer } from './httpServer';
 import { makePatch, ShareApi } from './sharing';
@@ -373,5 +374,32 @@ describe.skipIf(!enabled)('자체 서버 (FastAPI + SQLite)', () => {
     const anon = new FileApi(anonHttp(), createBinHttp({ baseUrl: base }));
     expect((await anon.get(h, { kind: 'public', token }))!.data.byteLength).toBe(pic.byteLength);
     expect(await anon.get(md5Bytes(new Uint8Array([9])), { kind: 'public', token })).toBeNull();
+  });
+  it('실시간 알림: 내 계정 USN, 공유받은 노트 USN, 권한이 없으면 끝남', async () => {
+    const { owner, store, guid } = await ownerWithNote('실시간');
+    const got: Record<string, unknown>[] = [];
+    const stop = listen({ url: `${base}/api/sync/events`, token: () => owner.token, onData: (d) => got.push(d) });
+    const until = async (f: () => boolean) => { for (let i = 0; i < 60 && !f(); i++) await new Promise((r) => setTimeout(r, 100)); expect(f()).toBe(true); };
+    await until(() => got.length > 0);
+    const first = got[0].updateCount as number;
+    store.edit('note', guid, { title: '바뀜' });
+    await runSync(store, owner.sync);
+    await until(() => got.some((d) => (d.updateCount as number) > first));
+    stop();
+
+    const bob = await newUser();
+    const denied: Record<string, unknown>[] = [];
+    listen({ url: `${base}/api/notes/${owner.id}/${guid}/events`, token: () => bob.token, onData: (d) => denied.push(d) });
+    await until(() => denied.length > 0);
+    expect(denied[0]).toMatchObject({ gone: true, status: 403 });
+
+    await owner.api.invite(owner.id, guid, bob.email, 'modify');
+    const seen: Record<string, unknown>[] = [];
+    const stop2 = listen({ url: `${base}/api/notes/${owner.id}/${guid}/events`, token: () => bob.token, onData: (d) => seen.push(d) });
+    await until(() => seen.length > 0);
+    const u0 = seen[0].usn as number;
+    await owner.api.save(owner.id, guid, makePatch({ title: '주인이 고침' }), u0);
+    await until(() => seen.some((d) => (d.usn as number) > u0));
+    stop2();
   });
 });

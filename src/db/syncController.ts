@@ -20,6 +20,7 @@ export interface SyncStatus {
 
 const EDIT_DELAY = 2000;
 const POLL = 30_000;
+const SLOW_POLL = 5 * 60_000;
 const MAX_BACKOFF = 5 * 60_000;
 
 export class SyncController {
@@ -33,7 +34,19 @@ export class SyncController {
   private stopped = true;
   private cleanups: (() => void)[] = [];
 
-  constructor(private server: SyncServer, private d: NoteDB = defaultDb, private files: FileApi | null = null) {}
+  /** 실시간 알림 연결 중인지 */
+  live = false;
+  private stopLive: (() => void) | null = null;
+
+  /**
+   * live: 서버 알림 스트림을 여는 함수(멈추는 함수를 돌려줌). 알림의 updateCount가 이 기기가 받은 USN보다 크면 바로 동기화한다.
+   */
+  constructor(
+    private server: SyncServer,
+    private d: NoteDB = defaultDb,
+    private files: FileApi | null = null,
+    private openLive: ((onData: (d: Record<string, unknown>) => void, onState: (c: boolean) => void) => () => void) | null = null,
+  ) {}
 
   subscribe(fn: (s: SyncStatus) => void) {
     this.listeners.add(fn);
@@ -74,12 +87,34 @@ export class SyncController {
       window.removeEventListener('focus', now);
       document.removeEventListener('visibilitychange', visible);
     });
-    this.poll = setInterval(() => this.schedule(0), POLL);
+    this.poll = setInterval(() => { if (!this.live) this.schedule(0); }, POLL);
+    // 실시간 알림이 붙어 있으면 30초 폴링은 쉬고, 5분마다 한 번만 확인한다
+    const slow = setInterval(() => this.schedule(0), SLOW_POLL);
+    this.cleanups.push(() => clearInterval(slow));
+    if (this.openLive) {
+      this.stopLive = this.openLive(
+        (data) => void this.onLive(data),
+        (c) => { this.live = c; if (c) this.schedule(0); },
+      );
+    }
     this.schedule(0);
+  }
+
+  private async onLive(data: Record<string, unknown>) {
+    const n = typeof data.updateCount === 'number' ? data.updateCount : null;
+    if (n == null || this.stopped) return;
+    const mine = ((await this.d.meta.get('lastUsn'))?.value as number | undefined) ?? 0;
+    if (n > mine) {
+      if (this.running) this.again = true;
+      else this.schedule(0);
+    }
   }
 
   stop() {
     this.stopped = true;
+    this.stopLive?.();
+    this.stopLive = null;
+    this.live = false;
     if (this.timer) clearTimeout(this.timer);
     if (this.poll) clearInterval(this.poll);
     this.timer = this.poll = null;

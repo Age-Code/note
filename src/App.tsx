@@ -10,7 +10,7 @@ import { DialogProvider, useDialogs } from './ui/dialogs';
 import { AuthScreen } from './ui/AuthScreen';
 import type { Account } from './ui/Account';
 import { claimLocalData, clearLocalData, pendingChanges, repo } from './db/repo';
-import { fileApi, shareApi, syncServer } from './db/server';
+import { fileApi, openLive, shareApi, syncServer } from './db/server';
 import { SyncController } from './db/syncController';
 import { authMessage, confirmEmail, resendConfirm, signOut, useAuth } from './db/auth';
 import type { ListMode, SortKey, View } from './ui/view';
@@ -90,7 +90,7 @@ function Gate() {
     return () => { live = false; };
   }, [userId]);
 
-  const controller = useMemo(() => (userId ? new SyncController(syncServer, db, fileApi) : null), [userId]);
+  const controller = useMemo(() => (userId ? new SyncController(syncServer, db, fileApi, (onData, onState) => openLive('/api/sync/events', onData, onState)) : null), [userId]);
   useEffect(() => {
     if (!controller || claimed !== userId) return;
     controller.start();
