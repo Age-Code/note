@@ -1,7 +1,8 @@
 /** 노트 탭: 모든 노트 (명세 ⑤ 7-2 휴대폰 노트 목록) */
 import { useMemo } from 'react';
 import { View } from 'react-native';
-import { ArrowUpDown, FileText } from 'lucide-react-native';
+import { ArrowUpDown, FileText, LayoutTemplate } from 'lucide-react-native';
+import { router } from 'expo-router';
 import { activeNotes, useVersion } from '../../lib/store';
 import { getSort, setSort, sortNotes, SORT_LABEL, type SortKey } from '../../lib/sort';
 import { useTheme } from '../../lib/theme';
@@ -27,6 +28,7 @@ export default function NotesTab() {
         right={
           <>
             <SyncBadge />
+            <IconBtn label="템플릿으로 새 노트" onPress={() => router.push('/templates')}><LayoutTemplate size={20} color={t.ink2} /></IconBtn>
             <IconBtn label="정렬" onPress={pickSort}><ArrowUpDown size={20} color={t.ink2} /></IconBtn>
           </>
         }

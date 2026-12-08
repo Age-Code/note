@@ -28,6 +28,7 @@ export default function RootLayout() {
         <Stack.Screen name="note/[guid]" />
         <Stack.Screen name="task/[guid]" />
         <Stack.Screen name="event/[guid]" />
+        <Stack.Screen name="templates" />
       </Stack>
       <DialogHost />
     </SafeAreaProvider>

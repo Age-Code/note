@@ -16,7 +16,7 @@ export function broadcastLocalWrites(d: NoteDB): () => void {
   if (typeof BroadcastChannel === 'undefined') return () => {};
   const bc = new BroadcastChannel(WRITES_CHANNEL);
   const post = () => bc.postMessage('write');
-  const tables = [d.notes, d.notebooks, d.tags, d.searches, d.expunges, d.files, d.tasks, d.events] as Table<any, any>[];
+  const tables = [d.notes, d.notebooks, d.tags, d.searches, d.expunges, d.files, d.tasks, d.events, d.templates, d.prefs] as Table<any, any>[];
   for (const t of tables) { t.hook('creating', post); t.hook('updating', post); t.hook('deleting', post); }
   return () => {
     for (const t of tables) { t.hook('creating').unsubscribe(post); t.hook('updating').unsubscribe(post); t.hook('deleting').unsubscribe(post); }

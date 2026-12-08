@@ -21,8 +21,9 @@ export const tabId = () => `t${Date.now().toString(36)}${(seq++).toString(36)}`;
 
 export const blankTab = (init?: Partial<Omit<Tab, 'id'>>): Tab => ({ id: tabId(), view: { type: 'all' }, selected: null, pinned: false, ...init });
 
+/** 앱을 처음 열 때(웹은 매번)는 홈 대시보드부터 (명세 ③ §4) */
 export function initialTabs(): TabsState {
-  const t = blankTab();
+  const t = blankTab({ view: { type: 'home' } });
   return { tabs: [t], active: t.id };
 }
 
@@ -108,7 +109,7 @@ export function forgetNote(s: TabsState, guid: string): TabsState {
   return s.tabs.some((t) => t.selected === guid) ? { ...s, tabs: s.tabs.map((t) => (t.selected === guid ? { ...t, selected: null } : t)) } : s;
 }
 
-const VIEW_TYPES = new Set(['all', 'notebook', 'stack', 'tag', 'trash', 'shared', 'search', 'tasks', 'calendar']);
+const VIEW_TYPES = new Set(['all', 'notebook', 'stack', 'tag', 'trash', 'shared', 'search', 'tasks', 'calendar', 'home', 'templates']);
 
 /** 저장해 둔 값 읽기. 모양이 이상하면 기본 탭 하나 */
 export function parseTabs(raw: unknown): TabsState {

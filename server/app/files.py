@@ -129,12 +129,12 @@ def referenced_in(data: str) -> set[str]:
 
 
 def gc_user(c: sqlite3.Connection, s: Settings, user_id: str, only: set[str] | None = None, grace_ms: int = GC_GRACE_MS) -> int:
-    """어느 노트(휴지통 포함)에도 없는 파일을 지운다. only가 있으면 그 해시만 살핀다. 지운 개수를 돌려준다."""
+    """어느 노트(휴지통 포함)·템플릿에도 없는 파일을 지운다. only가 있으면 그 해시만 살핀다. 지운 개수를 돌려준다."""
     with db.write(c):
         if only is not None and not only:
             return 0
         refs: set[str] = set()
-        for (data,) in c.execute("select data from sync_entities where user_id = ? and kind = 'note'", (user_id,)):
+        for (data,) in c.execute("select data from sync_entities where user_id = ? and kind in ('note', 'template')", (user_id,)):
             refs |= referenced_in(data)
         for data in history.version_refs(c, user_id):  # 이전 버전에 든 첨부도 남긴다
             refs |= referenced_in(data)
