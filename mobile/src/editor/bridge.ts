@@ -2,6 +2,7 @@
 import { Platform } from 'react-native';
 import { blobs } from '../lib/blobs';
 import { ensureFile } from '../lib/server';
+import type { FileScope } from '@core/fileApi';
 import type { FromEditor, ToEditor } from './protocol';
 
 export interface EditorEvents {
@@ -10,12 +11,14 @@ export interface EditorEvents {
   onFocus?(focused: boolean): void;
   onReady?(): void;
   onError?(message: string): void;
+  /** 첨부를 받아 올 곳 (기본: 내 파일). 공유받은 노트는 { kind: 'shared', owner, guid } */
+  files?: FileScope;
 }
 
 /** 첨부 하나를 data: 주소로 (없거나 못 받으면 null) */
-async function dataUrlOf(hash: string, mime: string): Promise<string | null> {
+async function dataUrlOf(hash: string, mime: string, scope?: FileScope): Promise<string | null> {
   try {
-    if (!(await ensureFile(hash, mime))) return null;
+    if (!(await ensureFile(hash, mime, scope))) return null;
     const b64 = blobs.readBase64(hash);
     return b64 ? `data:${mime};base64,${b64}` : null;
   } catch {
@@ -24,8 +27,8 @@ async function dataUrlOf(hash: string, mime: string): Promise<string | null> {
 }
 
 /** 첨부를 다른 앱으로 열기(공유 시트) */
-async function openFile(hash: string, mime: string, fileName: string, onError?: (m: string) => void) {
-  if (!(await ensureFile(hash, mime).catch(() => false))) return onError?.('파일을 불러오지 못했습니다. 인터넷 연결을 확인하세요.');
+async function openFile(hash: string, mime: string, fileName: string, onError?: (m: string) => void, scope?: FileScope) {
+  if (!(await ensureFile(hash, mime, scope).catch(() => false))) return onError?.('파일을 불러오지 못했습니다. 인터넷 연결을 확인하세요.');
   if (Platform.OS === 'web') return;
   const { File, Paths } = await import('expo-file-system');
   const Sharing = await import('expo-sharing');
@@ -52,10 +55,10 @@ export function handleMessage(raw: string, post: (m: ToEditor) => void, ev: Edit
     case 'focus':
       return ev.onFocus?.(m.focused);
     case 'needFile':
-      void dataUrlOf(m.hash, m.mime).then((dataUrl) => post({ type: 'file', id: m.id, dataUrl }));
+      void dataUrlOf(m.hash, m.mime, ev.files).then((dataUrl) => post({ type: 'file', id: m.id, dataUrl }));
       return;
     case 'openFile':
-      void openFile(m.hash, m.mime, m.fileName, ev.onError).catch((e) => ev.onError?.(String(e)));
+      void openFile(m.hash, m.mime, m.fileName, ev.onError, ev.files).catch((e) => ev.onError?.(String(e)));
       return;
     case 'error':
       return ev.onError?.(m.message);

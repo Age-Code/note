@@ -1,13 +1,23 @@
 /** 길게 누르거나 ··· 를 눌렀을 때 뜨는 메뉴 */
 import type { Notebook, Tag } from '@core/types';
 import { deleteNotebook, deleteTag, isShortcut, renameNotebook, renameTag, setDefaultNotebook, setNotebookStack, toggleShortcut } from '../lib/store';
-import { confirm, prompt, safe, sheet } from './dialogs';
+import { router } from 'expo-router';
+import { ensureUploaded, myId, online } from '../lib/share';
+import { confirm, prompt, safe, sheet, toast } from './dialogs';
+
+/** 공유 화면 열기 (서버에 아직 없으면 먼저 동기화) */
+export async function openShare(kind: 'note' | 'notebook', guid: string, title: string) {
+  const why = await ensureUploaded(kind, guid);
+  if (why) return toast(why);
+  router.push({ pathname: '/share/[guid]', params: { guid, owner: myId(), kind, title } });
+}
 
 export async function notebookMenu(nb: Notebook) {
   await sheet(
     [
       { label: '이름 바꾸기', onPress: async () => { const v = await prompt({ title: '노트북 이름', value: nb.name }); if (v != null) safe(() => renameNotebook(nb.guid, v)); } },
       { label: nb.stack ? '스택 바꾸기·빼기' : '스택에 넣기', onPress: async () => { const v = await prompt({ title: '스택 이름', message: '비워 두면 스택에서 뺍니다.', value: nb.stack ?? '' }); if (v != null) safe(() => setNotebookStack(nb.guid, v)); } },
+      ...(online() ? [{ label: '노트북 공유', onPress: () => void openShare('notebook', nb.guid, nb.name) }] : []),
       { label: isShortcut('notebook', nb.guid) ? '바로가기에서 빼기' : '바로가기에 넣기', onPress: () => safe(() => toggleShortcut({ kind: 'notebook', id: nb.guid })) },
       ...(nb.isDefault ? [] : [{ label: '기본 노트북으로', onPress: () => setDefaultNotebook(nb.guid) }]),
       ...(nb.isDefault

@@ -63,3 +63,10 @@ export function useAiStatus(): AiStatus | null {
   }, []);
   return s;
 }
+
+/** 방금 인식한 글을 기기 색인에 넣는다 (일반 검색에 바로 걸리게) */
+export function rememberAiText(item: AiText) {
+  const idx = aiTexts();
+  idx.merge([item]);
+  store.setSetting(indexKey, idx.all());
+}
