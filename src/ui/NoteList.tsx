@@ -1,9 +1,11 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useMemo } from 'react';
-import { ArrowDownWideNarrow, CheckSquare, LayoutGrid, List, Plus, Save } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { ArrowDownWideNarrow, Bell, CheckCircle2, CheckSquare, ChevronDown, ChevronRight, LayoutGrid, List, Plus, Save } from 'lucide-react';
 import { db } from '../db/db';
 import { repo } from '../db/repo';
-import type { Note } from '../core/types';
+import type { Note, Task } from '../core/types';
+import { compareReminders, hasOpenReminder } from '../core/tasks';
+import { reminderText } from './planner/ReminderButton';
 import { matchNote, parseQuery } from '../core/search';
 import { useDialogs, useSafe } from './dialogs';
 import { Menu } from './Menu';
@@ -24,16 +26,31 @@ interface Props {
 
 const SORT_LABEL: Record<SortKey, string> = { updated: '수정한 날짜', created: '만든 날짜', title: '제목' };
 
+export function taskCounts(tasks: Task[]): Map<string, { open: number; done: number }> {
+  const m = new Map<string, { open: number; done: number }>();
+  for (const t of tasks) {
+    if (!t.noteGuid) continue;
+    const c = m.get(t.noteGuid) ?? { open: 0, done: 0 };
+    if (t.completed) c.done++;
+    else c.open++;
+    m.set(t.noteGuid, c);
+  }
+  return m;
+}
+
 export function useVisibleNotes(view: View, sort: SortKey) {
   const data = useLiveQuery(async () => ({
     notes: await db.notes.toArray(),
     notebooks: await db.notebooks.toArray(),
     tags: await db.tags.toArray(),
+    tasks: await db.tasks.toArray(),
+    eventNotes: new Set((await db.events.toArray()).map((e) => e.noteGuid).filter(Boolean) as string[]),
   }), []);
   return useMemo(() => {
     if (!data) return { notes: [] as Note[], data };
     const nbMap = new Map(data.notebooks.map((n) => [n.guid, n]));
     const tagMap = new Map(data.tags.map((t) => [t.guid, t]));
+    const taskCount = taskCounts(data.tasks);
     let list: Note[];
     switch (view.type) {
       case 'trash':
@@ -63,6 +80,8 @@ export function useVisibleNotes(view: View, sort: SortKey) {
           notebookName: (g: string) => nbMap.get(g)?.name ?? '',
           notebookStack: (g: string) => nbMap.get(g)?.stack ?? null,
           tagName: (g: string) => tagMap.get(g)?.name ?? '',
+          tasksOf: (g: string) => taskCount.get(g) ?? { open: 0, done: 0 },
+          hasEvent: (g: string) => data.eventNotes.has(g),
         };
         list = data.notes.filter((n) => n.active && matchNote(q, n, ctx));
         break;
@@ -86,6 +105,10 @@ export function NoteList({ view, selected, onSelect, onOpenInNewTab, sort, setSo
   const { prompt, confirm } = useDialogs();
   const safe = useSafe();
   const nbName = (g: string) => data?.notebooks.find((n) => n.guid === g)?.name ?? '';
+  const taskCount = useMemo(() => taskCounts(data?.tasks ?? []), [data]);
+  // 리마인더 목록 (명세: 노트 목록 위 리마인더 구역). 휴지통·검색에서는 숨긴다
+  const reminders = view.type === 'trash' || view.type === 'search' ? [] : notes.filter(hasOpenReminder).sort(compareReminders);
+  const [remindersOpen, setRemindersOpen] = useState(true);
 
   const title =
     view.type === 'all' ? '노트'
@@ -137,11 +160,33 @@ export function NoteList({ view, selected, onSelect, onOpenInNewTab, sort, setSo
         </div>
       </header>
 
+      {reminders.length > 0 && (
+        <div className="mx-3 mb-2 rounded-lg bg-editor px-1 py-1" aria-label="리마인더">
+          <button onClick={() => setRemindersOpen((o) => !o)} className="flex w-full items-center gap-1 px-2 py-1 text-left text-[12px] font-semibold text-ink-2">
+            {remindersOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />} <Bell size={12} /> 리마인더 <span className="font-normal text-ink-3">{reminders.length}</span>
+          </button>
+          {remindersOpen && (
+            <div className="max-h-[180px] overflow-y-auto">
+              {reminders.map((n) => {
+                const late = n.attributes.reminderTime != null && n.attributes.reminderTime < Date.now();
+                return (
+                  <div key={n.guid} className={`flex items-center gap-2 rounded-md px-2 py-1 ${selected === n.guid ? 'bg-surface' : 'hover:bg-surface/60'}`}>
+                    <input type="checkbox" aria-label={`'${n.title || '제목 없음'}' 리마인더 완료`} onChange={() => safe(() => repo.setNoteReminderDone(n.guid, true))} className="h-3.5 w-3.5 shrink-0" />
+                    <button onClick={() => onSelect(n.guid)} className="min-w-0 flex-1 truncate text-left text-[13px] text-ink">{n.title || '제목 없음'}</button>
+                    {n.attributes.reminderTime != null && <span className={`shrink-0 text-[11px] ${late ? 'text-danger' : 'text-ink-3'}`}>{reminderText(n)}</span>}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
       <div className={`flex-1 overflow-y-auto px-3 pb-4 ${mode === 'cards' ? 'grid auto-rows-min grid-cols-2 gap-2' : 'flex flex-col gap-2'}`}>
         {notes.length === 0 && (
           <div className="col-span-2 mt-16 px-6 text-center">
             <p className="text-[14px] font-semibold text-ink">{view.type === 'trash' ? '휴지통이 비어 있습니다' : view.type === 'search' ? '찾는 노트가 없습니다' : '첫 노트를 만들어 보세요'}</p>
-            {view.type === 'search' && <p className="mt-2 text-[12px] leading-5 text-ink-2">intitle: notebook: stack: tag: created:day-7 todo:false resource:image/* any: "구절" -제외 단어* (A OR B) NOT</p>}
+            {view.type === 'search' && <p className="mt-2 text-[12px] leading-5 text-ink-2">intitle: notebook: stack: tag: created:day-7 todo:false resource:image/* contains:task reminderOrder:* any: "구절" -제외 단어* (A OR B) NOT</p>}
             {view.type !== 'search' && view.type !== 'trash' && (
               <button onClick={onNewNote} className="mt-4 inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-[13px] font-semibold text-on-primary">
                 <Plus size={15} strokeWidth={2.5} /> 새 노트
@@ -163,10 +208,24 @@ export function NoteList({ view, selected, onSelect, onOpenInNewTab, sort, setSo
             <p className={`mt-1 text-[13px] leading-[18px] text-ink-2 ${mode === 'cards' ? 'line-clamp-5' : 'line-clamp-2'}`}>
               <Highlight text={n.contentText.slice(0, 300) || ' '} words={highlightWords} />
             </p>
-            {(n.todoTotal ?? 0) > 0 && (
-              <span className={`mt-2 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${n.todoDone === n.todoTotal ? 'bg-accent/15 text-accent' : 'bg-surface text-ink-2'}`}>
-                <CheckSquare size={11} /> {n.todoDone}/{n.todoTotal}
-              </span>
+            {((n.todoTotal ?? 0) > 0 || taskCount.has(n.guid) || hasOpenReminder(n)) && (
+              <div className="mt-2 flex flex-wrap gap-1">
+                {(n.todoTotal ?? 0) > 0 && (
+                  <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${n.todoDone === n.todoTotal ? 'bg-accent/15 text-accent' : 'bg-surface text-ink-2'}`}>
+                    <CheckSquare size={11} /> {n.todoDone}/{n.todoTotal}
+                  </span>
+                )}
+                {taskCount.has(n.guid) && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-task/15 px-2 py-0.5 text-[11px] font-medium text-task" title="작업">
+                    <CheckCircle2 size={11} /> {taskCount.get(n.guid)!.done}/{taskCount.get(n.guid)!.open + taskCount.get(n.guid)!.done}
+                  </span>
+                )}
+                {hasOpenReminder(n) && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-surface px-2 py-0.5 text-[11px] text-ink-2" title="리마인더">
+                    <Bell size={11} /> {reminderText(n)}
+                  </span>
+                )}
+              </div>
             )}
             {n.tagGuids.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-1">

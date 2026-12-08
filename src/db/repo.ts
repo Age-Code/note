@@ -1,7 +1,8 @@
 /** 로컬 저장소 조작. 모든 쓰기는 dirty=true로 표시해 다음 동기화에서 올라간다. */
 import type { Table } from 'dexie';
 import { db as defaultDb, tableOf, type NoteDB } from './db';
-import type { Guid, Note, Notebook, SavedSearch, Shortcut, Tag } from '../core/types';
+import type { CalEvent, Guid, Note, Notebook, SavedSearch, Shortcut, Tag, Task } from '../core/types';
+import { completionPatch, dateLabel, makeEvent, makeTask, normalizeEvent, normalizeTask, timeLabel } from '../core/tasks';
 import { newGuid } from '../core/id';
 import { EMPTY_DOC, summarize } from '../core/content';
 import { assertUniqueName, normalizeNoteTitle, validateName, validateTagName, ValidationError } from '../core/validate';
@@ -118,9 +119,15 @@ export function createRepo(db: NoteDB = defaultDb) {
   async function expungeNote(guid: Guid) {
     const n = await db.notes.get(guid);
     if (!n || n.active) return;
-    await db.transaction('rw', db.notes, db.expunges, async () => {
+    await db.transaction('rw', [db.notes, db.expunges, db.tasks, db.events], async () => {
       await db.notes.delete(guid);
       if (n.usn > 0) await db.expunges.put({ id: `note:${guid}`, kind: 'note', guid });
+      // 노트의 작업은 함께 지우고, 연결된 일정은 연결만 끊는다
+      for (const t of await db.tasks.where('noteGuid').equals(guid).toArray()) {
+        await db.tasks.delete(t.guid);
+        if (t.usn > 0) await db.expunges.put({ id: `task:${t.guid}`, kind: 'task', guid: t.guid });
+      }
+      for (const e of await db.events.where('noteGuid').equals(guid).toArray()) await db.events.update(e.guid, { noteGuid: null, updated: now(), dirty: true });
     });
     await gcLocalFiles(db).catch(() => 0);
   }
@@ -240,7 +247,89 @@ export function createRepo(db: NoteDB = defaultDb) {
     });
   }
 
+  // ── 작업 ──
+  async function createTask(init: Partial<Task> = {}): Promise<Task> {
+    const t = makeTask(init, now());
+    await db.tasks.add(t);
+    return t;
+  }
+  async function updateTask(guid: Guid, patch: Partial<Task>) {
+    const cur = await db.tasks.get(guid);
+    if (!cur) return;
+    const next = normalizeTask({ ...cur, ...patch, updated: now(), dirty: true });
+    await db.tasks.put(next);
+  }
+  async function setTaskDone(guid: Guid, done: boolean) {
+    const cur = await db.tasks.get(guid);
+    if (!cur) return;
+    await db.tasks.update(guid, { ...completionPatch(cur, done, now()), dirty: true });
+  }
+  async function deleteTask(guid: Guid) {
+    const t = await db.tasks.get(guid);
+    if (!t) return;
+    await db.transaction('rw', db.tasks, db.expunges, async () => {
+      await db.tasks.delete(guid);
+      if (t.usn > 0) await db.expunges.put({ id: `task:${guid}`, kind: 'task', guid });
+    });
+  }
+
+  // ── 일정 ──
+  async function createEvent(init: Partial<CalEvent> & { start: number }): Promise<CalEvent> {
+    const e = makeEvent(init, now());
+    await db.events.add(e);
+    return e;
+  }
+  async function updateEvent(guid: Guid, patch: Partial<CalEvent>) {
+    const cur = await db.events.get(guid);
+    if (!cur) return;
+    await db.events.put(normalizeEvent({ ...cur, ...patch, updated: now(), dirty: true }));
+  }
+  async function deleteEvent(guid: Guid) {
+    const e = await db.events.get(guid);
+    if (!e) return;
+    await db.transaction('rw', db.events, db.expunges, async () => {
+      await db.events.delete(guid);
+      if (e.usn > 0) await db.expunges.put({ id: `event:${guid}`, kind: 'event', guid });
+    });
+  }
+  /** 일정에 연결할 회의 노트를 만든다 (제목·날짜를 넣어서) */
+  async function createNoteForEvent(guid: Guid): Promise<Note | undefined> {
+    const e = await db.events.get(guid);
+    if (!e) return;
+    const when = e.allDay ? dateLabel(e.start) : `${dateLabel(e.start)} ${timeLabel(e.start)}`;
+    const content = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: `일정: ${when}${e.location ? ` · ${e.location}` : ''}` }] }, { type: 'paragraph' }] };
+    const n = await createNote(undefined, { title: e.title || '회의 노트', content });
+    await db.events.update(guid, { noteGuid: n.guid, updated: now(), dirty: true });
+    return n;
+  }
+
+  // ── 노트 리마인더 (NoteAttributes) ──
+  async function setNoteReminder(guid: Guid, time: number | null) {
+    const n = await db.notes.get(guid);
+    if (!n) return;
+    const a = { ...n.attributes, reminderOrder: n.attributes.reminderOrder ?? now(), reminderTime: time ?? undefined, reminderDoneTime: undefined };
+    if (time == null) delete a.reminderTime;
+    delete a.reminderDoneTime;
+    await db.notes.update(guid, { attributes: a, updated: now(), dirty: true });
+  }
+  async function setNoteReminderDone(guid: Guid, done: boolean) {
+    const n = await db.notes.get(guid);
+    if (!n || n.attributes.reminderOrder == null) return;
+    const a = { ...n.attributes };
+    if (done) a.reminderDoneTime = now();
+    else delete a.reminderDoneTime;
+    await db.notes.update(guid, { attributes: a, updated: now(), dirty: true });
+  }
+  async function clearNoteReminder(guid: Guid) {
+    const n = await db.notes.get(guid);
+    if (!n) return;
+    const { reminderOrder: _o, reminderTime: _t, reminderDoneTime: _d, ...rest } = n.attributes;
+    await db.notes.update(guid, { attributes: rest, updated: now(), dirty: true });
+  }
+
   return {
+    createTask, updateTask, setTaskDone, deleteTask, createEvent, updateEvent, deleteEvent, createNoteForEvent,
+    setNoteReminder, setNoteReminderDone, clearNoteReminder,
     reconcileDefaults, ensureDefaultNotebook, createNotebook, renameNotebook, setNotebookStack, setDefaultNotebook, deleteNotebook,
     createNote, updateNoteContent, updateNoteTitle, moveNote, duplicateNote, trashNote, restoreNote, expungeNote, emptyTrash,
     createTag, renameTag, setTagParent, deleteTag, addTagToNote, removeTagFromNote,
@@ -257,10 +346,13 @@ export function dexieSyncStore(d: NoteDB = defaultDb): SyncStore {
     afterReceive: () => r.reconcileDefaults(),
     async getLastUsn() { return ((await d.meta.get('lastUsn'))?.value as number) ?? 0; },
     async getLastSyncTime() { return ((await d.meta.get('lastSync'))?.value as number) ?? 0; },
+    // 처음 받는 기기(lastUsn 0)는 어차피 전부 받으므로 판을 따지지 않는다
+    async getKindsVersion() { return ((await d.meta.get('kindsVersion'))?.value as number) ?? 1; },
+    async setKindsVersion(v) { await d.meta.put({ key: 'kindsVersion', value: v }); },
     async setSyncMark(usn, time) { await d.meta.bulkPut([{ key: 'lastUsn', value: usn }, { key: 'lastSync', value: time }]); },
     async get(kind, guid) { return tableOf(d, kind).get(guid); },
     async dirty() {
-      const kinds = ['notebook', 'tag', 'search', 'note'] as const;
+      const kinds = ['notebook', 'tag', 'search', 'note', 'task', 'event'] as const;
       const out: { kind: (typeof kinds)[number]; entity: AnyEntity }[] = [];
       for (const k of kinds) for (const e of await tableOf(d, k).filter((x: AnyEntity) => x.dirty).toArray()) out.push({ kind: k, entity: e });
       return out;
@@ -285,7 +377,7 @@ export function dexieSyncStore(d: NoteDB = defaultDb): SyncStore {
 /** 올리지 않은 변경 수 (로그아웃 전 경고용) */
 export async function pendingChanges(d: NoteDB = defaultDb): Promise<number> {
   let n = (await d.expunges.count()) + (await pendingFileCount(d));
-  for (const t of [d.notes, d.notebooks, d.tags, d.searches] as Table<AnyEntity, Guid>[]) n += await t.filter((x) => x.dirty).count();
+  for (const t of [d.notes, d.notebooks, d.tags, d.searches, d.tasks, d.events] as Table<AnyEntity, Guid>[]) n += await t.filter((x) => x.dirty).count();
   return n;
 }
 
@@ -309,7 +401,7 @@ export async function claimLocalData(userId: string, d: NoteDB = defaultDb): Pro
 
 /** 로그아웃: 이 기기의 사본을 지운다 (서버에는 남아 있음) */
 export async function clearLocalData(d: NoteDB = defaultDb) {
-  await d.transaction('rw', [d.notes, d.notebooks, d.tags, d.searches, d.meta, d.expunges, d.files], async () => {
-    await Promise.all([d.notes.clear(), d.notebooks.clear(), d.tags.clear(), d.searches.clear(), d.meta.clear(), d.expunges.clear(), d.files.clear()]);
+  await d.transaction('rw', [d.notes, d.notebooks, d.tags, d.searches, d.meta, d.expunges, d.files, d.tasks, d.events], async () => {
+    await Promise.all([d.notes.clear(), d.notebooks.clear(), d.tags.clear(), d.searches.clear(), d.meta.clear(), d.expunges.clear(), d.files.clear(), d.tasks.clear(), d.events.clear()]);
   });
 }

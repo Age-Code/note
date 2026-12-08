@@ -49,6 +49,13 @@
           "photosPermission": "노트에 사진을 넣으려면 사진 보관함 접근이 필요합니다.",
           "cameraPermission": "노트에 사진을 찍어 넣으려면 카메라 접근이 필요합니다."
         }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#F2673F",
+          "defaultChannel": "reminders"
+        }
       ]
     ],
     "experiments": {

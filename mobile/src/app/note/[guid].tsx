@@ -5,10 +5,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { Book, ChevronRight, MoreHorizontal, Plus, Redo2, Undo2, X } from 'lucide-react-native';
+import { Bell, Book, CheckCircle2, ChevronRight, MoreHorizontal, Plus, Redo2, Undo2, X } from 'lucide-react-native';
+import { dateLabel, quickTimes, timeLabel, toDateInput, toTimeInput } from '@core/tasks';
+import { remindersChanged } from '../../lib/notify';
+import { newEventScreen, newTaskScreen, openTask } from '../../ui/planner';
 import { toMarkdown } from '@core/markdown';
 import {
-  addTagToNote, all, discardIfEmpty, duplicateNote, get, isShortcut, moveNote, removeTagFromNote, toggleShortcut, trashNote,
+  addTagToNote, all, clearNoteReminder, createTask, discardIfEmpty, setNoteReminder, setNoteReminderDone, duplicateNote, get, isShortcut, moveNote, removeTagFromNote, toggleShortcut, trashNote,
   updateNoteContent, updateNoteTitle, useVersion,
 } from '../../lib/store';
 import { pickFiles, pickImages } from '../../lib/pick';
@@ -115,9 +118,51 @@ export default function NoteScreen() {
     if (name?.trim()) safe(() => addTagToNote(note.guid, name));
   };
 
+  // 노트 리마인더 (명세 ④ 노트 하단 종 아이콘)
+  const ra = note.attributes;
+  const hasReminder = ra.reminderOrder != null;
+  const reminderLabel = !hasReminder ? '' : ra.reminderDoneTime ? '리마인더 완료' : ra.reminderTime != null ? `${dateLabel(ra.reminderTime)} ${timeLabel(ra.reminderTime)}` : '리마인더';
+  const reminderMenu = () =>
+    sheet(
+      [
+        ...quickTimes().map((q) => ({ label: q.label, onPress: () => { setNoteReminder(note.guid, q.at); void remindersChanged(); } })),
+        {
+          label: '날짜·시각 직접 적기',
+          onPress: async () => {
+            const v = await prompt({ title: '리마인더', message: '예) 2026-12-24 09:30', value: ra.reminderTime ? `${toDateInput(ra.reminderTime)} ${toTimeInput(ra.reminderTime)}` : '', ok: '설정' });
+            const m = v && /^(\d{4})-(\d{2})-(\d{2})\s+(\d{1,2}):(\d{2})$/.exec(v.trim());
+            if (v && !m) return toast('2026-12-24 09:30 처럼 적어 주세요');
+            if (m) { setNoteReminder(note.guid, new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]).getTime()); void remindersChanged(); }
+          },
+        },
+        { label: '날짜 없이 리마인더 목록에', onPress: () => setNoteReminder(note.guid, null) },
+        ...(hasReminder ? [{ label: ra.reminderDoneTime ? '완료 취소' : '완료로 표시', onPress: () => setNoteReminderDone(note.guid, !ra.reminderDoneTime) }] : []),
+        ...(hasReminder ? [{ label: '리마인더 지우기', danger: true, onPress: () => clearNoteReminder(note.guid) }] : []),
+      ],
+      '리마인더',
+    );
+  // 이 노트의 작업
+  const noteTasks = all('task').filter((x) => x.noteGuid === note.guid).sort((a, b) => a.order - b.order);
+  const addNoteTask = async () => {
+    const v = await prompt({ title: '작업 추가', placeholder: '작업 이름', ok: '추가' });
+    if (v?.trim()) safe(() => createTask({ title: v, noteGuid: note.guid }));
+  };
+  const tasksMenu = () =>
+    sheet(
+      [
+        ...noteTasks.map((x) => ({ label: `${x.completed ? '✓ ' : '○ '}${x.title || '제목 없는 작업'}`, onPress: () => openTask(x.guid) })),
+        { label: '+ 작업 추가', onPress: addNoteTask },
+        { label: '+ 마감·알림이 있는 작업', onPress: () => newTaskScreen({ noteGuid: note.guid }) },
+      ],
+      `작업 ${noteTasks.filter((x) => x.completed).length}/${noteTasks.length}`,
+    );
+
   const menu = () =>
     sheet(
       [
+        { label: hasReminder ? `리마인더 (${reminderLabel})` : '리마인더 추가', onPress: reminderMenu },
+        { label: '작업 추가', onPress: addNoteTask },
+        { label: '일정 추가', onPress: () => newEventScreen({ noteGuid: note.guid }) },
         { label: '노트북으로 옮기기', onPress: pickNotebook },
         { label: '태그 추가', onPress: addTag },
         { label: isShortcut('note', note.guid) ? '바로가기에서 빼기' : '바로가기에 넣기', onPress: () => safe(() => toggleShortcut({ kind: 'note', id: note.guid })) },
@@ -173,6 +218,18 @@ export default function NoteScreen() {
               {!readOnly ? <X size={11} color={t.ink3} /> : null}
             </Pressable>
           ))}
+          {hasReminder ? (
+            <Pressable onPress={readOnly ? undefined : reminderMenu} style={[s.tag, { backgroundColor: t.chip }]} accessibilityLabel={`리마인더: ${reminderLabel}`}>
+              <Bell size={11} color={ra.reminderDoneTime ? t.ink3 : t.accent} />
+              <Text style={[s.tagText, { color: ra.reminderDoneTime ? t.ink3 : t.accent }]}>{reminderLabel}</Text>
+            </Pressable>
+          ) : null}
+          {noteTasks.length ? (
+            <Pressable onPress={tasksMenu} style={[s.tag, { backgroundColor: t.chip }]} accessibilityLabel="이 노트의 작업">
+              <CheckCircle2 size={11} color={t.task} />
+              <Text style={[s.tagText, { color: t.task }]}>작업 {noteTasks.filter((x) => x.completed).length}/{noteTasks.length}</Text>
+            </Pressable>
+          ) : null}
           {!readOnly ? (
             <Pressable onPress={addTag} style={[s.tag, { borderColor: t.line, borderWidth: 1, borderStyle: 'dashed' }]} accessibilityLabel="태그 추가">
               <Plus size={11} color={t.ink3} />

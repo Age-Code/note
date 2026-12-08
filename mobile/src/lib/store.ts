@@ -5,7 +5,8 @@
  * 데이터는 메모리에 두고 바뀔 때마다 kv(SQLite)에 바로 쓴다. 화면은 version이 바뀌면 다시 그린다.
  */
 import { useSyncExternalStore } from 'react';
-import type { EntityKind, Guid, Note, Notebook, SavedSearch, Shortcut, Tag } from '@core/types';
+import type { CalEvent, EntityKind, Guid, Note, Notebook, SavedSearch, Shortcut, Tag, Task } from '@core/types';
+import { completionPatch, makeEvent, makeTask, normalizeEvent, normalizeTask } from '@core/tasks';
 import { newGuid } from '@core/id';
 import { EMPTY_DOC, summarize } from '@core/content';
 import { assertUniqueName, normalizeNoteTitle, validateName, validateTagName, ValidationError } from '@core/validate';
@@ -15,7 +16,7 @@ import { sameContent, type AnyEntity, type SyncStore } from '@core/sync';
 import { kv } from './kv';
 import { blobs } from './blobs';
 
-type Row<K extends EntityKind> = K extends 'note' ? Note : K extends 'notebook' ? Notebook : K extends 'tag' ? Tag : SavedSearch;
+type Row<K extends EntityKind> = K extends 'note' ? Note : K extends 'notebook' ? Notebook : K extends 'tag' ? Tag : K extends 'task' ? Task : K extends 'event' ? CalEvent : SavedSearch;
 export interface FileMeta {
   hash: string;
   mime: string;
@@ -24,12 +25,14 @@ export interface FileMeta {
   created: number;
 }
 
-const KINDS: EntityKind[] = ['notebook', 'tag', 'search', 'note'];
+const KINDS: EntityKind[] = ['notebook', 'tag', 'search', 'note', 'task', 'event'];
 const data = {
   note: new Map<Guid, Note>(),
   notebook: new Map<Guid, Notebook>(),
   tag: new Map<Guid, Tag>(),
   search: new Map<Guid, SavedSearch>(),
+  task: new Map<Guid, Task>(),
+  event: new Map<Guid, CalEvent>(),
 };
 const meta = new Map<string, unknown>();
 const expunges = new Map<string, { kind: EntityKind; guid: Guid }>();
@@ -233,9 +236,18 @@ export function restoreNote(guid: Guid) {
 export function expungeNote(guid: Guid) {
   const n = get('note', guid);
   if (!n || n.active) return;
-  del('note', guid);
-  if (n.usn > 0) addExpunge('note', guid);
+  kv.batch(() => expungeNoteInner(n));
   changed();
+}
+/** 노트를 지우면 그 노트의 작업도 지우고, 연결된 일정은 연결만 끊는다 (웹 repo.expungeNote와 같음) */
+function expungeNoteInner(n: Note) {
+  del('note', n.guid);
+  if (n.usn > 0) addExpunge('note', n.guid);
+  for (const t of all('task').filter((x) => x.noteGuid === n.guid)) {
+    del('task', t.guid);
+    if (t.usn > 0) addExpunge('task', t.guid);
+  }
+  for (const e of all('event').filter((x) => x.noteGuid === n.guid)) patch('event', e.guid, { noteGuid: null, updated: now(), dirty: true });
 }
 
 /** 새로 만들고 비워 둔 노트(아직 서버에 없음)는 조용히 지운다 */
@@ -248,10 +260,7 @@ export function discardIfEmpty(guid: Guid) {
 
 export function emptyTrash() {
   kv.batch(() => {
-    for (const n of trashedNotes()) {
-      del('note', n.guid);
-      if (n.usn > 0) addExpunge('note', n.guid);
-    }
+    for (const n of trashedNotes()) expungeNoteInner(n);
   });
   changed();
 }
@@ -301,6 +310,73 @@ export function removeTagFromNote(noteGuid: Guid, tagGuid: Guid) {
   const note = get('note', noteGuid);
   if (!note) return;
   patch('note', noteGuid, { tagGuids: note.tagGuids.filter((t) => t !== tagGuid), dirty: true });
+  changed();
+}
+
+// ── 작업·일정·노트 리마인더 (웹 repo.ts와 같은 규칙, @core/tasks) ──
+export function createTask(init: Partial<Task> = {}): Task {
+  const t = makeTask(init, now());
+  put('task', t);
+  changed();
+  return t;
+}
+export function updateTask(guid: Guid, p: Partial<Task>) {
+  const cur = get('task', guid);
+  if (!cur) return;
+  put('task', normalizeTask({ ...cur, ...p, updated: now(), dirty: true }));
+  changed();
+}
+export function setTaskDone(guid: Guid, done: boolean) {
+  const cur = get('task', guid);
+  if (!cur) return;
+  patch('task', guid, { ...completionPatch(cur, done, now()), dirty: true });
+  changed();
+}
+export function deleteTask(guid: Guid) {
+  const t = get('task', guid);
+  if (!t) return;
+  del('task', guid);
+  if (t.usn > 0) addExpunge('task', guid);
+  changed();
+}
+export function createEvent(init: Partial<CalEvent> & { start: number }): CalEvent {
+  const e = makeEvent(init, now());
+  put('event', e);
+  changed();
+  return e;
+}
+export function updateEvent(guid: Guid, p: Partial<CalEvent>) {
+  const cur = get('event', guid);
+  if (!cur) return;
+  put('event', normalizeEvent({ ...cur, ...p, updated: now(), dirty: true }));
+  changed();
+}
+export function deleteEvent(guid: Guid) {
+  const e = get('event', guid);
+  if (!e) return;
+  del('event', guid);
+  if (e.usn > 0) addExpunge('event', guid);
+  changed();
+}
+export function setNoteReminder(guid: Guid, time: number | null) {
+  const n = get('note', guid);
+  if (!n) return;
+  const { reminderDoneTime: _d, reminderTime: _t, ...rest } = n.attributes;
+  patch('note', guid, { attributes: { ...rest, reminderOrder: n.attributes.reminderOrder ?? now(), ...(time != null ? { reminderTime: time } : {}) }, updated: now(), dirty: true });
+  changed();
+}
+export function setNoteReminderDone(guid: Guid, done: boolean) {
+  const n = get('note', guid);
+  if (!n || n.attributes.reminderOrder == null) return;
+  const { reminderDoneTime: _d, ...rest } = n.attributes;
+  patch('note', guid, { attributes: done ? { ...rest, reminderDoneTime: now() } : rest, updated: now(), dirty: true });
+  changed();
+}
+export function clearNoteReminder(guid: Guid) {
+  const n = get('note', guid);
+  if (!n) return;
+  const { reminderOrder: _o, reminderTime: _t, reminderDoneTime: _d, ...rest } = n.attributes;
+  patch('note', guid, { attributes: rest, updated: now(), dirty: true });
   changed();
 }
 
@@ -408,6 +484,10 @@ export const syncStore: SyncStore = {
   afterReceive: async () => reconcileDefaults(),
   getLastUsn: async () => getMeta<number>('lastUsn') ?? 0,
   getLastSyncTime: async () => getMeta<number>('lastSync') ?? 0,
+  getKindsVersion: async () => getMeta<number>('kindsVersion') ?? 1,
+  async setKindsVersion(v) {
+    setMeta('kindsVersion', v);
+  },
   async setSyncMark(usn, time) {
     setMeta('lastUsn', usn);
     setMeta('lastSync', time);

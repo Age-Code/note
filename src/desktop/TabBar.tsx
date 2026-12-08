@@ -4,7 +4,7 @@
  */
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useRef, useState } from 'react';
-import { BookOpen, FileText, Hash, Layers, Pin, Plus, Search, Trash2, Users, X } from 'lucide-react';
+import { BookOpen, CalendarDays, CheckCircle2, FileText, Hash, Layers, Pin, Plus, Search, Trash2, Users, X } from 'lucide-react';
 import { db } from '../db/db';
 import type { View } from '../ui/view';
 import type { Tab, TabsState } from './tabs';
@@ -29,6 +29,8 @@ const VIEW_ICON: Record<View['type'], typeof FileText> = {
   trash: Trash2,
   shared: Users,
   search: Search,
+  tasks: CheckCircle2,
+  calendar: CalendarDays,
 };
 
 /** 탭에 적을 이름: 노트를 열었으면 노트 제목, 아니면 화면 이름 */
@@ -48,6 +50,8 @@ export function useTabTitle(tab: Tab): string {
         case 'trash': return '휴지통';
         case 'shared': return '나와 공유됨';
         case 'search': return `검색: ${v.query}`;
+        case 'tasks': return '작업';
+        case 'calendar': return '캘린더';
       }
     }, [tab.selected, JSON.stringify(tab.view)]) ?? ''
   );

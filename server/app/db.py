@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 SCHEMA = """
 create table if not exists users (
@@ -49,7 +49,7 @@ create table if not exists sync_accounts (
 
 create table if not exists sync_entities (
   user_id text not null references users (id) on delete cascade,
-  kind text not null check (kind in ('note', 'notebook', 'tag', 'search')),
+  kind text not null check (kind in ('note', 'notebook', 'tag', 'search', 'task', 'event')),
   guid text not null,
   usn integer not null,
   data text not null,
@@ -59,7 +59,7 @@ create index if not exists sync_entities_user_usn on sync_entities (user_id, usn
 
 create table if not exists sync_expunged (
   user_id text not null references users (id) on delete cascade,
-  kind text not null check (kind in ('note', 'notebook', 'tag', 'search')),
+  kind text not null check (kind in ('note', 'notebook', 'tag', 'search', 'task', 'event')),
   guid text not null,
   usn integer not null,
   primary key (user_id, kind, guid)
@@ -140,10 +140,39 @@ def init(path: Path) -> None:
     conn = connect(path)
     try:
         conn.execute("pragma journal_mode = wal")
+        migrate(conn)
         conn.executescript(SCHEMA)
         conn.execute(f"pragma user_version = {SCHEMA_VERSION}")
     finally:
         conn.close()
+
+
+# 동기화 표의 kind 검사 조건을 넓힐 때: SQLite는 check를 바꿀 수 없어 표를 새로 만들어 옮긴다
+_KIND_TABLES = {
+    "sync_entities": ("user_id, kind, guid, usn, data", "create index sync_entities_user_usn on sync_entities (user_id, usn)"),
+    "sync_expunged": ("user_id, kind, guid, usn", "create index sync_expunged_user_usn on sync_expunged (user_id, usn)"),
+}
+
+
+def migrate(conn: sqlite3.Connection) -> None:
+    """예전 판 DB를 지금 스키마로. v5: 작업(task)·일정(event) 종류 추가"""
+    for table, (cols, index) in _KIND_TABLES.items():
+        row = conn.execute("select sql from sqlite_master where type = 'table' and name = ?", (table,)).fetchone()
+        if row is None or "'event'" in row[0]:
+            continue
+        new_sql = row[0].replace("'search')", "'search', 'task', 'event')")
+        conn.execute("begin immediate")
+        try:
+            conn.execute(f"alter table {table} rename to {table}_old")
+            conn.execute(f"drop index if exists {table}_user_usn")
+            conn.execute(new_sql)
+            conn.execute(f"insert into {table} ({cols}) select {cols} from {table}_old")
+            conn.execute(f"drop table {table}_old")
+            conn.execute(index)
+            conn.execute("commit")
+        except BaseException:
+            conn.execute("rollback")
+            raise
 
 
 @contextmanager

@@ -7,7 +7,9 @@ export type View =
   | { type: 'tag'; guid: Guid }
   | { type: 'trash' }
   | { type: 'shared' }
-  | { type: 'search'; query: string; savedGuid?: Guid };
+  | { type: 'search'; query: string; savedGuid?: Guid }
+  | { type: 'tasks' }
+  | { type: 'calendar' };
 
 export type SortKey = 'updated' | 'created' | 'title';
 export type ListMode = 'snippets' | 'cards';

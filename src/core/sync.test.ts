@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { MemorySyncServer, runSync } from './sync';
+import { KINDS_VERSION, MemorySyncServer, runSync } from './sync';
+import { makeEvent, makeTask } from './tasks';
 import { MemorySyncStore } from './memoryStore';
-import type { Note, Notebook } from './types';
+import type { CalEvent, Note, Notebook, Task } from './types';
 
 const nb = (guid: string): Notebook => ({ guid, name: '노트북', stack: null, isDefault: true, created: 1, updated: 1, usn: 0, dirty: true });
 const note = (guid: string, title: string, notebookGuid = 'nb1'): Note => ({
@@ -108,5 +109,44 @@ describe('USN 동기화', () => {
     const r = await runSync(a, server);
     expect(r.conflicts).toBe(0);
     expect((await a.get('note', 'n1')) as Note).toMatchObject({ title: '올리는 중에 고침', dirty: false, usn: 3 });
+  });
+
+  it('작업·일정도 오가고, 예전 판으로 받은 기기는 한 번 처음부터 다시 받는다', async () => {
+    const server = new MemorySyncServer();
+    const a = new MemorySyncStore();
+    const b = new MemorySyncStore();
+    await a.addLocal('notebook', nb('nb1'));
+    await a.addLocal('task', makeTask({ guid: 't1', title: '우유' }, 1));
+    await a.addLocal('event', makeEvent({ guid: 'e1', title: '회의', start: 10 }, 1));
+    await runSync(a, server);
+    // b: 예전 앱이 노트북까지만 받았다고 가정 (작업·일정은 서버가 건너뜀)
+    b.kindsVersion = 1;
+    b.lastUsn = server.updateCount;
+    b.lastSync = Date.now();
+    await b.addLocal('note', note('n1', '안 올린 메모'));
+    const r = await runSync(b, server);
+    expect(r.full).toBe(true);
+    expect(b.kindsVersion).toBe(KINDS_VERSION);
+    expect(((await b.get('task', 't1')) as Task).title).toBe('우유');
+    expect(((await b.get('event', 'e1')) as CalEvent).title).toBe('회의');
+    expect(server.updateCount).toBe(4); // 안 올린 노트도 올라감
+    // 다음부터는 증분
+    expect((await runSync(b, server)).full).toBe(false);
+  });
+
+  it('같은 판을 다시 받아도 아직 안 올린 로컬 수정은 지키고 올린다', async () => {
+    const server = new MemorySyncServer();
+    const a = new MemorySyncStore();
+    await a.addLocal('notebook', nb('nb1'));
+    await a.addLocal('note', note('n1', '처음'));
+    await runSync(a, server);
+    a.edit('note', 'n1', { title: '고침' } as Partial<Note>);
+    a.lastUsn = 0; // 처음부터 다시 받는 상황
+    const r = await runSync(a, server);
+    expect(r.conflicts).toBe(0);
+    expect(((await a.get('note', 'n1')) as Note).title).toBe('고침');
+    const c = new MemorySyncStore();
+    await runSync(c, server);
+    expect(((await c.get('note', 'n1')) as Note).title).toBe('고침');
   });
 });

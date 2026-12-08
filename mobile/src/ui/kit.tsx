@@ -4,8 +4,9 @@ import { FlatList, Pressable, StyleSheet, Text, View, type ViewStyle } from 'rea
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import Svg, { Path, Rect } from 'react-native-svg';
-import { CheckSquare, ChevronLeft, Image as ImageIcon, Paperclip, Plus, Star } from 'lucide-react-native';
+import { Bell, CheckSquare, ChevronLeft, Image as ImageIcon, Paperclip, Plus, Star } from 'lucide-react-native';
 import type { Note } from '@core/types';
+import { dateLabel } from '@core/tasks';
 import { useTheme } from '../lib/theme';
 import { relDate } from '../lib/format';
 import { createNote, get, isShortcut } from '../lib/store';
@@ -120,6 +121,12 @@ function NoteRow({ note, showNotebook, trash, onPress }: { note: Note; showNoteb
           <View style={[s.chip, { backgroundColor: t.chip }]}>
             <CheckSquare size={12} color={t.accent} />
             <Text style={[s.chipText, { color: t.ink2 }]}>{note.todoDone ?? 0}/{note.todoTotal}</Text>
+          </View>
+        ) : null}
+        {note.attributes.reminderOrder != null && !note.attributes.reminderDoneTime ? (
+          <View style={[s.chip, { backgroundColor: t.chip }]}>
+            <Bell size={12} color={t.accent} />
+            {note.attributes.reminderTime != null ? <Text style={[s.chipText, { color: t.ink2 }]} numberOfLines={1}>{dateLabel(note.attributes.reminderTime)}</Text> : null}
           </View>
         ) : null}
         {images ? (

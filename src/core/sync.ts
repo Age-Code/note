@@ -6,7 +6,7 @@
  *
  * 1단계에서는 MemorySyncServer로 프로토콜을 검증하고, 자체 서버(server/, HttpSyncServer)도 같은 인터페이스로 붙인다.
  */
-import type { EntityKind, Guid, Note, Notebook, SavedSearch, Tag } from './types';
+import type { CalEvent, EntityKind, Guid, Note, Notebook, SavedSearch, Tag, Task } from './types';
 import { newGuid } from './id';
 
 export type EntityOf<K extends EntityKind> = K extends 'note'
@@ -15,9 +15,16 @@ export type EntityOf<K extends EntityKind> = K extends 'note'
     ? Notebook
     : K extends 'tag'
       ? Tag
-      : SavedSearch;
+      : K extends 'task'
+        ? Task
+        : K extends 'event'
+          ? CalEvent
+          : SavedSearch;
 
-export type AnyEntity = Note | Notebook | Tag | SavedSearch;
+export type AnyEntity = Note | Notebook | Tag | SavedSearch | Task | CalEvent;
+
+/** 동기화 종류 판: 2 = 작업(task)·일정(event) 추가 */
+export const KINDS_VERSION = 2;
 
 export interface SyncState {
   currentTime: number;
@@ -60,6 +67,9 @@ export interface SyncStore {
   /** 로컬에서 영구 삭제해 서버에도 지워야 하는 것 */
   pendingExpunges(): Promise<{ kind: EntityKind; guid: Guid }[]>;
   clearExpunge(kind: EntityKind, guid: Guid): Promise<void>;
+  /** 이 기기가 받아 온 종류의 판 (없으면 처음부터 KINDS_VERSION으로 본다) */
+  getKindsVersion?(): Promise<number>;
+  setKindsVersion?(v: number): Promise<void>;
   /** 받기를 마친 뒤, 올리기 전에 로컬을 정리할 기회 (예: 기본 노트북이 둘이 된 경우 합치기) */
   afterReceive?(): Promise<void>;
 }
@@ -90,7 +100,9 @@ export async function runSync(store: SyncStore, server: SyncServer, maxEntries =
   const state = await server.getSyncState();
   const lastSync = await store.getLastSyncTime();
   let afterUSN = await store.getLastUsn();
-  if (lastSync < state.fullSyncBefore) {
+  // 작업·일정이 생기기 전 판으로 받은 기기는 한 번 처음부터 다시 받는다(그때 서버가 그 종류를 건너뛰었으므로)
+  const kindsOutdated = store.getKindsVersion ? (await store.getKindsVersion()) < KINDS_VERSION : false;
+  if (lastSync < state.fullSyncBefore || (kindsOutdated && afterUSN > 0)) {
     report.full = true;
     afterUSN = 0;
   }
@@ -100,6 +112,8 @@ export async function runSync(store: SyncStore, server: SyncServer, maxEntries =
     const chunk = await server.getSyncChunk(afterUSN, maxEntries);
     for (const { kind, entity } of chunk.items) {
       const local = await store.get(kind, entity.guid);
+      // 전체 동기화에서 이미 아는 판을 다시 받은 경우: 아직 안 올린 로컬 수정을 덮지 않는다
+      if (local && local.dirty && local.usn === entity.usn) continue;
       if (local && local.dirty && local.usn !== entity.usn) {
         if (kind === 'note') {
           await store.addLocal('note', conflictCopy(local as Note, state.currentTime));
@@ -124,7 +138,7 @@ export async function runSync(store: SyncStore, server: SyncServer, maxEntries =
   }
 
   // 3) 올리기 — 노트북·태그를 먼저 올려야 노트가 가리킬 대상이 서버에 있다.
-  const order: EntityKind[] = ['notebook', 'tag', 'search', 'note'];
+  const order: EntityKind[] = ['notebook', 'tag', 'search', 'note', 'task', 'event'];
   const dirty = (await store.dirty()).sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
   for (const { kind, entity } of dirty) {
     const res = await server.upload(kind, { ...entity, dirty: false }, entity.usn);
@@ -151,6 +165,7 @@ export async function runSync(store: SyncStore, server: SyncServer, maxEntries =
   // 받기 이후 다른 기기가 올린 변경을 건너뛰지 않도록, 올린 USN이 연속일 때만 마크를 앞당긴다.
   const after = await server.getSyncState();
   await store.setSyncMark(after.updateCount === lastUsn ? lastUsn : afterUSN, after.currentTime);
+  if (kindsOutdated) await store.setKindsVersion?.(KINDS_VERSION);
   return report;
 }
 

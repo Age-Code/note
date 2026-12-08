@@ -4,7 +4,9 @@
  *       created:, updated: (YYYYMMDD 또는 day-N / week-N / month-N / year-N), todo:true|false|*
  *       resource:image/* · resource:application/pdf (첨부 형식), 파일 이름도 단어로 찾는다
  *       ( ) 묶기, OR, NOT / - (낱말·괄호 앞)
- * 아직 안 함: source:, contains:, encryption:
+ *       contains:task|taskCompleted|taskNotCompleted|calendarEvent (2단계 작업·일정)
+ *       reminderOrder:* · reminderTime:* · reminderDoneTime:* (리마인더 있는 노트), reminderTime:day+1 처럼 날짜 이후
+ * 아직 안 함: source:, 그 밖의 contains:, encryption:
  * 한국어는 형태소 분석 없이 대소문자 무시 부분 일치로 찾는다(추정: 개인 노트 규모에서는 충분).
  */
 import type { Note } from './types';
@@ -18,7 +20,9 @@ export type Term =
   | { kind: 'tag'; value: string; negate: boolean }
   | { kind: 'created' | 'updated'; value: string; negate: boolean }
   | { kind: 'todo'; value: 'true' | 'false' | '*'; negate: boolean }
-  | { kind: 'resource'; value: string; negate: boolean };
+  | { kind: 'resource'; value: string; negate: boolean }
+  | { kind: 'contains'; value: string; negate: boolean }
+  | { kind: 'reminderorder' | 'remindertime' | 'reminderdonetime'; value: string; negate: boolean };
 
 export type Expr =
   | { op: 'term'; term: Term }
@@ -67,7 +71,7 @@ export function tokenize(q: string): string[] {
 
 const unquote = (s: string) => s.replace(/^"(.*)"$/s, '$1').replace(/"/g, '');
 
-const MODIFIERS = ['intitle', 'notebook', 'stack', 'tag', 'created', 'updated', 'todo', 'resource'] as const;
+const MODIFIERS = ['intitle', 'notebook', 'stack', 'tag', 'created', 'updated', 'todo', 'resource', 'contains', 'reminderorder', 'remindertime', 'reminderdonetime'] as const;
 
 function parseTerm(tok: string): Term | null {
   let negate = false;
@@ -161,6 +165,10 @@ export interface SearchContext {
   notebookName(guid: string): string;
   notebookStack(guid: string): string | null;
   tagName(guid: string): string;
+  /** 노트에 든 작업 수 (contains:task 등). 없으면 작업이 없는 것으로 본다 */
+  tasksOf?(noteGuid: string): { open: number; done: number };
+  /** 노트에 연결된 일정이 있는지 (contains:calendarEvent) */
+  hasEvent?(noteGuid: string): boolean;
 }
 
 /** 접두어* 를 지원하는 대소문자 무시 비교 */
@@ -181,9 +189,9 @@ function textMatches(text: string, pattern: string): boolean {
 export function resolveDate(value: string, now: number): number | null {
   const abs = /^(\d{4})(\d{2})(\d{2})$/.exec(value);
   if (abs) return new Date(Number(abs[1]), Number(abs[2]) - 1, Number(abs[3])).getTime();
-  const rel = /^(day|week|month|year)(?:-(\d+))?$/i.exec(value);
+  const rel = /^(day|week|month|year)(?:([-+])(\d+))?$/i.exec(value);
   if (!rel) return null;
-  const n = Number(rel[2] ?? 0);
+  const n = Number(rel[3] ?? 0) * (rel[2] === '+' ? -1 : 1);
   const d = new Date(now);
   d.setHours(0, 0, 0, 0);
   switch (rel[1].toLowerCase()) {
@@ -232,6 +240,26 @@ function termMatches(term: Term, note: Note, ctx: SearchContext): boolean {
       if (term.value === '*') return note.hasTodo;
       if (term.value === 'false') return note.hasUncheckedTodo;
       return note.hasCheckedTodo;
+    case 'contains': {
+      const v = term.value.toLowerCase();
+      const t = ctx.tasksOf?.(note.guid) ?? { open: 0, done: 0 };
+      if (v === 'task') return t.open + t.done > 0;
+      if (v === 'taskcompleted') return t.done > 0;
+      if (v === 'tasknotcompleted') return t.open > 0;
+      if (v === 'calendarevent') return ctx.hasEvent?.(note.guid) ?? false;
+      if (v === 'entodo') return note.hasTodo;
+      return true; // 아직 모르는 값은 조건에서 뺀다
+    }
+    case 'reminderorder':
+    case 'remindertime':
+    case 'reminderdonetime': {
+      const a = note.attributes;
+      const field = term.kind === 'reminderorder' ? a.reminderOrder : term.kind === 'remindertime' ? a.reminderTime : a.reminderDoneTime;
+      if (field == null) return false;
+      if (term.value === '*') return true;
+      const t = resolveDate(term.value, ctx.now);
+      return t == null || field >= t;
+    }
   }
 }
 
