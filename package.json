@@ -13,7 +13,8 @@
     "server": "cd server && python3 -m uvicorn --factory app.main:get_app --reload --port 8000",
     "desktop": "tauri dev",
     "desktop:build": "tauri build",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "clipper": "tsc -p clipper && node clipper/build.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",
@@ -41,8 +42,10 @@
     "spark-md5": "^3.0.2"
   },
   "devDependencies": {
+    "@mozilla/readability": "^0.6.0",
     "@tailwindcss/vite": "^4.3.5",
     "@tauri-apps/cli": "^2.13.0",
+    "@types/chrome": "^0.3.10",
     "@types/jsdom": "^30.0.0",
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",

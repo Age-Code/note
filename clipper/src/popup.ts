@@ -1,0 +1,172 @@
+/**
+ * 클리퍼 팝업: 로그인(서버 주소·이메일·비밀번호) → 제목, 저장 방식, 노트북, 태그, 메모 → 저장.
+ * 실제 저장은 배경 스크립트가 한다(팝업을 닫아도 끝까지 저장됨).
+ * 시험용으로 popup.html?tab=<탭 id> 처럼 열면 그 탭을 저장 대상으로 쓴다.
+ */
+import { ApiError, createHttp } from '../../src/core/api';
+import { MODE_LABEL, normalizeServerUrl, splitTags, type ClipMode, type ClipTargets } from '../../src/core/clip';
+import type { ClipRequest, ClipResult } from './save';
+import { api } from './save';
+import { loadSettings, saveSettings } from './settings';
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const MODES: ClipMode[] = ['article', 'page', 'selection', 'bookmark', 'screenshot'];
+const HELP: Record<ClipMode, string> = {
+  article: '광고·메뉴를 빼고 글과 그림만 저장합니다.',
+  page: '페이지 전체를 저장합니다(그림은 내 서버에 함께 저장).',
+  selection: '페이지에서 고른 부분만 저장합니다.',
+  bookmark: '제목·설명·대표 그림과 링크만 저장합니다.',
+  screenshot: '지금 보이는 화면을 그림으로 저장합니다.',
+};
+
+let mode: ClipMode = 'article';
+let tab: chrome.tabs.Tab | null = null;
+
+async function targetTab(): Promise<chrome.tabs.Tab | null> {
+  const id = Number(new URLSearchParams(location.search).get('tab'));
+  if (id) return chrome.tabs.get(id);
+  const [t] = await chrome.tabs.query({ active: true, currentWindow: true });
+  return t ?? null;
+}
+
+function renderModes(hasSelection: boolean) {
+  const box = $('modes');
+  box.textContent = '';
+  for (const m of MODES) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = MODE_LABEL[m];
+    b.dataset.mode = m;
+    b.disabled = m === 'selection' && !hasSelection;
+    if (b.disabled) b.title = '페이지에서 글을 먼저 고르세요';
+    b.setAttribute('aria-pressed', String(m === mode));
+    b.onclick = () => {
+      mode = m;
+      renderModes(hasSelection);
+    };
+    box.appendChild(b);
+  }
+  $('modeHelp').textContent = HELP[mode];
+}
+
+function fillTargets(t: ClipTargets, last: string | null) {
+  const sel = $<HTMLSelectElement>('notebook');
+  sel.textContent = '';
+  if (!t.notebooks.length) sel.append(new Option('내 노트북 (새로 만듦)', ''));
+  const def = t.notebooks.find((n) => n.guid === last) ?? t.notebooks.find((n) => n.isDefault) ?? t.notebooks[0];
+  for (const n of t.notebooks) sel.append(new Option(n.stack ? `${n.stack} › ${n.name}` : n.name, n.guid, false, n.guid === def?.guid));
+  const dl = $('tagList');
+  dl.textContent = '';
+  for (const tg of t.tags) dl.append(new Option(tg.name));
+}
+
+async function showClip() {
+  const s = await loadSettings();
+  $('login').hidden = true;
+  $('who').textContent = s.email ?? '';
+  tab = await targetTab();
+  if (!tab?.id || !/^https?:/i.test(tab.url ?? '')) {
+    $('blocked').hidden = false;
+    return;
+  }
+  $('clip').hidden = false;
+  // 비워 두면 페이지에서 뽑은 제목(og:title 등)을 쓴다
+  $<HTMLInputElement>('title').placeholder = tab.title ?? '';
+
+  // 고른 글이 있으면 '선택 영역'을 기본으로
+  let hasSelection = false;
+  try {
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content.js'] });
+    const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => window.__noteHasSelection?.() ?? false });
+    hasSelection = !!r?.result;
+  } catch {
+    /* 읽을 수 없는 페이지: 북마크·화면 캡처만 */
+  }
+  mode = hasSelection ? 'selection' : s.lastMode === 'selection' ? 'article' : s.lastMode;
+  renderModes(hasSelection);
+
+  try {
+    const { api: a } = await api();
+    fillTargets(await a.targets(), s.lastNotebook);
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 401) return showLogin('로그인이 끝났습니다. 다시 로그인하세요.');
+    fillTargets({ notebooks: [], tags: [] }, null);
+    showResult(false, e instanceof Error ? e.message : String(e));
+  }
+}
+
+async function showLogin(msg = '') {
+  const s = await loadSettings();
+  $('clip').hidden = true;
+  $('login').hidden = false;
+  $('who').textContent = '';
+  $<HTMLInputElement>('server').value = s.serverUrl;
+  $<HTMLInputElement>('email').value = s.email ?? '';
+  $('loginErr').textContent = msg;
+  ($<HTMLInputElement>(s.serverUrl ? 'password' : 'server')).focus();
+}
+
+function showResult(ok: boolean, html: string) {
+  const r = $('result');
+  r.className = ok ? '' : 'bad';
+  r.innerHTML = html;
+}
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+
+$('login').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const serverUrl = normalizeServerUrl($<HTMLInputElement>('server').value);
+  const email = $<HTMLInputElement>('email').value.trim();
+  const btn = $<HTMLButtonElement>('loginBtn');
+  btn.disabled = true;
+  $('loginErr').textContent = '';
+  try {
+    const health = await fetch(`${serverUrl}/api/health`, { signal: AbortSignal.timeout(6000) }).then((r) => r.json()).catch(() => null);
+    if (health?.app !== 'note') throw new Error('note 서버를 찾지 못했습니다. 주소와 포트를 확인하세요.');
+    const r = (await createHttp({ baseUrl: serverUrl })('POST', '/api/auth/login', { email, password: $<HTMLInputElement>('password').value })) as { token: string; user: { email: string } };
+    await saveSettings({ serverUrl, token: r.token, email: r.user.email });
+    await showClip();
+  } catch (err) {
+    $('loginErr').textContent = err instanceof Error ? err.message : String(err);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$('logout').addEventListener('click', async (e) => {
+  e.preventDefault();
+  const s = await loadSettings();
+  // 서버 세션도 끊는다 (실패해도 이 브라우저의 토큰은 지움)
+  if (s.token) await createHttp({ baseUrl: s.serverUrl, token: () => s.token })('POST', '/api/auth/logout').catch(() => undefined);
+  await saveSettings({ token: null });
+  await showLogin();
+});
+
+$('clip').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!tab?.id) return;
+  const btn = $<HTMLButtonElement>('saveBtn');
+  btn.disabled = true;
+  btn.textContent = mode === 'screenshot' ? '캡처하는 중…' : '저장하는 중…';
+  showResult(true, '');
+  const req: ClipRequest = {
+    tabId: tab.id,
+    mode,
+    title: $<HTMLInputElement>('title').value,
+    notebookGuid: $<HTMLSelectElement>('notebook').value || null,
+    tags: splitTags($<HTMLInputElement>('tags').value),
+    comment: $<HTMLTextAreaElement>('comment').value,
+  };
+  const r = (await chrome.runtime.sendMessage({ type: 'clip', req })) as ClipResult;
+  btn.disabled = false;
+  btn.textContent = '저장';
+  if (!r?.ok) {
+    if (/로그인/.test(r?.error ?? '')) return showLogin(r.error);
+    return showResult(false, esc(`저장하지 못했습니다: ${r?.error ?? '알 수 없는 오류'}`));
+  }
+  const imgs = r.images && r.images.saved + r.images.failed ? ` · 그림 ${r.images.saved}개${r.images.failed ? ` (못 받은 ${r.images.failed}개는 원래 주소로)` : ''}` : '';
+  const fb = r.fellBack ? '<br><span class="muted small">본문을 찾지 못해 페이지 전체를 저장했습니다.</span>' : '';
+  showResult(true, `✓ <b>${esc(r.title ?? '')}</b> 저장${esc(imgs)}${fb}<br><a href="${esc(r.openUrl ?? '#')}" target="_blank" rel="noopener">웹에서 열기</a>`);
+});
+
+void loadSettings().then((s) => (s.token && s.serverUrl ? showClip() : showLogin()));

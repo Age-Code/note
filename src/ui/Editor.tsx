@@ -367,7 +367,15 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
 
       <div ref={hostRef} className="relative flex-1 overflow-y-auto">
         <div className="mx-auto max-w-[840px] px-[86px] pb-24 pt-6 max-lg:px-8">
-          <div className="mb-1 text-[13px] text-ink-2">{relTime(note.updated)} 수정</div>
+          <div className="mb-1 flex min-w-0 items-center gap-1.5 text-[13px] text-ink-2">
+            <span className="shrink-0">{relTime(note.updated)} 수정</span>
+            {note.attributes.sourceURL && /^https?:\/\//i.test(note.attributes.sourceURL) && (
+              // 웹 클리퍼로 저장한 노트: 원본 페이지 링크
+              <a href={note.attributes.sourceURL} target="_blank" rel="noreferrer noopener" title={note.attributes.sourceURL} className="min-w-0 truncate text-link hover:underline">
+                · 원본 {hostOf(note.attributes.sourceURL)}
+              </a>
+            )}
+          </div>
           <textarea
             value={title}
             readOnly={readOnly}
@@ -538,3 +546,11 @@ export function TB({ label, active, onClick, children }: { label: string; active
 }
 
 export const Sep = () => <div className="mx-1 h-4 w-px shrink-0 bg-line" />;
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return url;
+  }
+}
