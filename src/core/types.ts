@@ -83,4 +83,55 @@ export interface Shortcut {
   id: string;
 }
 
-export type EntityKind = 'note' | 'notebook' | 'tag' | 'search';
+/** 반복 규칙: interval마다 (예: 2주마다 = weekly, 2) */
+export interface Repeat {
+  freq: 'daily' | 'weekly' | 'monthly' | 'yearly';
+  interval: number;
+}
+
+export type Priority = 'low' | 'medium' | 'high';
+
+/**
+ * 작업(명세 00 '작업·리마인더·캘린더'): 체크박스와 달리 마감·알림·플래그를 갖는 별도 객체.
+ * 노트에 속할 수 있고(noteGuid), 노트 없이 혼자 있을 수도 있다.
+ */
+export interface Task extends SyncFields {
+  guid: Guid;
+  title: string;
+  description: string;
+  noteGuid: Guid | null;
+  /** 마감 시각. dueAllDay면 그날 0시(로컬)이고 시각은 보지 않는다 */
+  due: Timestamp | null;
+  dueAllDay: boolean;
+  repeat: Repeat | null;
+  /** 알림: 마감 몇 분 전 (0 = 정시). 최대 5개 */
+  reminders: number[];
+  flagged: boolean;
+  priority: Priority | null;
+  completed: Timestamp | null;
+  /** 노트 안 순서 */
+  order: number;
+  created: Timestamp;
+  updated: Timestamp;
+}
+
+/** 캘린더 일정. 종일 일정은 start = 첫날 0시, end = 마지막 날 다음 날 0시(로컬) */
+export interface CalEvent extends SyncFields {
+  guid: Guid;
+  title: string;
+  description: string;
+  location: string;
+  start: Timestamp;
+  end: Timestamp;
+  allDay: boolean;
+  repeat: Repeat | null;
+  reminders: number[];
+  /** 연결한 노트 (회의 노트 등) */
+  noteGuid: Guid | null;
+  created: Timestamp;
+  updated: Timestamp;
+}
+
+export type EntityKind = 'note' | 'notebook' | 'tag' | 'search' | 'task' | 'event';
+/** 동기화하는 모든 종류 (서버에 kinds로 알린다) */
+export const ENTITY_KINDS: EntityKind[] = ['note', 'notebook', 'tag', 'search', 'task', 'event'];

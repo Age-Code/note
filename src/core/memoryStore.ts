@@ -10,6 +10,9 @@ export class MemorySyncStore implements SyncStore {
 
   async getLastUsn() { return this.lastUsn; }
   async getLastSyncTime() { return this.lastSync; }
+  kindsVersion = 2;
+  async getKindsVersion() { return this.kindsVersion; }
+  async setKindsVersion(v: number) { this.kindsVersion = v; }
   async setSyncMark(usn: number, time: number) { this.lastUsn = usn; this.lastSync = time; }
   async get(kind: EntityKind, guid: Guid) { return this.items.get(this.key(kind, guid))?.entity; }
   async dirty() { return [...this.items.values()].filter((v) => v.entity.dirty).map((v) => ({ ...v, entity: structuredClone(v.entity) })); }

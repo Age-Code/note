@@ -286,6 +286,7 @@ pub fn run() {
         .plugin(tauri_plugin_fs::init())
         // 서버 요청은 Rust 쪽 HTTP로 (src/desktop/bridge.ts desktopFetch)
         .plugin(tauri_plugin_http::init())
+        .plugin(tauri_plugin_notification::init())
         // 빠른 메모 창은 늘 가운데에서 열리게 위치를 기억하지 않는다
         .plugin(
             tauri_plugin_window_state::Builder::new()

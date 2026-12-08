@@ -9,6 +9,7 @@ import { db } from '../db/db';
 import { repo } from '../db/repo';
 import { broadcastLocalWrites } from '../db/syncController';
 import { NoteEditor } from '../ui/Editor';
+import { PlannerProvider } from '../ui/planner/Planner';
 import { useDialogs } from '../ui/dialogs';
 import { closeWindow, hideWindow, onDesktopEvent, setWindowTitle } from './bridge';
 import { keyLabel } from './platform';
@@ -28,9 +29,12 @@ export function NoteWindow({ guid }: { guid: string }) {
   if (note === undefined) return <div className="flex h-full items-center justify-center bg-editor text-ink-2"><Loader2 size={20} className="animate-spin" /></div>;
   if (note === null) return <div className="flex h-full items-center justify-center bg-editor text-[14px] text-ink-3">이 노트는 지워졌습니다.</div>;
   return (
-    <div className="flex h-full bg-editor">
-      <NoteEditor guid={guid} focusTitle={!note.title && Date.now() - note.created < 30_000} onClosed={() => void closeWindow()} />
-    </div>
+    // 작업·일정 창은 이 창 안에서 연다 (다른 노트를 열라는 요청은 이 창이 그 노트만 보여 주므로 무시)
+    <PlannerProvider openNote={() => undefined}>
+      <div className="flex h-full bg-editor">
+        <NoteEditor guid={guid} focusTitle={!note.title && Date.now() - note.created < 30_000} onClosed={() => void closeWindow()} />
+      </div>
+    </PlannerProvider>
   );
 }
 

@@ -16,7 +16,7 @@ export function broadcastLocalWrites(d: NoteDB): () => void {
   if (typeof BroadcastChannel === 'undefined') return () => {};
   const bc = new BroadcastChannel(WRITES_CHANNEL);
   const post = () => bc.postMessage('write');
-  const tables = [d.notes, d.notebooks, d.tags, d.searches, d.expunges, d.files] as Table<any, any>[];
+  const tables = [d.notes, d.notebooks, d.tags, d.searches, d.expunges, d.files, d.tasks, d.events] as Table<any, any>[];
   for (const t of tables) { t.hook('creating', post); t.hook('updating', post); t.hook('deleting', post); }
   return () => {
     for (const t of tables) { t.hook('creating').unsubscribe(post); t.hook('updating').unsubscribe(post); t.hook('deleting').unsubscribe(post); }
@@ -80,7 +80,7 @@ export class SyncController {
     this.stopped = false;
     // 로컬 쓰기를 감지해 잠시 뒤 올린다.
     const onWrite = () => this.schedule(EDIT_DELAY);
-    for (const t of [this.d.notes, this.d.notebooks, this.d.tags, this.d.searches, this.d.expunges, this.d.files] as Table<any, any>[]) {
+    for (const t of [this.d.notes, this.d.notebooks, this.d.tags, this.d.searches, this.d.expunges, this.d.files, this.d.tasks, this.d.events] as Table<any, any>[]) {
       t.hook('creating', onWrite);
       t.hook('updating', onWrite);
       t.hook('deleting', onWrite);

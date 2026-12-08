@@ -18,6 +18,11 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { isDesktop, isMac, windowKind } from './desktop/platform';
 import { onDesktopEvent, openNoteWindow, setGlobalShortcuts, setWindowTitle, toggleFullscreen } from './desktop/bridge';
 import { NoteWindow, QuickNoteWindow } from './desktop/Windows';
+import { PlannerProvider, usePlanner, type PlannerCtx } from './ui/planner/Planner';
+import { TasksPane } from './ui/planner/TasksPane';
+import { CalendarPane } from './ui/planner/CalendarPane';
+import { useAlerts } from './ui/planner/alerts';
+import type { Alert } from './core/tasks';
 import { DesktopSettings, ServerSetup, globalShortcutsOn, serverChosen } from './desktop/Settings';
 import { desktopServer } from './db/server';
 import { TabBar, type TabActions } from './desktop/TabBar';
@@ -268,7 +273,7 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
   // (데스크톱에서 + 로 연 빈 탭은 검색부터 하도록 비워 둔다)
   const blankTab = useRef<string | null>(null);
   useEffect(() => {
-    if (!selected && notes[0] && view.type !== 'shared' && blankTab.current !== tabs.active) setSelected(notes[0].guid);
+    if (!selected && notes[0] && view.type !== 'shared' && view.type !== 'tasks' && view.type !== 'calendar' && blankTab.current !== tabs.active) setSelected(notes[0].guid);
   }, [notes, selected, view.type, tabs.active]);
 
   // 입력하면서 바로 검색 (250ms 지연), 지우면 원래 목록으로
@@ -391,18 +396,37 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
 
   latest.current = { newNote, newTab, focusSearch, openSelectedInWindow };
 
+  // 작업·일정·캘린더에서 노트 열기: 노트 목록으로 돌아가 그 노트를 고른다
+  const openNote = (guid: string) => {
+    setTabs((s) => updateActive(s, { view: { type: 'all' }, selected: guid }));
+    setQuery('');
+  };
+  const planner = useRef<PlannerCtx | null>(null);
+  const openAlert = (a: Alert) => {
+    if (a.target.kind === 'note') openNote(a.target.guid);
+    else if (a.target.kind === 'task') planner.current?.openTask(a.target.guid);
+    else planner.current?.openEvent(a.target.guid);
+  };
+  useAlerts((a) => toast(`🔔 ${a.title} · ${a.body}`, { label: '열기', run: () => openAlert(a) }), openAlert);
+
   return (
+    <PlannerProvider openNote={openNote}>
+    <PlannerBridge target={planner} />
     <div className="flex h-full flex-col bg-app">
     {isDesktop && <TabBar state={tabs} actions={tabActions} />}
     <div className="flex min-h-0 flex-1">
       {collapsed ? (
-        <SidebarRail onExpand={() => setCollapsed(false)} onNewNote={newNote} onSearch={() => { setCollapsed(false); setTimeout(() => searchRef.current?.focus()); }} />
+        <SidebarRail setView={setView} onExpand={() => setCollapsed(false)} onNewNote={newNote} onSearch={() => { setCollapsed(false); setTimeout(() => searchRef.current?.focus()); }} />
       ) : (
-        <Sidebar ref={searchRef} view={view} setView={setView} onNewNote={newNote} theme={theme} toggleTheme={toggleTheme} account={account} query={query} setQuery={setQuery} onCollapse={() => setCollapsed(true)} notebookShare={notebookShare} onSettings={isDesktop ? () => setSettingsOpen(true) : undefined} />
+        <Sidebar ref={searchRef} view={view} setView={setView} onNewNote={newNote} onNewTask={() => planner.current?.newTask()} onNewEvent={() => planner.current?.newEvent()} theme={theme} toggleTheme={toggleTheme} account={account} query={query} setQuery={setQuery} onCollapse={() => setCollapsed(true)} notebookShare={notebookShare} onSettings={isDesktop ? () => setSettingsOpen(true) : undefined} />
       )}
       <main className="my-2 mr-2 flex min-w-0 flex-1 overflow-hidden rounded-lg bg-panel shadow-pop">
         {view.type === 'shared' && user ? (
           <SharedPane api={shareApi} myEmail={user.email} emailConfirmed={user.emailConfirmed} />
+        ) : view.type === 'tasks' ? (
+          <TasksPane />
+        ) : view.type === 'calendar' ? (
+          <CalendarPane />
         ) : (
           <>
             <NoteList view={view} selected={selected} onSelect={setSelected} onOpenInNewTab={isDesktop ? openNoteInNewTab : undefined} sort={sort} setSort={setSort} mode={mode} setMode={setMode} onNewNote={newNote} />
@@ -421,5 +445,13 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
         <ShareDialog kind="notebook" api={shareApi} owner={user.userId} guid={shareNbFor.guid} title={shareNbFor.name} onClose={() => { setShareNbFor(null); void refreshSharedNbs(); }} />
       )}
     </div>
+    </PlannerProvider>
   );
+}
+
+/** 알림 클릭처럼 컨텍스트 바깥(Shell)에서 작업·일정 창을 열 수 있게 */
+function PlannerBridge({ target }: { target: { current: PlannerCtx | null } }) {
+  const p = usePlanner();
+  target.current = p;
+  return null;
 }

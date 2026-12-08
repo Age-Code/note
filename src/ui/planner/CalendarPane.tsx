@@ -1,0 +1,345 @@
+/**
+ * 캘린더 화면 (명세 ④ §7 Calendar: 툴바 New Event · 보기(일/주/월) / 미니 월 달력(월요일 시작) /
+ * note 캘린더: 일정(초록)·작업(보라) / 일·주 타임라인 + 빨간 현재 시각 선).
+ * 외부 캘린더(Google·Outlook) 연결은 아직 없다.
+ */
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
+import { db } from '../../db/db';
+import type { CalEvent, Task } from '../../core/types';
+import { addDays, occurrences, startOfDay, timeLabel, type Occurrence } from '../../core/tasks';
+import { usePlanner } from './Planner';
+import { TaskCheck } from './TaskRow';
+
+type Mode = 'day' | 'week' | 'month';
+const MODE_LABEL: Record<Mode, string> = { day: '일', week: '주', month: '월' };
+const WEEK = ['월', '화', '수', '목', '금', '토', '일'];
+const HOUR_PX = 48;
+const DAY = 86_400_000;
+
+/** 그 주 월요일 0시 */
+export function mondayOf(t: number): number {
+  const d = new Date(startOfDay(t));
+  const back = (d.getDay() + 6) % 7;
+  return addDays(d.getTime(), -back);
+}
+/** 월 보기 격자: 1일이 든 주 월요일부터 6주 */
+export function monthGrid(t: number): number[] {
+  const d = new Date(t);
+  const first = new Date(d.getFullYear(), d.getMonth(), 1).getTime();
+  const start = mondayOf(first);
+  return Array.from({ length: 42 }, (_, i) => addDays(start, i));
+}
+
+type Item =
+  | { kind: 'event'; key: string; occ: Occurrence; allDay: boolean; start: number; end: number }
+  | { kind: 'task'; key: string; task: Task; allDay: boolean; start: number; end: number };
+
+function itemsFor(events: CalEvent[], tasks: Task[], from: number, to: number, show: { events: boolean; tasks: boolean }): Item[] {
+  const out: Item[] = [];
+  if (show.events)
+    for (const e of events)
+      for (const o of occurrences(e, from, to)) out.push({ kind: 'event', key: `${e.guid}:${o.start}`, occ: o, allDay: e.allDay, start: o.start, end: o.end });
+  if (show.tasks)
+    for (const t of tasks)
+      if (t.due != null && t.due >= from && t.due < to)
+        out.push({ kind: 'task', key: t.guid, task: t, allDay: t.dueAllDay, start: t.due, end: t.dueAllDay ? addDays(t.due, 1) : t.due + 30 * 60_000 });
+  return out.sort((a, b) => Number(b.allDay) - Number(a.allDay) || a.start - b.start || (a.kind === 'event' ? -1 : 1));
+}
+
+const overlaps = (it: Item, day: number) => it.start < addDays(day, 1) && it.end > day;
+
+export function CalendarPane() {
+  const planner = usePlanner();
+  const [mode, setModeRaw] = useState<Mode>(() => (localStorage.getItem('sn.cal.mode') as Mode) || 'week');
+  const [cursor, setCursor] = useState(() => startOfDay(Date.now()));
+  const [show, setShowRaw] = useState(() => {
+    try { return { events: true, tasks: true, ...JSON.parse(localStorage.getItem('sn.cal.show') ?? '{}') } as { events: boolean; tasks: boolean }; } catch { return { events: true, tasks: true }; }
+  });
+  const setMode = (m: Mode) => { setModeRaw(m); localStorage.setItem('sn.cal.mode', m); };
+  const setShow = (s: typeof show) => { setShowRaw(s); localStorage.setItem('sn.cal.show', JSON.stringify(s)); };
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 60_000); return () => clearInterval(t); }, []);
+
+  const data = useLiveQuery(async () => {
+    const notes = await db.notes.toArray();
+    const trashed = new Set(notes.filter((n) => !n.active).map((n) => n.guid));
+    return { events: await db.events.toArray(), tasks: (await db.tasks.toArray()).filter((t) => !t.noteGuid || !trashed.has(t.noteGuid)) };
+  }, []);
+
+  const days = useMemo(() => (mode === 'month' ? monthGrid(cursor) : mode === 'week' ? Array.from({ length: 7 }, (_, i) => addDays(mondayOf(cursor), i)) : [cursor]), [mode, cursor]);
+  const from = days[0];
+  const to = addDays(days[days.length - 1], 1);
+  const items = useMemo(() => (data ? itemsFor(data.events, data.tasks, from, to, show) : []), [data, from, to, show]);
+
+  const step = (dir: number) => {
+    const d = new Date(cursor);
+    if (mode === 'month') { d.setDate(1); d.setMonth(d.getMonth() + dir); setCursor(d.getTime()); }
+    else setCursor(addDays(cursor, dir * (mode === 'week' ? 7 : 1)));
+  };
+  const cd = new Date(cursor);
+  const title = mode === 'day'
+    ? `${cd.getFullYear()}년 ${cd.getMonth() + 1}월 ${cd.getDate()}일 (${WEEK[(cd.getDay() + 6) % 7]})`
+    : mode === 'week'
+      ? (() => { const a = new Date(days[0]); const b = new Date(days[6]); return a.getMonth() === b.getMonth() ? `${a.getFullYear()}년 ${a.getMonth() + 1}월 ${a.getDate()}–${b.getDate()}일` : `${a.getFullYear()}년 ${a.getMonth() + 1}월 ${a.getDate()}일 – ${b.getMonth() + 1}월 ${b.getDate()}일`; })()
+      : `${cd.getFullYear()}년 ${cd.getMonth() + 1}월`;
+
+  const newEventAt = (start: number, allDay = false) => planner?.newEvent(allDay ? { start, end: addDays(start, 1), allDay: true } : { start, end: start + 3_600_000 });
+
+  return (
+    <section className="flex min-w-0 flex-1 bg-editor">
+      {/* 왼쪽: 새 일정 · 미니 달력 · 보이기 */}
+      <aside className="flex w-[232px] shrink-0 flex-col gap-4 border-r border-line px-4 pt-[18px] max-lg:hidden">
+        <button onClick={() => newEventAt(startOfDay(cursor) === startOfDay(now) ? nextHourFrom(now) : startOfDay(cursor) + 9 * 3_600_000)} className="flex h-9 w-fit items-center gap-1.5 rounded-full bg-primary px-4 text-[13px] font-semibold text-on-primary">
+          <Plus size={15} strokeWidth={2.5} /> 새 일정
+        </button>
+        <MiniMonth cursor={cursor} now={now} onPick={setCursor} marks={data ? new Set(itemsFor(data.events, data.tasks, monthGrid(cursor)[0], addDays(monthGrid(cursor)[41], 1), show).flatMap((it) => monthGrid(cursor).filter((d) => overlaps(it, d)))) : new Set()} />
+        <div>
+          <div className="mb-1.5 text-[12px] font-semibold text-ink-2">note 캘린더</div>
+          <Check color="var(--event)" label="일정" on={show.events} onChange={(v) => setShow({ ...show, events: v })} />
+          <Check color="var(--task)" label="작업 (마감일)" on={show.tasks} onChange={(v) => setShow({ ...show, tasks: v })} />
+        </div>
+      </aside>
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="flex h-[60px] shrink-0 items-center gap-2 border-b border-line px-5">
+          <button onClick={() => setCursor(startOfDay(Date.now()))} className="h-8 rounded-full border border-line px-3 text-[13px] font-medium text-ink hover:bg-surface">오늘</button>
+          <button onClick={() => step(-1)} aria-label="이전" className="flex h-8 w-8 items-center justify-center rounded-full text-ink-2 hover:bg-surface"><ChevronLeft size={18} /></button>
+          <button onClick={() => step(1)} aria-label="다음" className="flex h-8 w-8 items-center justify-center rounded-full text-ink-2 hover:bg-surface"><ChevronRight size={18} /></button>
+          <h1 className="ml-1 truncate text-[18px] font-semibold text-ink" aria-live="polite">{title}</h1>
+          <span className="flex-1" />
+          <button onClick={() => planner?.newTask({ due: startOfDay(cursor), dueAllDay: true })} className="h-8 rounded-full px-3 text-[13px] font-medium text-ink-2 hover:bg-surface hover:text-ink">+ 작업</button>
+          <div className="flex rounded-full bg-surface p-0.5" role="tablist" aria-label="보기">
+            {(Object.keys(MODE_LABEL) as Mode[]).map((m) => (
+              <button key={m} role="tab" aria-selected={mode === m} onClick={() => setMode(m)} className={`h-7 rounded-full px-3 text-[13px] font-medium ${mode === m ? 'bg-editor text-ink shadow-pop' : 'text-ink-2'}`}>{MODE_LABEL[m]}</button>
+            ))}
+          </div>
+        </header>
+        {mode === 'month' ? (
+          <MonthView days={days} cursor={cursor} now={now} items={items} onDay={(d) => { setCursor(d); setMode('day'); }} onNew={(d) => newEventAt(d + 9 * 3_600_000)} />
+        ) : (
+          <TimeGrid days={days} now={now} items={items} onNew={newEventAt} onDay={(d) => { setCursor(d); setMode('day'); }} />
+        )}
+      </div>
+    </section>
+  );
+}
+
+const nextHourFrom = (t: number) => { const d = new Date(t); d.setMinutes(0, 0, 0); return d.getTime() + 3_600_000; };
+
+function Check({ color, label, on, onChange }: { color: string; label: string; on: boolean; onChange(v: boolean): void }) {
+  return (
+    <label className="flex h-7 cursor-pointer items-center gap-2 text-[13px] text-ink">
+      <input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} className="h-3.5 w-3.5" style={{ accentColor: color }} />
+      <span className="h-2.5 w-2.5 rounded-sm" style={{ background: color }} aria-hidden />
+      {label}
+    </label>
+  );
+}
+
+function MiniMonth({ cursor, now, onPick, marks }: { cursor: number; now: number; onPick(d: number): void; marks: Set<number> }) {
+  const [month, setMonth] = useState(cursor);
+  useEffect(() => setMonth(cursor), [cursor]);
+  const grid = monthGrid(month);
+  const m = new Date(month);
+  const shift = (n: number) => { const d = new Date(month); d.setDate(1); d.setMonth(d.getMonth() + n); setMonth(d.getTime()); };
+  const today = startOfDay(now);
+  return (
+    <div aria-label="작은 달력">
+      <div className="mb-1 flex items-center">
+        <span className="flex-1 text-[13px] font-semibold text-ink">{m.getFullYear()}년 {m.getMonth() + 1}월</span>
+        <button onClick={() => shift(-1)} aria-label="이전 달" className="flex h-6 w-6 items-center justify-center rounded text-ink-2 hover:bg-surface"><ChevronLeft size={14} /></button>
+        <button onClick={() => shift(1)} aria-label="다음 달" className="flex h-6 w-6 items-center justify-center rounded text-ink-2 hover:bg-surface"><ChevronRight size={14} /></button>
+      </div>
+      <div className="grid grid-cols-7 text-center text-[11px] text-ink-3">{WEEK.map((w) => <span key={w} className="py-1">{w}</span>)}</div>
+      <div className="grid grid-cols-7 text-center">
+        {grid.map((d) => {
+          const dt = new Date(d);
+          const inMonth = dt.getMonth() === m.getMonth();
+          const sel = d === startOfDay(cursor);
+          return (
+            <button key={d} onClick={() => onPick(d)} aria-label={`${dt.getMonth() + 1}월 ${dt.getDate()}일`} aria-current={d === today ? 'date' : undefined}
+              className={`relative mx-auto flex h-7 w-7 items-center justify-center rounded-full text-[12px] ${sel ? 'bg-accent font-semibold text-white' : d === today ? 'font-semibold text-accent ring-1 ring-accent' : inMonth ? 'text-ink hover:bg-surface' : 'text-ink-3 hover:bg-surface'}`}>
+              {dt.getDate()}
+              {marks.has(d) && !sel && <span className="absolute bottom-0.5 h-1 w-1 rounded-full bg-ink-3" aria-hidden />}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function Chip({ item, compact }: { item: Item; compact?: boolean }) {
+  const planner = usePlanner();
+  if (item.kind === 'task') {
+    const t = item.task;
+    return (
+      <div role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); planner?.openTask(t.guid); }} onKeyDown={(e) => e.key === 'Enter' && planner?.openTask(t.guid)}
+        className="flex min-w-0 cursor-pointer items-center gap-1 rounded px-1 py-[1px] text-[12px] hover:bg-task/15" title={t.title}>
+        <TaskCheck task={t} size={13} />
+        {!item.allDay && !compact && <span className="shrink-0 text-ink-3">{timeLabel(t.due!)}</span>}
+        <span className={`truncate ${t.completed ? 'text-ink-3 line-through' : 'text-task'}`}>{t.title || '제목 없는 작업'}</span>
+      </div>
+    );
+  }
+  const e = item.occ.event;
+  return (
+    <button onClick={(ev) => { ev.stopPropagation(); planner?.openEvent(e.guid); }} title={e.title}
+      className={`flex w-full min-w-0 items-center gap-1 rounded px-1 py-[1px] text-left text-[12px] ${item.allDay ? 'bg-event text-white' : 'hover:bg-event/15'}`}>
+      {!item.allDay && <span className="h-2 w-2 shrink-0 rounded-full bg-event" aria-hidden />}
+      {!item.allDay && <span className="shrink-0 text-ink-3">{timeLabel(item.start)}</span>}
+      <span className={`truncate ${item.allDay ? '' : 'text-ink'}`}>{e.title || '제목 없는 일정'}</span>
+    </button>
+  );
+}
+
+function MonthView({ days, cursor, now, items, onDay, onNew }: { days: number[]; cursor: number; now: number; items: Item[]; onDay(d: number): void; onNew(d: number): void }) {
+  const month = new Date(cursor).getMonth();
+  const today = startOfDay(now);
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="grid grid-cols-7 border-b border-line text-center text-[12px] text-ink-2">{WEEK.map((w) => <span key={w} className="py-1.5">{w}</span>)}</div>
+      <div className="grid flex-1 grid-cols-7 grid-rows-6">
+        {days.map((d) => {
+          const list = items.filter((it) => overlaps(it, d));
+          const dt = new Date(d);
+          return (
+            <div key={d} onClick={() => onNew(d)} className="min-h-0 cursor-pointer overflow-hidden border-b border-r border-line p-1 hover:bg-surface/30">
+              <button onClick={(e) => { e.stopPropagation(); onDay(d); }} className={`mb-0.5 flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-[12px] ${d === today ? 'bg-accent font-semibold text-white' : dt.getMonth() === month ? 'text-ink hover:bg-surface' : 'text-ink-3 hover:bg-surface'}`}>
+                {dt.getDate() === 1 ? `${dt.getMonth() + 1}월 1일` : dt.getDate()}
+              </button>
+              <div className="flex flex-col gap-px">
+                {list.slice(0, 3).map((it) => <Chip key={it.key} item={it} compact />)}
+                {list.length > 3 && <button onClick={(e) => { e.stopPropagation(); onDay(d); }} className="px-1 text-left text-[11px] text-ink-2 hover:text-ink">+{list.length - 3}개 더</button>}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/** 겹치는 시간 일정을 나란히 놓기: [열 번호, 열 수] */
+export function layoutColumns(list: { start: number; end: number }[]): [number, number][] {
+  const out: [number, number][] = list.map(() => [0, 1]);
+  const order = list.map((_, i) => i).sort((a, b) => list[a].start - list[b].start || list[b].end - list[a].end);
+  let cluster: number[] = [];
+  let colsEnd: number[] = [];
+  let clusterEnd = -Infinity;
+  const flush = () => { for (const i of cluster) out[i][1] = colsEnd.length; cluster = []; colsEnd = []; };
+  for (const i of order) {
+    const it = list[i];
+    if (it.start >= clusterEnd) { flush(); clusterEnd = -Infinity; }
+    let col = colsEnd.findIndex((e) => e <= it.start);
+    if (col < 0) { col = colsEnd.length; colsEnd.push(it.end); } else colsEnd[col] = it.end;
+    out[i][0] = col;
+    cluster.push(i);
+    clusterEnd = Math.max(clusterEnd, it.end);
+  }
+  flush();
+  return out;
+}
+
+function TimeGrid({ days, now, items, onNew, onDay }: { days: number[]; now: number; items: Item[]; onNew(start: number, allDay?: boolean): void; onDay(d: number): void }) {
+  const scroller = useRef<HTMLDivElement>(null);
+  // 처음에는 오전 7시부터, 오늘이 보이면 지금 시각이 화면 위쪽 1/3쯤 오게
+  useEffect(() => {
+    if (!scroller.current) return;
+    const showsToday = days.includes(startOfDay(now));
+    const hour = showsToday ? Math.max(0, (now - startOfDay(now)) / 3_600_000 - 2) : 7;
+    scroller.current.scrollTop = hour * HOUR_PX;
+  }, [days.length]);
+  const today = startOfDay(now);
+  const allDay = items.filter((it) => it.allDay || it.end - it.start >= DAY);
+  const timed = items.filter((it) => !(it.allDay || it.end - it.start >= DAY));
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      {/* 날짜 머리 + 종일 줄 */}
+      <div className="flex overflow-y-hidden border-b border-line [scrollbar-gutter:stable]">
+        <div className="w-14 shrink-0 self-end pb-1 pr-1 text-right text-[10px] text-ink-3">종일</div>
+        {days.map((d) => {
+          const dt = new Date(d);
+          const list = allDay.filter((it) => overlaps(it, d));
+          return (
+            <div key={d} className="min-w-0 flex-1 border-l border-line px-1 pb-1" onClick={() => onNew(d, true)}>
+              <button onClick={(e) => { e.stopPropagation(); onDay(d); }} className="flex w-full flex-col items-center py-1.5">
+                <span className={`text-[11px] ${d === today ? 'text-accent' : 'text-ink-2'}`}>{WEEK[(dt.getDay() + 6) % 7]}</span>
+                <span className={`flex h-8 w-8 items-center justify-center rounded-full text-[18px] ${d === today ? 'bg-accent font-semibold text-white' : 'text-ink'}`}>{dt.getDate()}</span>
+              </button>
+              <div className="flex min-h-5 flex-col gap-px">{list.map((it) => <Chip key={it.key} item={it} compact />)}</div>
+            </div>
+          );
+        })}
+      </div>
+      <div ref={scroller} className="relative flex-1 overflow-y-auto [scrollbar-gutter:stable]">
+        <div className="relative flex" style={{ height: 24 * HOUR_PX }}>
+          <div className="w-14 shrink-0">
+            {Array.from({ length: 24 }, (_, h) => (
+              <div key={h} className="relative text-right text-[10px] text-ink-3" style={{ height: HOUR_PX }}>
+                {h > 0 && <span className="absolute -top-1.5 right-2">{h < 12 ? `오전 ${h}시` : h === 12 ? '오후 12시' : `오후 ${h - 12}시`}</span>}
+              </div>
+            ))}
+          </div>
+          {days.map((d) => <DayColumn key={d} day={d} now={now} items={timed.filter((it) => overlaps(it, d))} onNew={onNew} />)}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function DayColumn({ day, now, items, onNew }: { day: number; now: number; items: Item[]; onNew(start: number): void }) {
+  const clipped = items.map((it) => ({ it, start: Math.max(it.start, day), end: Math.min(Math.max(it.end, it.start + 30 * 60_000), addDays(day, 1)) }));
+  const cols = layoutColumns(clipped);
+  const minutes = (t: number) => (t - day) / 60_000;
+  const isToday = startOfDay(now) === day;
+  return (
+    <div
+      className="relative min-w-0 flex-1 border-l border-line"
+      onClick={(e) => {
+        const y = e.clientY - e.currentTarget.getBoundingClientRect().top;
+        const half = Math.floor(y / (HOUR_PX / 2));
+        onNew(day + half * 30 * 60_000);
+      }}
+    >
+      {Array.from({ length: 24 }, (_, h) => <div key={h} className="border-b border-line/60" style={{ height: HOUR_PX }} />)}
+      {clipped.map(({ it, start, end }, i) => {
+        const [col, n] = cols[i];
+        const top = (minutes(start) / 60) * HOUR_PX;
+        const height = Math.max(((end - start) / 3_600_000) * HOUR_PX - 2, 18);
+        return (
+          <Positioned key={it.key} style={{ top, height, left: `calc(${(col / n) * 100}% + 2px)`, width: `calc(${100 / n}% - 4px)` }} item={it} />
+        );
+      })}
+      {isToday && (
+        <div className="pointer-events-none absolute left-0 right-0 z-10 flex items-center" style={{ top: (minutes(now) / 60) * HOUR_PX }} aria-label="현재 시각">
+          <span className="-ml-1 h-2 w-2 rounded-full bg-danger" />
+          <span className="h-[2px] flex-1 bg-danger" />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Positioned({ item, style }: { item: Item; style: CSSProperties }): ReactNode {
+  const planner = usePlanner();
+  if (item.kind === 'task')
+    return (
+      <div style={style} className="absolute z-[5] overflow-hidden rounded-md border-l-[3px] border-task bg-task/15" onClick={(e) => e.stopPropagation()}>
+        <Chip item={item} compact />
+      </div>
+    );
+  const e = item.occ.event;
+  return (
+    <button
+      style={style}
+      onClick={(x) => { x.stopPropagation(); planner?.openEvent(e.guid); }}
+      className="absolute z-[5] flex flex-col overflow-hidden rounded-md border-l-[3px] border-event bg-event/20 px-1.5 py-0.5 text-left text-[12px] hover:bg-event/30"
+    >
+      <span className="truncate font-medium text-ink">{e.title || '제목 없는 일정'}</span>
+      <span className="truncate text-[11px] text-ink-2">{timeLabel(item.start)}–{timeLabel(item.end)}{e.location ? ` · ${e.location}` : ''}</span>
+    </button>
+  );
+}

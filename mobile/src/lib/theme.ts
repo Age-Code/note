@@ -25,6 +25,8 @@ const dark = {
   danger: '#ff6b5e',
   chip: '#343332',
   tabBar: '#1f1f1f',
+  task: '#9b84ff',
+  event: '#3dbb7a',
 };
 const light: typeof dark = {
   scheme: 'light' as never,
@@ -44,6 +46,8 @@ const light: typeof dark = {
   danger: '#d93a2b',
   chip: '#f0f0f0',
   tabBar: '#f8f8f8',
+  task: '#6f55e0',
+  event: '#1f9a5c',
 };
 export type Theme = typeof dark;
 export type ThemePref = 'system' | 'light' | 'dark';

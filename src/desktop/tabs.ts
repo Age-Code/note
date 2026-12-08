@@ -108,7 +108,7 @@ export function forgetNote(s: TabsState, guid: string): TabsState {
   return s.tabs.some((t) => t.selected === guid) ? { ...s, tabs: s.tabs.map((t) => (t.selected === guid ? { ...t, selected: null } : t)) } : s;
 }
 
-const VIEW_TYPES = new Set(['all', 'notebook', 'stack', 'tag', 'trash', 'shared', 'search']);
+const VIEW_TYPES = new Set(['all', 'notebook', 'stack', 'tag', 'trash', 'shared', 'search', 'tasks', 'calendar']);
 
 /** 저장해 둔 값 읽기. 모양이 이상하면 기본 탭 하나 */
 export function parseTabs(raw: unknown): TabsState {

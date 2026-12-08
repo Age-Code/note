@@ -9,7 +9,7 @@ import { TableKit } from '@tiptap/extension-table';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  BookOpen, Bold, CheckSquare, ChevronDown, ChevronRight, Code, Heading, Italic, Link as LinkIcon, List, ListOrdered, Minus, Paperclip, Quote, Redo2, Share2, Strikethrough, Table as TableIcon, Tag as TagIcon, Underline as UnderlineIcon, Undo2, Users, X,
+  BookOpen, Bold, CalendarPlus, ListTodo, CheckSquare, ChevronDown, ChevronRight, Code, Heading, Italic, Link as LinkIcon, List, ListOrdered, Minus, Paperclip, Quote, Redo2, Share2, Strikethrough, Table as TableIcon, Tag as TagIcon, Underline as UnderlineIcon, Undo2, Users, X,
 } from 'lucide-react';
 import { db } from '../db/db';
 import { repo } from '../db/repo';
@@ -25,6 +25,9 @@ import { fileApi, getSession } from '../db/server';
 import { TableBar } from './TableBar';
 import { exportNotesToEnex, saveText } from '../db/enexIO';
 import { HistoryDialog } from './HistoryDialog';
+import { NoteTasks } from './planner/NoteTasks';
+import { ReminderButton } from './planner/ReminderButton';
+import { nextHour, usePlanner } from './planner/Planner';
 
 /** 내 노트의 첨부: 이 기기 → (로그인했으면) 서버 */
 export const myFiles = localFileSource(() => (getSession() ? fileApi : null));
@@ -124,6 +127,12 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
     timers.current[kind] = window.setTimeout(flush, 400);
   };
 
+  // 노트 속 작업·일정 (툴바 '작업 추가'·'일정 추가', /작업 · /일정)
+  const planner = usePlanner();
+  const [taskFocus, setTaskFocus] = useState(0);
+  const addTask = () => setTaskFocus((n) => n + 1);
+  const addEvent = () => { void flush(); planner?.newEvent({ start: nextHour(), noteGuid: note.guid, title: title || '' }); };
+
   // 슬래시 메뉴 상태
   const [slash, setSlash] = useState<{ query: string; top: number; left: number } | null>(null);
   const [slashIdx, setSlashIdx] = useState(0);
@@ -136,7 +145,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
   const runSlash = (ed: TEditor, item: SlashItem) => {
     const q = slashQuery(ed);
     if (q) ed.chain().focus().deleteRange({ from: q.from, to: q.to }).run();
-    item.run(ed, { pickFiles: (accept) => attach(ed, accept) });
+    item.run(ed, { pickFiles: (accept) => attach(ed, accept), addTask, addEvent });
     setSlash(null);
   };
 
@@ -293,6 +302,9 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
           <Sep />
           <TB label="표 넣기" active={editor.isActive('table')} onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}><TableIcon size={16} /></TB>
           <TB label="이미지·파일 첨부" onClick={() => attach(editor)}><Paperclip size={16} /></TB>
+          <Sep />
+          <TB label="작업 추가" onClick={addTask}><ListTodo size={16} /></TB>
+          {planner && <TB label="일정 추가" onClick={addEvent}><CalendarPlus size={16} /></TB>}
         </div>
       )}
       {editor && !readOnly && editor.isActive('table') && <TableBar editor={editor} />}
@@ -324,6 +336,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
             }}
             className="mb-2 w-full resize-none bg-transparent py-2 text-[30px] font-semibold leading-10 text-ink outline-none placeholder:text-ink-3"
           />
+          <NoteTasks noteGuid={note.guid} readOnly={readOnly} focusKey={taskFocus} />
           <EditorContent editor={editor} />
         </div>
 
@@ -360,6 +373,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
 
       {/* 하단 바: 태그 · 저장 상태 */}
       <footer className="flex min-h-10 shrink-0 items-center gap-2 border-t border-line px-4 py-1.5">
+        <ReminderButton note={note} disabled={readOnly} />
         <TagIcon size={15} className="shrink-0 text-ink-2" />
         <div className="flex flex-1 flex-wrap items-center gap-1">
           {note.tagGuids.map((g) => {

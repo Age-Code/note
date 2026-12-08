@@ -11,6 +11,10 @@ export interface SlashItem {
 export interface SlashContext {
   /** 파일 고르기 창 (accept: 'image/*' 등) */
   pickFiles(accept?: string): void;
+  /** 노트에 작업 추가 (작업 입력 칸을 연다) */
+  addTask?(): void;
+  /** 이 노트에 연결된 새 일정 */
+  addEvent?(): void;
 }
 
 const today = () => {
@@ -24,6 +28,8 @@ const nowTime = () => {
 
 /** 슬래시 메뉴 — 명세 ④ 섹션 구성을 따르되 1단계에서 되는 것만 */
 export const SLASH_ITEMS: SlashItem[] = [
+  { id: 'task', section: '기본', label: '작업', keywords: 'task todo reminder due 작업 할일 마감 알림', run: (e, c) => { e.chain().focus().run(); c.addTask?.(); } },
+  { id: 'event', section: '기본', label: '일정', keywords: 'event calendar meeting 일정 캘린더 회의', run: (e, c) => { e.chain().focus().run(); c.addEvent?.(); } },
   { id: 'check', section: '기본', label: '체크리스트', keywords: 'checklist todo task 할일 체크', run: (e) => e.chain().focus().toggleTaskList().run() },
   { id: 'hr', section: '기본', label: '구분선', keywords: 'divider hr line 선', run: (e) => e.chain().focus().setHorizontalRule().run() },
   { id: 'quote', section: '기본', label: '인용', keywords: 'quote 인용', run: (e) => e.chain().focus().toggleBlockquote().run() },

@@ -1,7 +1,7 @@
 """USN 동기화 API (구현 명세 ① §7). 클라이언트의 SyncServer 인터페이스와 1:1로 맞춘다.
 
 GET    /api/sync/state                         getSyncState
-GET    /api/sync/chunk?afterUsn=&maxEntries=   getFilteredSyncChunk
+GET    /api/sync/chunk?afterUsn=&maxEntries=&kinds=   getFilteredSyncChunk (kinds: 받을 종류, 쉼표로. 없으면 예전 4종)
 PUT    /api/sync/{kind}/{guid}                 서버 USN이 expectedUsn과 같을 때만 저장, 아니면 서버본을 돌려준다
 DELETE /api/sync/{kind}/{guid}                 영구 삭제 (다른 기기가 지우도록 USN과 함께 남긴다)
 """
@@ -22,7 +22,9 @@ from .security import now_ms
 
 router = APIRouter(prefix="/api/sync")
 
-KINDS = ("note", "notebook", "tag", "search")
+KINDS = ("note", "notebook", "tag", "search", "task", "event")
+# kinds를 보내지 않는 예전 앱은 작업·일정을 모르므로 보내지 않는다 (받으면 저장할 곳이 없어 멈춘다)
+LEGACY_KINDS = ("note", "notebook", "tag", "search")
 MAX_ENTITY_BYTES = 12 * 1024 * 1024
 
 
@@ -70,19 +72,21 @@ def state(user: User = Depends(current_user), c: sqlite3.Connection = Depends(co
 
 
 @router.get("/chunk")
-def chunk(afterUsn: int = 0, maxEntries: int = 100, user: User = Depends(current_user), c: sqlite3.Connection = Depends(conn)):
+def chunk(afterUsn: int = 0, maxEntries: int = 100, kinds: str | None = None, user: User = Depends(current_user), c: sqlite3.Connection = Depends(conn)):
     lim = min(max(maxEntries, 1), 500)
+    wanted = [k for k in (kinds.split(",") if kinds else LEGACY_KINDS) if k in KINDS] or list(LEGACY_KINDS)
+    marks = ",".join("?" * len(wanted))
     with db.read(c):
         total = c.execute("select update_count from sync_accounts where user_id = ?", (user.id,)).fetchone()
         rows = c.execute(
-            """
+            f"""
             select * from (
-              select usn, kind, guid, data from sync_entities where user_id = ?1 and usn > ?2
+              select usn, kind, guid, data from sync_entities where user_id = ? and usn > ? and kind in ({marks})
               union all
-              select usn, kind, guid, null from sync_expunged where user_id = ?1 and usn > ?2
-            ) order by usn limit ?3
+              select usn, kind, guid, null from sync_expunged where user_id = ? and usn > ? and kind in ({marks})
+            ) order by usn limit ?
             """,
-            (user.id, afterUsn, lim),
+            (user.id, afterUsn, *wanted, user.id, afterUsn, *wanted, lim),
         ).fetchall()
     items = [{"kind": r["kind"], "entity": with_usn(r["data"], r["usn"])} for r in rows if r["data"] is not None]
     expunged = [{"kind": r["kind"], "guid": r["guid"], "usn": r["usn"]} for r in rows if r["data"] is None]
