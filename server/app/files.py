@@ -27,7 +27,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from . import db
+from . import db, history
 from .config import Settings
 from .deps import User, conn, current_user, lenient_user, settings
 from .security import now_ms
@@ -135,6 +135,8 @@ def gc_user(c: sqlite3.Connection, s: Settings, user_id: str, only: set[str] | N
             return 0
         refs: set[str] = set()
         for (data,) in c.execute("select data from sync_entities where user_id = ? and kind = 'note'", (user_id,)):
+            refs |= referenced_in(data)
+        for data in history.version_refs(c, user_id):  # 이전 버전에 든 첨부도 남긴다
             refs |= referenced_in(data)
         cutoff = now_ms() - grace_ms
         rows = c.execute("select hash from files where user_id = ? and created_at < ?", (user_id, cutoff)).fetchall()

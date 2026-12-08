@@ -249,6 +249,7 @@ function SharedNote({ api, owner, guid, myEmail, onLeft, canLeave = true, onSave
         reload={async () => (await api.get(owner, guid)).note}
         header={header}
         files={{ kind: 'shared', owner, guid }}
+        history={{ owner, guid }}
       />
       {sharing && <ShareDialog api={api} owner={owner} guid={guid} title={data.note.title} onClose={() => setSharing(false)} />}
     </>

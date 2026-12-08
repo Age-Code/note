@@ -18,8 +18,9 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from . import db
-from .deps import User, conn, current_user, lenient_user
+from . import db, history
+from .config import Settings
+from .deps import User, conn, current_user, lenient_user, settings
 from .security import now_ms
 from .sync import MAX_ENTITY_BYTES, bump_usn, check_guid
 
@@ -93,7 +94,7 @@ def public_view(data: str, usn: int) -> dict[str, Any]:
     }
 
 
-def apply_patch(c: sqlite3.Connection, owner: str, guid: str, patch: Any, expected_usn: int, editor: str) -> dict[str, Any]:
+def apply_patch(c: sqlite3.Connection, s: Settings, owner: str, guid: str, patch: Any, expected_usn: int, editor: str) -> dict[str, Any]:
     """제목·본문만 골라 소유자 행에 합친다. 쓰기 트랜잭션 안에서 부른다."""
     if not isinstance(patch, dict):
         raise HTTPException(422, "잘못된 요청입니다.")
@@ -116,6 +117,7 @@ def apply_patch(c: sqlite3.Connection, owner: str, guid: str, patch: Any, expect
         raise HTTPException(409, "휴지통에 있는 노트는 고칠 수 없습니다.")
     if cur["usn"] != expected_usn:
         return {"ok": False, "note": public_view(cur["data"], cur["usn"])}
+    history.record(c, s, owner, guid, cur["data"], cur["usn"], {**d, **clean})
     n = bump_usn(c, owner)
     d.update(clean)
     d["updated"] = now_ms()
@@ -275,11 +277,11 @@ class SaveIn(BaseModel):
 
 
 @router.put("/notes/{owner}/{guid}")
-def shared_save(owner: str, guid: str, body: SaveIn, user: User = Depends(current_user), c: sqlite3.Connection = Depends(conn)):
+def shared_save(owner: str, guid: str, body: SaveIn, user: User = Depends(current_user), c: sqlite3.Connection = Depends(conn), s: Settings = Depends(settings)):
     owner, guid = check_guid(owner), check_guid(guid)
     with db.write(c):
         require(c, owner, guid, user, ("owner", "full", "modify"))
-        return apply_patch(c, owner, guid, body.patch, body.expectedUsn, user.confirmed_email or "공유받은 사람")
+        return apply_patch(c, s, owner, guid, body.patch, body.expectedUsn, user.confirmed_email or "공유받은 사람")
 
 
 # ───── 링크 방문자 (로그인 없이) ─────
@@ -300,7 +302,7 @@ def public_get(token: str, c: sqlite3.Connection = Depends(conn)):
 
 
 @router.put("/public/{token}")
-def public_save(token: str, body: SaveIn, user: User | None = Depends(lenient_user), c: sqlite3.Connection = Depends(conn)):
+def public_save(token: str, body: SaveIn, user: User | None = Depends(lenient_user), c: sqlite3.Connection = Depends(conn), s: Settings = Depends(settings)):
     with db.write(c):
         link = c.execute("select owner_id, note_guid, permission from note_links where token = ?", (token,)).fetchone()
         if link is None:
@@ -308,4 +310,4 @@ def public_save(token: str, body: SaveIn, user: User | None = Depends(lenient_us
         if link["permission"] != "edit":
             raise HTTPException(403, "보기만 할 수 있는 링크입니다.")
         editor = (user.confirmed_email if user else None) or "링크로 연 사람"
-        return apply_patch(c, link["owner_id"], link["note_guid"], body.patch, body.expectedUsn, editor)
+        return apply_patch(c, s, link["owner_id"], link["note_guid"], body.patch, body.expectedUsn, editor)

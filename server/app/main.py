@@ -9,7 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 
-from . import auth, db, files, live, mailer, nbshare, sharing, sync
+from . import auth, db, files, live, mailer, nbshare, sharing, sync, versions
 from .config import Settings, load
 
 log = logging.getLogger("note")
@@ -38,6 +38,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(sync.router)
     app.include_router(sharing.router)
     app.include_router(nbshare.router)
+    app.include_router(versions.router)
     app.include_router(files.router)
     app.include_router(live.router)
 

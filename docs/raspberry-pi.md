@@ -171,6 +171,7 @@ docker compose cp note:/data/files ./note-files-$(date +%F)
 ## 첨부 파일
 
 - 파일 하나는 25 MB까지(`NOTE_MAX_FILE_MB`), 계정마다 쓸 수 있는 용량은 기본 무제한입니다(`NOTE_USER_QUOTA_MB`로 제한).
+- 노트 기록(이전 버전)은 DB 안에 남습니다. 같은 노트는 10분 간격(`NOTE_VERSION_MINUTES`), 노트마다 최근 50개(`NOTE_VERSION_KEEP`, 0이면 끔)까지 두고, 이전 버전에 든 첨부는 정리하지 않습니다.
 - 노트를 영구 삭제하면 다른 노트에 없는 첨부는 디스크에서도 지웁니다. 그래도 남은 것(넣었다가 바로 지운 그림 등)은 `gc-files` 명령으로 정리합니다.
 - Caddy·Cloudflare Tunnel 뒤에 둘 때 올리기 크기 제한이 25 MB보다 작지 않은지 확인하세요(둘 다 기본값은 넉넉합니다).
 

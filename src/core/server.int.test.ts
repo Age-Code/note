@@ -14,6 +14,7 @@ import { listen } from './live';
 import { md5Bytes } from './files';
 import { HttpSyncServer } from './httpServer';
 import { makePatch, ShareApi } from './sharing';
+import { HistoryApi } from './history';
 import { runSync } from './sync';
 import { MemorySyncStore } from './memoryStore';
 import type { Note, Notebook } from './types';
@@ -66,7 +67,7 @@ describe.skipIf(!enabled)('자체 서버 (FastAPI + SQLite)', () => {
     base = `http://127.0.0.1:${port}`;
     proc = spawn(process.env.NOTE_PYTHON ?? 'python3', ['-m', 'uvicorn', '--factory', 'app.main:get_app', '--port', String(port), '--log-level', 'warning'], {
       cwd: fileURLToPath(new URL('../../server/', import.meta.url)),
-      env: { ...process.env, NOTE_DB: join(dir, 'note.db'), NOTE_MAIL_OUTBOX: outbox(), NOTE_RATE_LIMIT: 'off', NOTE_AUTO_CONFIRM_EMAIL: 'false' },
+      env: { ...process.env, NOTE_DB: join(dir, 'note.db'), NOTE_MAIL_OUTBOX: outbox(), NOTE_RATE_LIMIT: 'off', NOTE_AUTO_CONFIRM_EMAIL: 'false', NOTE_VERSION_MINUTES: '0' },
       stdio: ['ignore', 'ignore', 'pipe'],
     });
     let log = '';
@@ -403,6 +404,27 @@ describe.skipIf(!enabled)('자체 서버 (FastAPI + SQLite)', () => {
     await bob.api.notebookRemove(owner.id, nbg, bob.email);
     expect(await bob.api.notebooksWithMe()).toEqual([]);
     await expect(bob.api.get(owner.id, fresh)).rejects.toMatchObject({ status: 403 });
+  });
+
+  it('노트 기록: 고치면 이전 버전이 남고, 그 내용으로 되돌리면 동기화된다', async () => {
+    const { owner, store, guid } = await ownerWithNote('기록 노트');
+    const hist = new HistoryApi(owner.http);
+    store.edit('note', guid, { title: '고친 제목', content: doc('새 본문'), contentText: '새 본문' });
+    await runSync(store, owner.sync);
+    const list = await hist.list(owner.id, guid);
+    expect(list).toHaveLength(1);
+    expect(list[0].title).toBe('기록 노트');
+    const v = await hist.get(owner.id, guid, list[0].id);
+    expect(v.content).toEqual(doc('기록 노트'));
+    // 되돌리기 = 그 내용으로 평소처럼 저장
+    store.edit('note', guid, { title: v.title, content: v.content });
+    await runSync(store, owner.sync);
+    expect((await hist.list(owner.id, guid)).map((x) => x.title)).toEqual(['고친 제목', '기록 노트']);
+    // 공유받은 사람도 볼 수 있다
+    const bob = await newUser();
+    await expect(new HistoryApi(bob.http).list(owner.id, guid)).rejects.toMatchObject({ status: 403 });
+    await owner.api.invite(owner.id, guid, bob.email, 'read');
+    expect(await new HistoryApi(bob.http).list(owner.id, guid)).toHaveLength(2);
   });
 
   it('실시간 알림: 내 계정 USN, 공유받은 노트 USN, 권한이 없으면 끝남', async () => {

@@ -6,6 +6,7 @@ import { ApiError, createBinHttp, createHttp, type HttpOptions } from '../core/a
 import { FileApi } from '../core/fileApi';
 import { listen } from '../core/live';
 import { HttpSyncServer } from '../core/httpServer';
+import { HistoryApi } from '../core/history';
 import { ShareApi } from '../core/sharing';
 
 export interface SessionUser {
@@ -66,6 +67,7 @@ export const http = createHttp(httpOptions);
 
 export const syncServer = new HttpSyncServer(http);
 export const shareApi = new ShareApi(http);
+export const historyApi = new HistoryApi(http);
 export const fileApi = new FileApi(http, createBinHttp(httpOptions));
 
 /** 서버가 있는지 확인 (3초 안에 /api/health가 note 서버로 답하면 있음) */

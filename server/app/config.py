@@ -37,6 +37,10 @@ class Settings:
     max_file_mb: int = field(default_factory=lambda: int(os.environ.get("NOTE_MAX_FILE_MB", "25")))
     # 계정 하나가 쓸 수 있는 첨부 용량(MB). 0이면 제한 없음(디스크가 허락하는 만큼).
     user_quota_mb: int = field(default_factory=lambda: int(os.environ.get("NOTE_USER_QUOTA_MB", "0")))
+    # 노트 기록: 같은 노트는 이 간격(분)마다 한 번만 이전 버전을 남긴다. 0이면 고칠 때마다.
+    version_minutes: int = field(default_factory=lambda: int(os.environ.get("NOTE_VERSION_MINUTES", "10")))
+    # 노트 하나에 남길 이전 버전 수. 0이면 노트 기록을 끈다.
+    version_keep: int = field(default_factory=lambda: int(os.environ.get("NOTE_VERSION_KEEP", "50")))
     # 로그인 유지 기간(일). 쓸 때마다 연장된다.
     session_days: int = field(default_factory=lambda: int(os.environ.get("NOTE_SESSION_DAYS", "60")))
 

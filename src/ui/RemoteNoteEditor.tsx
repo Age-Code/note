@@ -6,7 +6,7 @@
 import { useEditor, EditorContent } from '@tiptap/react';
 import { BubbleMenu } from '@tiptap/react/menus';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Bold, CheckSquare, Code, Italic, List, ListOrdered, Paperclip, Quote, Redo2, Strikethrough, Table as TableIcon, Underline as UnderlineIcon, Undo2 } from 'lucide-react';
+import { Bold, CheckSquare, History, Code, Italic, List, ListOrdered, Paperclip, Quote, Redo2, Strikethrough, Table as TableIcon, Underline as UnderlineIcon, Undo2 } from 'lucide-react';
 import { makePatch, type SaveResult, type SharedNoteView } from '../core/sharing';
 import { noteExtensions, pickFiles, Sep, TB } from './Editor';
 import { insertFiles } from './fileNodes';
@@ -16,6 +16,7 @@ import type { FileScope } from '../core/fileApi';
 import { fileApi, openLive } from '../db/server';
 import { useDialogs } from './dialogs';
 import { relTime } from './view';
+import { HistoryDialog } from './HistoryDialog';
 
 const SAVE_DELAY = 800;
 const REFRESH = 60_000;
@@ -23,8 +24,10 @@ const REFRESH = 60_000;
 type Status = 'saved' | 'saving' | 'error';
 
 export function RemoteNoteEditor({
-  note: initial, editable, save, reload, header, files,
+  note: initial, editable, save, reload, header, files, history,
 }: {
+  /** 노트 기록을 볼 수 있으면 (로그인해서 공유받은 노트) */
+  history?: { owner: string; guid: string };
   note: SharedNoteView;
   /** 첨부를 읽고 올릴 곳 (공유받은 노트 / 링크) */
   files: FileScope;
@@ -44,6 +47,7 @@ export function RemoteNoteEditor({
   const failed = useRef(false);
 
   const [source] = useState(() => remoteFileSource(fileApi, files, editable));
+  const [showHistory, setShowHistory] = useState(false);
   const onFileError = (m: string) => toast(m);
 
   const editor = useEditor({
@@ -211,9 +215,28 @@ export function RemoteNoteEditor({
           <TB label="인라인 코드" active={editor.isActive('code')} onClick={() => editor.chain().focus().toggleCode().run()}><Code size={15} /></TB>
         </BubbleMenu>
       )}
-      <footer className="flex h-10 shrink-0 items-center justify-end border-t border-line px-4 text-[13px] text-ink-3" role="status">
-        {!editable ? '보기 전용' : status === 'saving' ? '저장 중…' : status === 'error' ? '저장 실패 · 다시 시도합니다' : '저장됨'}
+      <footer className="flex h-10 shrink-0 items-center justify-end gap-3 border-t border-line px-4 text-[13px] text-ink-3">
+        {history && (
+          <button onClick={() => { void flush(); setShowHistory(true); }} className="mr-auto flex items-center gap-1.5 rounded-md px-2 py-1 text-ink-2 hover:bg-surface">
+            <History size={14} /> 노트 기록
+          </button>
+        )}
+        <span role="status">{!editable ? '보기 전용' : status === 'saving' ? '저장 중…' : status === 'error' ? '저장 실패 · 다시 시도합니다' : '저장됨'}</span>
       </footer>
+      {showHistory && history && (
+        <HistoryDialog
+          owner={history.owner}
+          guid={history.guid}
+          source={source}
+          canRestore={editable}
+          onClose={() => setShowHistory(false)}
+          onRestore={(v) => {
+            setTitle(v.title);
+            edRef.current?.commands.setContent((v.content ?? { type: 'doc', content: [] }) as object, { emitUpdate: false });
+            schedule({ title: v.title, content: v.content });
+          }}
+        />
+      )}
     </div>
   );
 }

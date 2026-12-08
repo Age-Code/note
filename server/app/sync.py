@@ -15,7 +15,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from . import db
+from . import db, history
 from .config import Settings
 from .deps import User, conn, current_user, settings
 from .security import now_ms
@@ -100,7 +100,7 @@ class UploadIn(BaseModel):
 
 
 @router.put("/{kind}/{guid}")
-def upload(kind: str, guid: str, body: UploadIn, user: User = Depends(current_user), c: sqlite3.Connection = Depends(conn)):
+def upload(kind: str, guid: str, body: UploadIn, user: User = Depends(current_user), c: sqlite3.Connection = Depends(conn), s: Settings = Depends(settings)):
     check_kind(kind)
     guid = check_guid(guid)
     entity = {k: v for k, v in body.entity.items() if k not in ("usn", "dirty")}
@@ -116,6 +116,8 @@ def upload(kind: str, guid: str, body: UploadIn, user: User = Depends(current_us
         ).fetchone()
         if cur is not None and cur["usn"] != body.expectedUsn:
             return {"ok": False, "server": with_usn(cur["data"], cur["usn"])}
+        if kind == "note" and cur is not None:
+            history.record(c, s, user.id, guid, cur["data"], cur["usn"], entity)
         n = bump_usn(c, user.id)
         c.execute(
             "insert into sync_entities (user_id, kind, guid, usn, data) values (?, ?, ?, ?, ?)"
@@ -142,6 +144,7 @@ def expunge(kind: str, guid: str, user: User = Depends(current_user), c: sqlite3
         )
         if kind == "note":
             delete_shares(c, user.id, guid)  # 노트를 영구 삭제하면 공유도 함께 지운다
+            history.forget(c, user.id, guid)  # 노트 기록도
         if kind == "notebook":
             c.execute("delete from notebook_shares where owner_id = ? and notebook_guid = ?", (user.id, guid))
     if kind == "note" and old is not None:

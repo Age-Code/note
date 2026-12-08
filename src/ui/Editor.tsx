@@ -23,6 +23,7 @@ import { localFileSource, type FileSource } from './fileSource';
 import { fileApi, getSession } from '../db/server';
 import { TableBar } from './TableBar';
 import { exportNotesToEnex, saveText } from '../db/enexIO';
+import { HistoryDialog } from './HistoryDialog';
 
 /** 내 노트의 첨부: 이 기기 → (로그인했으면) 서버 */
 export const myFiles = localFileSource(() => (getSession() ? fileApi : null));
@@ -86,6 +87,7 @@ function EditorInner({ note, focusTitle, onClosed, share }: { note: Note; focusT
   const [save, setSave] = useState<SaveState>('saved');
   const [title, setTitle] = useState(note.title);
   const readOnly = !note.active;
+  const [history, setHistory] = useState(false);
 
   const timers = useRef<{ content?: number; title?: number }>({});
   const pending = useRef<{ content?: unknown; title?: string }>({});
@@ -241,6 +243,7 @@ function EditorInner({ note, focusTitle, onClosed, share }: { note: Note; focusT
               { label: isShortcut ? '바로가기에서 빼기' : '바로가기에 추가', onSelect: () => safe(() => repo.toggleShortcut({ kind: 'note', id: note.guid })) },
               { label: 'Markdown으로 내보내기', onSelect: () => { flush(); download(`${(title || '제목 없음').replace(/[\\/:*?"<>|]/g, '_')}.md`, toMarkdown(title, editor?.getJSON() ?? note.content)); } },
               { label: 'ENEX로 내보내기', onSelect: async () => { await flush(); await safe(() => exportNotesToEnex([note.guid], title || '제목 없음')); } },
+              ...(getSession() ? [{ label: '노트 기록', onSelect: () => { void flush(); setHistory(true); } }] : []),
               { label: '노트 정보', onSelect: () => toast(`만든 날짜 ${new Date(note.created).toLocaleString('ko-KR')} · 수정 ${new Date(note.updated).toLocaleString('ko-KR')} · ${note.contentLength}자`) },
               { label: '휴지통으로 이동', danger: true, separatorBefore: true, onSelect: trash },
             ]}
@@ -363,6 +366,20 @@ function EditorInner({ note, focusTitle, onClosed, share }: { note: Note; focusT
         </div>
         <span className="shrink-0 text-[13px] text-ink-3">{note.contentLength.toLocaleString('ko-KR')}자 · {readOnly ? '휴지통' : save === 'saving' ? '저장 중…' : '저장됨'}</span>
       </footer>
+      {history && getSession() && (
+        <HistoryDialog
+          owner={getSession()!.user.id}
+          guid={note.guid}
+          source={myFiles}
+          canRestore={!readOnly}
+          onClose={() => setHistory(false)}
+          onRestore={(v) => {
+            setTitle(v.title);
+            schedule('title', v.title);
+            editor?.commands.setContent((v.content ?? { type: 'doc', content: [] }) as object, { emitUpdate: true });
+          }}
+        />
+      )}
     </div>
   );
 }
