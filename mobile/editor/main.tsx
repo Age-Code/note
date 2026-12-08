@@ -1,0 +1,226 @@
+/**
+ * 모바일 노트 편집기 페이지. 앱의 WebView 안에서 돈다.
+ * 웹 앱과 같은 Tiptap 확장(src/ui/Editor.tsx의 noteExtensions와 같은 목록)과 첨부 노드(src/ui/fileNodes.tsx)를 써서
+ * 표·첨부·체크리스트가 든 노트를 모바일에서 고쳐도 내용이 빠지지 않는다.
+ * 첨부 내용은 앱에 요청해 data: 주소로 받는다(needFile ↔ file).
+ */
+import { createRoot } from 'react-dom/client';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEditor, EditorContent, type Editor } from '@tiptap/react';
+import StarterKit from '@tiptap/starter-kit';
+import Placeholder from '@tiptap/extension-placeholder';
+import TaskList from '@tiptap/extension-task-list';
+import TaskItem from '@tiptap/extension-task-item';
+import { TableKit } from '@tiptap/extension-table';
+import { AttachmentNode, ImageNode } from '../../src/ui/fileNodes';
+import type { FileSource } from '../../src/ui/fileSource';
+import type { ActiveState, Command, FromEditor, ToEditor } from '../src/editor/protocol';
+import '../../src/index.css';
+import './mobile.css';
+
+declare global {
+  interface Window {
+    ReactNativeWebView?: { postMessage(s: string): void };
+    __note: { receive(m: ToEditor): void };
+  }
+}
+
+function send(m: FromEditor) {
+  const s = JSON.stringify(m);
+  if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(s);
+  else window.parent?.postMessage({ __note: s }, '*');
+}
+
+// ── 첨부: 앱에 요청해서 받는다 ───────────────────────
+let nextId = 1;
+const waiting = new Map<number, (url: string | null) => void>();
+const urlCache = new Map<string, Promise<string | null>>();
+/** 그린 주소 → 첨부 (열기·내려받기를 앱으로 넘길 때 쓴다) */
+const byUrl = new Map<string, { hash: string; mime: string }>();
+
+const appFiles: FileSource = {
+  async read() {
+    return null;
+  },
+  url(hash, mime = 'application/octet-stream') {
+    let p = urlCache.get(hash);
+    if (!p) {
+      p = new Promise<string | null>((resolve) => {
+        const id = nextId++;
+        waiting.set(id, resolve);
+        send({ type: 'needFile', id, hash, mime });
+      });
+      p.then((u) => {
+        if (u) byUrl.set(u, { hash, mime });
+        else urlCache.delete(hash);
+      });
+      urlCache.set(hash, p);
+    }
+    return p;
+  },
+};
+
+// 첨부 카드의 '열기'·'내려받기'는 브라우저 동작(window.open, a.click) 대신 앱이 처리한다(공유 시트로 열기).
+function fileNameFor(url: string): string {
+  const el = [...document.querySelectorAll<HTMLElement>('[data-hash]')].find((e) => e.getAttribute('data-hash') === byUrl.get(url)?.hash);
+  return el?.getAttribute('data-file-name') || el?.textContent?.trim() || '파일';
+}
+function openInApp(url: string) {
+  const f = byUrl.get(url);
+  if (f) send({ type: 'openFile', hash: f.hash, mime: f.mime, fileName: fileNameFor(url) });
+}
+window.open = ((url?: string | URL) => {
+  if (url) openInApp(String(url));
+  return null;
+}) as typeof window.open;
+const origClick = HTMLAnchorElement.prototype.click;
+HTMLAnchorElement.prototype.click = function (this: HTMLAnchorElement) {
+  if (byUrl.has(this.href) || byUrl.has(this.getAttribute('href') ?? '')) openInApp(this.getAttribute('href') ?? this.href);
+  else origClick.call(this);
+};
+
+const files = { source: appFiles, onError: (message: string) => send({ type: 'error', message }) };
+
+function extensions(placeholder: string) {
+  return [
+    StarterKit.configure({ link: { openOnClick: false, autolink: true } }),
+    TaskList,
+    TaskItem.configure({ nested: true }),
+    Placeholder.configure({ placeholder }),
+    TableKit.configure({ table: { resizable: false } }),
+    ImageNode.configure(files),
+    AttachmentNode.configure(files),
+  ];
+}
+
+function activeOf(e: Editor): ActiveState {
+  return {
+    bold: e.isActive('bold'), italic: e.isActive('italic'), underline: e.isActive('underline'), strike: e.isActive('strike'), code: e.isActive('code'),
+    h1: e.isActive('heading', { level: 1 }), h2: e.isActive('heading', { level: 2 }), h3: e.isActive('heading', { level: 3 }),
+    bulletList: e.isActive('bulletList'), orderedList: e.isActive('orderedList'), taskList: e.isActive('taskList'),
+    blockquote: e.isActive('blockquote'), codeBlock: e.isActive('codeBlock'), link: e.isActive('link'), table: e.isActive('table'),
+    canUndo: e.can().undo(), canRedo: e.can().redo(),
+  };
+}
+
+function run(e: Editor, name: Command) {
+  const c = e.chain().focus();
+  switch (name) {
+    case 'bold': return c.toggleBold().run();
+    case 'italic': return c.toggleItalic().run();
+    case 'underline': return c.toggleUnderline().run();
+    case 'strike': return c.toggleStrike().run();
+    case 'code': return c.toggleCode().run();
+    case 'h1': return c.toggleHeading({ level: 1 }).run();
+    case 'h2': return c.toggleHeading({ level: 2 }).run();
+    case 'h3': return c.toggleHeading({ level: 3 }).run();
+    case 'paragraph': return c.setParagraph().run();
+    case 'bulletList': return c.toggleBulletList().run();
+    case 'orderedList': return c.toggleOrderedList().run();
+    case 'taskList': return c.toggleTaskList().run();
+    case 'blockquote': return c.toggleBlockquote().run();
+    case 'codeBlock': return c.toggleCodeBlock().run();
+    case 'hr': return c.setHorizontalRule().run();
+    case 'table': return e.isActive('table') ? c.addRowAfter().run() : c.insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run();
+    case 'undo': return c.undo().run();
+    case 'redo': return c.redo().run();
+    case 'indent': return e.isActive('taskItem') ? c.sinkListItem('taskItem').run() : c.sinkListItem('listItem').run();
+    case 'outdent': return e.isActive('taskItem') ? c.liftListItem('taskItem').run() : c.liftListItem('listItem').run();
+    case 'blur': return e.commands.blur();
+    case 'focusEnd': return e.commands.focus('end');
+  }
+}
+
+function App({ init }: { init: Extract<ToEditor, { type: 'load' }> }) {
+  const exts = useMemo(() => extensions(init.placeholder), [init.placeholder]);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const editor = useEditor({
+    extensions: exts,
+    content: init.content as object,
+    editable: init.editable,
+    autofocus: init.autofocus ? 'end' : false,
+    editorProps: { attributes: { class: 'sn-prose', autocapitalize: 'sentences' } },
+    onUpdate: ({ editor }) => {
+      // 글자마다 보내지 않고 잠깐 멈췄을 때 보낸다(앱이 저장)
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = setTimeout(() => send({ type: 'change', content: editor.getJSON() }), 300);
+    },
+    onSelectionUpdate: ({ editor }) => send({ type: 'state', active: activeOf(editor) }),
+    onTransaction: ({ editor }) => send({ type: 'state', active: activeOf(editor) }),
+    onFocus: () => send({ type: 'focus', focused: true }),
+    onBlur: ({ editor }) => {
+      send({ type: 'focus', focused: false });
+      if (timer.current) {
+        clearTimeout(timer.current);
+        timer.current = null;
+        send({ type: 'change', content: editor.getJSON() });
+      }
+    },
+  });
+
+  useEffect(() => {
+    if (!editor) return;
+    window.__note.receive = (m) => {
+      switch (m.type) {
+        case 'load':
+          editor.setEditable(m.editable);
+          editor.commands.setContent(m.content as object, { emitUpdate: false });
+          document.documentElement.dataset.theme = m.theme;
+          break;
+        case 'command':
+          run(editor, m.name);
+          break;
+        case 'link':
+          if (!m.href) editor.chain().focus().extendMarkRange('link').unsetLink().run();
+          else editor.chain().focus().extendMarkRange('link').setLink({ href: m.href }).run();
+          break;
+        case 'insert':
+          editor.chain().focus().insertContent(m.nodes).run();
+          break;
+        case 'file':
+          waiting.get(m.id)?.(m.dataUrl);
+          waiting.delete(m.id);
+          break;
+        case 'theme':
+          document.documentElement.dataset.theme = m.theme;
+          break;
+      }
+    };
+    send({ type: 'state', active: activeOf(editor) });
+    // 빈 곳을 눌러도 본문 끝에 커서가 가게
+    const tapBelow = (ev: MouseEvent) => {
+      if (editor.isEditable && ev.target === document.getElementById('page')) editor.commands.focus('end');
+    };
+    document.addEventListener('click', tapBelow);
+    return () => document.removeEventListener('click', tapBelow);
+  }, [editor]);
+
+  return (
+    <div id="page">
+      <EditorContent editor={editor} />
+    </div>
+  );
+}
+
+// 앱이 load를 보내면 그린다. 그 전 메시지는 무시(앱은 ready를 받은 뒤에 보낸다).
+let root: ReturnType<typeof createRoot> | null = null;
+window.__note = {
+  receive(m) {
+    if (m.type === 'file') {
+      waiting.get(m.id)?.(m.dataUrl);
+      waiting.delete(m.id);
+      return;
+    }
+    if (m.type !== 'load') return;
+    document.documentElement.dataset.theme = m.theme;
+    root ??= createRoot(document.getElementById('root')!);
+    root.render(<App init={m} />);
+  },
+};
+// iframe(웹 미리보기)에서 부모가 보내는 메시지
+window.addEventListener('message', (ev) => {
+  const d = ev.data as { __noteIn?: string } | null;
+  if (d && typeof d.__noteIn === 'string') window.__note.receive(JSON.parse(d.__noteIn));
+});
+window.addEventListener('error', (ev) => send({ type: 'error', message: String(ev.message) }));
+send({ type: 'ready' });

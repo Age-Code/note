@@ -1,0 +1,58 @@
+{
+  "expo": {
+    "name": "note",
+    "slug": "note",
+    "version": "0.1.0",
+    "scheme": "note",
+    "orientation": "default",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "backgroundColor": "#FFFFFF",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#F2673F"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "io.github.agecode.note",
+      "infoPlist": {
+        "NSAppTransportSecurity": {
+          "NSAllowsArbitraryLoads": true,
+          "NSAllowsLocalNetworking": true
+        },
+        "NSPhotoLibraryUsageDescription": "노트에 사진을 넣으려면 사진 보관함 접근이 필요합니다.",
+        "NSCameraUsageDescription": "노트에 사진을 찍어 넣으려면 카메라 접근이 필요합니다."
+      }
+    },
+    "android": {
+      "package": "io.github.agecode.note",
+      "adaptiveIcon": {
+        "backgroundColor": "#F2673F",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "usesCleartextTraffic": true,
+      "softwareKeyboardLayoutMode": "resize",
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "output": "single"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-sqlite",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "노트에 사진을 넣으려면 사진 보관함 접근이 필요합니다.",
+          "cameraPermission": "노트에 사진을 찍어 넣으려면 카메라 접근이 필요합니다."
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": false
+    }
+  }
+}

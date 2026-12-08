@@ -1,0 +1,12 @@
+{
+  "extends": "expo/tsconfig.base",
+  "compilerOptions": {
+    "strict": true,
+    "noUnusedLocals": true,
+    "paths": {
+      "@core/*": ["./../src/core/*"]
+    }
+  },
+  "include": ["src", "../src/core", "expo-env.d.ts", "**/*.ts", "**/*.tsx"],
+  "exclude": ["node_modules", "editor", "../src/core/**/*.test.ts"]
+}

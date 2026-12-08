@@ -48,6 +48,10 @@
 - 설치·설정·HTTPS·백업: [docs/raspberry-pi.md](docs/raspberry-pi.md)
 - 서버가 없으면(정적 호스팅, 개발 중 서버 미실행) 예전처럼 로그인 없이 이 브라우저에만 저장합니다.
 
+## 모바일 앱 (iOS · Android)
+
+- `mobile/` 의 Expo(React Native) 앱. 같은 서버에 로그인해 노트·노트북·태그·첨부를 맞춥니다. 처음 열 때 서버 주소를 묻고, 서버 없이 이 기기에서만 쓸 수도 있습니다.
+- 휴대폰에서 써 보기(Expo Go), 설치 파일 만들기(EAS), 되는 것·안 되는 것: [mobile/README.md](mobile/README.md)
 ## 데스크톱 앱
 
 Mac·Windows·Linux 앱(Tauri)은 웹 화면에 탭 바, 별도 노트 창, 빠른 메모, 트레이 아이콘, 전역 단축키, 로그인 시 실행을 더한 것입니다. 처음 열면 서버 주소를 묻습니다. 받기·단축키·직접 빌드: [docs/desktop.md](docs/desktop.md)

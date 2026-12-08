@@ -1,0 +1,468 @@
+/**
+ * 이 기기의 노트 사본. 웹 앱의 Dexie 저장소(src/db/repo.ts)와 같은 규칙을 따른다.
+ * - 모든 쓰기는 dirty=true로 표시해 다음 동기화에서 올라간다.
+ * - 서버에 있던 것(usn>0)을 지우면 expunge 목록에 남겨 서버에서도 지운다.
+ * 데이터는 메모리에 두고 바뀔 때마다 kv(SQLite)에 바로 쓴다. 화면은 version이 바뀌면 다시 그린다.
+ */
+import { useSyncExternalStore } from 'react';
+import type { EntityKind, Guid, Note, Notebook, SavedSearch, Shortcut, Tag } from '@core/types';
+import { newGuid } from '@core/id';
+import { EMPTY_DOC, summarize } from '@core/content';
+import { assertUniqueName, normalizeNoteTitle, validateName, validateTagName, ValidationError } from '@core/validate';
+import { LIMITS } from '@core/limits';
+import { collectResources, md5Bytes } from '@core/files';
+import { sameContent, type AnyEntity, type SyncStore } from '@core/sync';
+import { kv } from './kv';
+import { blobs } from './blobs';
+
+type Row<K extends EntityKind> = K extends 'note' ? Note : K extends 'notebook' ? Notebook : K extends 'tag' ? Tag : SavedSearch;
+export interface FileMeta {
+  hash: string;
+  mime: string;
+  size: number;
+  uploaded: 0 | 1;
+  created: number;
+}
+
+const KINDS: EntityKind[] = ['notebook', 'tag', 'search', 'note'];
+const data = {
+  note: new Map<Guid, Note>(),
+  notebook: new Map<Guid, Notebook>(),
+  tag: new Map<Guid, Tag>(),
+  search: new Map<Guid, SavedSearch>(),
+};
+const meta = new Map<string, unknown>();
+const expunges = new Map<string, { kind: EntityKind; guid: Guid }>();
+const files = new Map<string, FileMeta>();
+/** 앱 설정(서버 주소 등) — 로그아웃해도 지우지 않는다 */
+const settings = new Map<string, unknown>();
+
+let version = 0;
+const listeners = new Set<() => void>();
+const writeListeners = new Set<() => void>();
+let loaded = false;
+
+function changed(write = true) {
+  version++;
+  for (const fn of listeners) fn();
+  if (write) for (const fn of writeListeners) fn();
+}
+
+export function loadStore() {
+  if (loaded) return;
+  loaded = true;
+  for (const { t, k, v } of kv.loadAll()) {
+    if (t in data) (data as Record<string, Map<string, unknown>>)[t].set(k, v);
+    else if (t === 'meta') meta.set(k, v);
+    else if (t === 'expunge') expunges.set(k, v as { kind: EntityKind; guid: Guid });
+    else if (t === 'file') files.set(k, v as FileMeta);
+    else if (t === 'setting') settings.set(k, v);
+  }
+  version++;
+}
+
+export const subscribe = (fn: () => void) => {
+  listeners.add(fn);
+  return () => void listeners.delete(fn);
+};
+/** 사용자가 고친 것(동기화 대상)이 생기면 */
+export const onWrite = (fn: () => void) => {
+  writeListeners.add(fn);
+  return () => void writeListeners.delete(fn);
+};
+export const useVersion = () => useSyncExternalStore(subscribe, () => version);
+
+// ── 읽기 ────────────────────────────────────────────
+export const all = <K extends EntityKind>(kind: K) => [...data[kind].values()] as Row<K>[];
+export const get = <K extends EntityKind>(kind: K, guid: Guid) => data[kind].get(guid) as Row<K> | undefined;
+export const activeNotes = () => all('note').filter((n) => n.active);
+export const trashedNotes = () => all('note').filter((n) => !n.active);
+export const getMeta = <T>(key: string) => meta.get(key) as T | undefined;
+export const getSetting = <T>(key: string) => settings.get(key) as T | undefined;
+export const fileMeta = (hash: string) => files.get(hash);
+
+// ── 쓰기(내부) ──────────────────────────────────────
+function put<K extends EntityKind>(kind: K, e: Row<K>) {
+  (data[kind] as Map<Guid, Row<K>>).set(e.guid, e);
+  kv.put(kind, e.guid, e);
+}
+function patch<K extends EntityKind>(kind: K, guid: Guid, p: Partial<Row<K>>) {
+  const cur = data[kind].get(guid);
+  if (!cur) return;
+  put(kind, { ...cur, ...p } as Row<K>);
+}
+function del(kind: EntityKind, guid: Guid) {
+  data[kind].delete(guid);
+  kv.del(kind, guid);
+}
+function addExpunge(kind: EntityKind, guid: Guid) {
+  const id = `${kind}:${guid}`;
+  expunges.set(id, { kind, guid });
+  kv.put('expunge', id, { kind, guid });
+}
+export function setMeta(key: string, value: unknown) {
+  meta.set(key, value);
+  kv.put('meta', key, value);
+}
+export function setSetting(key: string, value: unknown) {
+  if (value === undefined || value === null) {
+    settings.delete(key);
+    kv.del('setting', key);
+  } else {
+    settings.set(key, value);
+    kv.put('setting', key, value);
+  }
+  changed(false);
+}
+
+const now = () => Date.now();
+
+// ── 노트북 ──────────────────────────────────────────
+export function ensureDefaultNotebook(): Notebook {
+  const nbs = all('notebook');
+  const def = nbs.find((n) => n.isDefault) ?? nbs[0];
+  if (def) {
+    if (!def.isDefault) {
+      patch('notebook', def.guid, { isDefault: true, dirty: true });
+      changed();
+    }
+    return def;
+  }
+  const nb: Notebook = { guid: newGuid(), name: '내 노트북', stack: null, isDefault: true, created: now(), updated: now(), usn: 0, dirty: true };
+  put('notebook', nb);
+  changed();
+  return nb;
+}
+
+export function createNotebook(name: string): Notebook {
+  const n = validateName(name, '노트북');
+  assertUniqueName(n, all('notebook'), undefined, '노트북 이름');
+  const nb: Notebook = { guid: newGuid(), name: n, stack: null, isDefault: false, created: now(), updated: now(), usn: 0, dirty: true };
+  put('notebook', nb);
+  changed();
+  return nb;
+}
+
+export function renameNotebook(guid: Guid, name: string) {
+  const n = validateName(name, '노트북');
+  assertUniqueName(n, all('notebook'), guid, '노트북 이름');
+  patch('notebook', guid, { name: n, updated: now(), dirty: true });
+  changed();
+}
+
+export function setNotebookStack(guid: Guid, stack: string | null) {
+  patch('notebook', guid, { stack: stack?.trim() ? validateName(stack, '스택') : null, updated: now(), dirty: true });
+  changed();
+}
+
+export function setDefaultNotebook(guid: Guid) {
+  kv.batch(() => {
+    for (const nb of all('notebook')) if (nb.isDefault !== (nb.guid === guid)) patch('notebook', nb.guid, { isDefault: nb.guid === guid, dirty: true });
+  });
+  changed();
+}
+
+/** 노트북 삭제: 안의 노트는 기본 노트북으로 옮겨 휴지통에. 기본 노트북은 지울 수 없다. */
+export function deleteNotebook(guid: Guid) {
+  const nb = get('notebook', guid);
+  if (!nb) return;
+  if (nb.isDefault) throw new ValidationError('기본 노트북은 삭제할 수 없습니다. 다른 노트북을 기본으로 지정한 뒤 삭제하세요.');
+  const def = ensureDefaultNotebook();
+  kv.batch(() => {
+    for (const n of all('note').filter((x) => x.notebookGuid === guid)) {
+      patch('note', n.guid, { notebookGuid: def.guid, active: false, deleted: n.deleted ?? now(), dirty: true });
+    }
+    del('notebook', guid);
+    if (nb.usn > 0) addExpunge('notebook', guid);
+  });
+  changed();
+}
+
+// ── 노트 ────────────────────────────────────────────
+export function createNote(notebookGuid?: Guid, init: Partial<Note> = {}): Note {
+  const nbGuid = notebookGuid && get('notebook', notebookGuid) ? notebookGuid : ensureDefaultNotebook().guid;
+  const content = init.content ?? EMPTY_DOC;
+  const note: Note = {
+    guid: newGuid(), notebookGuid: nbGuid, title: '', content, ...summarize(content),
+    created: now(), updated: now(), deleted: null, active: true, tagGuids: [], attributes: { source: 'mobile.note' }, usn: 0, dirty: true,
+    ...init,
+  };
+  put('note', note);
+  changed();
+  return note;
+}
+
+export function updateNoteContent(guid: Guid, content: unknown) {
+  const s = summarize(content);
+  if (s.contentLength > LIMITS.NOTE_CONTENT_MAX) throw new ValidationError('노트가 너무 깁니다.');
+  patch('note', guid, { content, ...s, updated: now(), dirty: true });
+  changed();
+}
+
+export function updateNoteTitle(guid: Guid, title: string) {
+  const t = normalizeNoteTitle(title);
+  if (get('note', guid)?.title === t) return;
+  patch('note', guid, { title: t, updated: now(), dirty: true });
+  changed();
+}
+
+export function moveNote(guid: Guid, notebookGuid: Guid) {
+  patch('note', guid, { notebookGuid, updated: now(), dirty: true });
+  changed();
+}
+
+export function duplicateNote(guid: Guid): Note | undefined {
+  const n = get('note', guid);
+  if (!n) return;
+  return createNote(n.notebookGuid, { title: `${n.title || '제목 없음'} 사본`, content: structuredClone(n.content), tagGuids: [...n.tagGuids], attributes: { ...n.attributes } });
+}
+
+export function trashNote(guid: Guid) {
+  patch('note', guid, { active: false, deleted: now(), dirty: true });
+  changed();
+}
+
+export function restoreNote(guid: Guid) {
+  const n = get('note', guid);
+  if (!n) return;
+  patch('note', guid, { active: true, deleted: null, notebookGuid: get('notebook', n.notebookGuid) ? n.notebookGuid : ensureDefaultNotebook().guid, dirty: true });
+  changed();
+}
+
+/** 영구 삭제: 휴지통에 있는 노트만 */
+export function expungeNote(guid: Guid) {
+  const n = get('note', guid);
+  if (!n || n.active) return;
+  del('note', guid);
+  if (n.usn > 0) addExpunge('note', guid);
+  changed();
+}
+
+/** 새로 만들고 비워 둔 노트(아직 서버에 없음)는 조용히 지운다 */
+export function discardIfEmpty(guid: Guid) {
+  const n = get('note', guid);
+  if (!n || n.usn > 0 || n.title.trim() || n.contentText.trim() || (n.resources?.length ?? 0) > 0) return;
+  del('note', guid);
+  changed(false);
+}
+
+export function emptyTrash() {
+  kv.batch(() => {
+    for (const n of trashedNotes()) {
+      del('note', n.guid);
+      if (n.usn > 0) addExpunge('note', n.guid);
+    }
+  });
+  changed();
+}
+
+// ── 태그 ────────────────────────────────────────────
+export function createTag(name: string, parentGuid: Guid | null = null): Tag {
+  const n = validateTagName(name);
+  assertUniqueName(n, all('tag'), undefined, '태그');
+  const tag: Tag = { guid: newGuid(), name: n, parentGuid, usn: 0, dirty: true };
+  put('tag', tag);
+  changed();
+  return tag;
+}
+
+export function renameTag(guid: Guid, name: string) {
+  const n = validateTagName(name);
+  assertUniqueName(n, all('tag'), guid, '태그');
+  patch('tag', guid, { name: n, dirty: true });
+  changed();
+}
+
+/** 태그 삭제: 노트에서 떼고, 하위 태그는 한 단계 위로 올린다. */
+export function deleteTag(guid: Guid) {
+  const tag = get('tag', guid);
+  if (!tag) return;
+  kv.batch(() => {
+    for (const n of all('note').filter((x) => x.tagGuids.includes(guid))) patch('note', n.guid, { tagGuids: n.tagGuids.filter((t) => t !== guid), dirty: true });
+    for (const c of all('tag').filter((t) => t.parentGuid === guid)) patch('tag', c.guid, { parentGuid: tag.parentGuid, dirty: true });
+    del('tag', guid);
+    if (tag.usn > 0) addExpunge('tag', guid);
+  });
+  changed();
+}
+
+/** 이름으로 태그를 붙인다(없으면 만든다). */
+export function addTagToNote(noteGuid: Guid, tagName: string) {
+  const n = validateTagName(tagName);
+  const tag = all('tag').find((t) => t.name.toLocaleLowerCase() === n.toLocaleLowerCase()) ?? createTag(n);
+  const note = get('note', noteGuid);
+  if (!note || note.tagGuids.includes(tag.guid)) return;
+  if (note.tagGuids.length >= LIMITS.NOTE_TAGS_MAX) throw new ValidationError(`노트당 태그는 ${LIMITS.NOTE_TAGS_MAX}개까지입니다.`);
+  patch('note', noteGuid, { tagGuids: [...note.tagGuids, tag.guid], dirty: true });
+  changed();
+}
+
+export function removeTagFromNote(noteGuid: Guid, tagGuid: Guid) {
+  const note = get('note', noteGuid);
+  if (!note) return;
+  patch('note', noteGuid, { tagGuids: note.tagGuids.filter((t) => t !== tagGuid), dirty: true });
+  changed();
+}
+
+// ── 저장된 검색·바로가기 ─────────────────────────────
+export function saveSearch(name: string, query: string): SavedSearch {
+  const n = validateName(name, '저장된 검색');
+  assertUniqueName(n, all('search'), undefined, '검색 이름');
+  if (all('search').length >= LIMITS.USER_SAVED_SEARCHES_MAX) throw new ValidationError('저장된 검색은 100개까지입니다.');
+  const s: SavedSearch = { guid: newGuid(), name: n, query: query.slice(0, LIMITS.SEARCH_QUERY_MAX), usn: 0, dirty: true };
+  put('search', s);
+  changed();
+  return s;
+}
+
+export function deleteSearch(guid: Guid) {
+  const s = get('search', guid);
+  del('search', guid);
+  if (s && s.usn > 0) addExpunge('search', guid);
+  changed();
+}
+
+export const getShortcuts = () => getMeta<Shortcut[]>('shortcuts') ?? [];
+export function toggleShortcut(sc: Shortcut) {
+  const list = getShortcuts();
+  const has = list.some((s) => s.kind === sc.kind && s.id === sc.id);
+  if (!has && list.length >= LIMITS.SHORTCUTS_MAX) throw new ValidationError('바로가기는 250개까지입니다.');
+  setMeta('shortcuts', has ? list.filter((s) => !(s.kind === sc.kind && s.id === sc.id)) : [...list, sc]);
+  changed(false);
+}
+export const isShortcut = (kind: Shortcut['kind'], id: string) => getShortcuts().some((s) => s.kind === kind && s.id === id);
+
+/** 기본 노트북이 둘 이상이면 하나로 (웹 repo.reconcileDefaults와 같음) */
+export function reconcileDefaults() {
+  const defs = all('notebook').filter((n) => n.isDefault);
+  if (defs.length <= 1) return;
+  defs.sort((a, b) => (a.usn || Infinity) - (b.usn || Infinity) || a.created - b.created);
+  const keep = defs[0];
+  kv.batch(() => {
+    for (const d of defs.slice(1)) {
+      const inside = all('note').filter((n) => n.notebookGuid === d.guid);
+      if (d.name.toLocaleLowerCase() === keep.name.toLocaleLowerCase() || (!inside.length && d.usn === 0)) {
+        for (const n of inside) patch('note', n.guid, { notebookGuid: keep.guid, dirty: true });
+        del('notebook', d.guid);
+        if (d.usn > 0) addExpunge('notebook', d.guid);
+      } else {
+        patch('notebook', d.guid, { isDefault: false, dirty: true });
+      }
+    }
+  });
+  changed();
+}
+
+// ── 첨부 파일 ───────────────────────────────────────
+/** 파일을 이 기기에 저장하고 해시를 돌려준다 */
+export function storeFile(bytes: Uint8Array, mime: string, uploaded: 0 | 1 = 0): string {
+  const hash = md5Bytes(bytes);
+  if (!blobs.has(hash)) blobs.write(hash, bytes);
+  const cur = files.get(hash);
+  const row: FileMeta = cur ? { ...cur, uploaded: (cur.uploaded || uploaded) as 0 | 1 } : { hash, mime, size: bytes.byteLength, uploaded, created: now() };
+  files.set(hash, row);
+  kv.put('file', hash, row);
+  return hash;
+}
+
+export function markFileUploaded(hash: string) {
+  const cur = files.get(hash);
+  if (!cur) return;
+  files.set(hash, { ...cur, uploaded: 1 });
+  kv.put('file', hash, { ...cur, uploaded: 1 });
+}
+
+export function referencedHashes(): Set<string> {
+  const out = new Set<string>();
+  for (const n of all('note')) for (const r of n.resources ?? collectResources(n.content)) out.add(r.hash);
+  return out;
+}
+
+/** 노트에 들어 있지만 아직 서버에 없는 파일 */
+export function pendingFiles(): FileMeta[] {
+  const refs = referencedHashes();
+  return [...files.values()].filter((f) => !f.uploaded && refs.has(f.hash));
+}
+
+/** 어느 노트에도 없는 한 시간 지난 파일을 지운다 */
+export function gcFiles(graceMs = 3_600_000) {
+  const refs = referencedHashes();
+  const cutoff = now() - graceMs;
+  for (const f of [...files.values()]) {
+    if (f.created < cutoff && !refs.has(f.hash)) {
+      blobs.remove(f.hash);
+      files.delete(f.hash);
+      kv.del('file', f.hash);
+    }
+  }
+}
+
+// ── 동기화 ──────────────────────────────────────────
+export function pendingChanges(): number {
+  let n = expunges.size + pendingFiles().length;
+  for (const k of KINDS) for (const e of data[k].values()) if (e.dirty) n++;
+  return n;
+}
+
+export const syncStore: SyncStore = {
+  afterReceive: async () => reconcileDefaults(),
+  getLastUsn: async () => getMeta<number>('lastUsn') ?? 0,
+  getLastSyncTime: async () => getMeta<number>('lastSync') ?? 0,
+  async setSyncMark(usn, time) {
+    setMeta('lastUsn', usn);
+    setMeta('lastSync', time);
+    changed(false);
+  },
+  get: async (kind, guid) => get(kind, guid),
+  async dirty() {
+    const out: { kind: EntityKind; entity: AnyEntity }[] = [];
+    for (const k of KINDS) for (const e of data[k].values()) if (e.dirty) out.push({ kind: k, entity: e });
+    return out;
+  },
+  async putClean(kind, entity) {
+    put(kind, { ...entity, dirty: false } as never);
+    changed(false);
+  },
+  async markUploaded(kind, sent, usn) {
+    const cur = get(kind, sent.guid);
+    if (!cur) return; // 올리는 사이 지워졌으면 다시 만들지 않는다
+    if (!sameContent(cur, sent)) patch(kind, sent.guid, { usn } as never);
+    else put(kind, { ...sent, usn, dirty: false } as never);
+    changed(false);
+  },
+  async addLocal(kind, entity) {
+    put(kind, { ...entity, dirty: true } as never);
+    changed(false);
+  },
+  async remove(kind, guid) {
+    del(kind, guid);
+    changed(false);
+  },
+  pendingExpunges: async () => [...expunges.values()],
+  async clearExpunge(kind, guid) {
+    expunges.delete(`${kind}:${guid}`);
+    kv.del('expunge', `${kind}:${guid}`);
+  },
+};
+
+/**
+ * 로그인한 계정과 로컬 사본을 맞춘다 (웹 claimLocalData와 같음).
+ * 처음 로그인: 로그인 전에 쓴 노트를 이 계정으로 올린다. 다른 계정의 사본이면 지우고 새로 받는다.
+ */
+export function claimLocalData(userId: string) {
+  const owner = getMeta<string>('owner');
+  if (owner === userId) return;
+  if (owner) clearLocalData();
+  setMeta('owner', userId);
+}
+
+/** 로그아웃: 이 기기의 사본을 지운다 (서버에는 남고, 설정은 남긴다) */
+export function clearLocalData() {
+  for (const k of KINDS) data[k].clear();
+  meta.clear();
+  expunges.clear();
+  files.clear();
+  kv.clear(['setting']);
+  blobs.clear();
+  changed(false);
+}
