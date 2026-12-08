@@ -4,7 +4,7 @@ import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Tex
 import { router, useFocusEffect } from 'expo-router';
 import { Book, FileText, Users } from 'lucide-react-native';
 import { PERSON_LABEL, type SharedListItem, type SharedNotebookItem } from '@core/sharing';
-import { authMessage } from '../../lib/server';
+import { authMessage, getSession } from '../../lib/server';
 import { online, shareApi } from '../../lib/share';
 import { relDate } from '../../lib/format';
 import { useTheme } from '../../lib/theme';
@@ -47,7 +47,18 @@ export default function SharedWithMe() {
           data={rows}
           keyExtractor={(r, i) => (r.kind === 'section' ? `s${i}` : `${r.kind}:${r.item.owner}:${r.item.guid}`)}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}
-          ListEmptyComponent={<Empty icon={<Users size={40} color={t.ink3} />} title="아직 공유받은 노트가 없습니다" body="다른 사람이 내 이메일로 노트나 노트북을 공유하면 여기에 보입니다." />}
+          ListEmptyComponent={
+            <Empty
+              icon={<Users size={40} color={t.ink3} />}
+              title="아직 공유받은 노트가 없습니다"
+              body={
+                // 서버는 이메일을 확인하지 않은 계정에는 빈 목록을 준다(웹 SharedNotes와 같은 안내)
+                getSession()?.user.emailConfirmed === false
+                  ? `${getSession()?.user.email} 이메일을 확인해야 공유받은 노트가 보입니다. 받은 편지함의 확인 메일을 열어 주세요.`
+                  : `다른 사람이 ${getSession()?.user.email ?? '내 이메일'} 주소로 노트나 노트북을 공유하면 여기에 보입니다.`
+              }
+            />
+          }
           renderItem={({ item: r }) => {
             if (r.kind === 'section') return <Section title={r.title} />;
             const nb = r.kind === 'notebook';

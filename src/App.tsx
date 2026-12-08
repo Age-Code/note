@@ -90,6 +90,9 @@ function PublicPage({ token }: { token: string }) {
   return <PublicNotePage api={shareApi} token={token} />;
 }
 
+/** 웹 클리퍼가 연 주소의 노트(?note=guid). 모듈을 읽을 때 한 번만 꺼낸다 */
+const NOTE_PARAM = typeof location !== 'undefined' ? takeParam('note') : null;
+
 /** 메일 링크로 들어온 값(?reset=…, ?confirm=…)을 한 번 읽고 주소창에서 지운다 */
 function takeParam(name: string): string | null {
   const url = new URL(location.href);
@@ -445,6 +448,19 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
     setTabs((s) => updateActive(s, { view: { type: 'all' }, selected: guid }));
     setQuery('');
   };
+  // 웹 클리퍼의 '웹에서 열기'(?note=guid): 동기화로 노트가 들어오면 연다 (최대 30초 기다림)
+  useEffect(() => {
+    const g = NOTE_PARAM;
+    if (!g) return;
+    let tries = 0;
+    const t = setInterval(async () => {
+      if (await db.notes.get(g)) {
+        clearInterval(t);
+        openNote(g);
+      } else if (++tries > 30) clearInterval(t);
+    }, 1000);
+    return () => clearInterval(t);
+  }, []);
   const planner = useRef<PlannerCtx | null>(null);
   const openAlert = (a: Alert) => {
     if (a.target.kind === 'note') openNote(a.target.guid);

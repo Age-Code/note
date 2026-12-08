@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <title>note 웹 클리퍼</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header>
+    <img src="icons/32.png" alt="" width="22" height="22" />
+    <strong>note 클리퍼</strong>
+    <span id="who" class="muted"></span>
+  </header>
+
+  <!-- 로그인 -->
+  <form id="login" hidden>
+    <p class="muted">내 note 서버(라즈베리파이 등)에 로그인하면 이 브라우저에서 바로 저장합니다.</p>
+    <label>서버 주소<input id="server" placeholder="예: 192.168.0.10:8000 또는 https://note.example.com" autocomplete="url" required /></label>
+    <label>이메일<input id="email" type="email" autocomplete="username" required /></label>
+    <label>비밀번호<input id="password" type="password" autocomplete="current-password" required /></label>
+    <button class="primary" id="loginBtn" type="submit">로그인</button>
+    <p id="loginErr" class="err" role="alert"></p>
+  </form>
+
+  <!-- 저장 -->
+  <form id="clip" hidden>
+    <label><span>제목 <span class="muted small">(비우면 페이지 제목)</span></span><input id="title" maxlength="255" /></label>
+    <fieldset id="modes" aria-label="저장 방식"></fieldset>
+    <p id="modeHelp" class="muted small"></p>
+    <label>노트북<select id="notebook"></select></label>
+    <label><span>태그 <span class="muted small">(쉼표로 나눔)</span></span><input id="tags" list="tagList" placeholder="예: 읽을거리, 개발" /></label>
+    <datalist id="tagList"></datalist>
+    <label><span>메모 <span class="muted small">(노트 맨 위에)</span></span><textarea id="comment" rows="2"></textarea></label>
+    <button class="primary" id="saveBtn" type="submit">저장</button>
+    <div id="result" role="status"></div>
+    <p class="foot muted small"><a href="#" id="logout">로그아웃</a> · 단축키 Alt+Shift+S · 오른쪽 클릭 메뉴로도 저장</p>
+  </form>
+
+  <p id="blocked" class="muted" hidden>이 페이지(브라우저 설정·확장 스토어 등)는 저장할 수 없습니다.</p>
+  <script src="popup.js"></script>
+</body>
+</html>

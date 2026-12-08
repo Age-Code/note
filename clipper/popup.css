@@ -1,0 +1,35 @@
+/* 웹 앱(src/index.css)과 같은 색: 코랄 #F2673F(주 버튼), 청록 #2FA4B8(선택·링크) */
+:root {
+  --bg: #ffffff; --panel: #f4f4f4; --ink: #262626; --ink2: #737373; --line: #e3e3e3;
+  --primary: #f2673f; --accent: #2fa4b8; --link: #2386a0; --danger: #d93a2b;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #1a1a1a; --panel: #262626; --ink: #f9f8f8; --ink2: #b3b2b1; --line: #41403f; --link: #3fb6ca; --danger: #ff6b5e; }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; width: 360px; font: 13px/1.45 Pretendard, Inter, system-ui, -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif; background: var(--bg); color: var(--ink); }
+header { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+header strong { font-size: 14px; }
+#who { margin-left: auto; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+form { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px 14px; }
+label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; font-size: 12px; color: var(--ink2); }
+input, select, textarea { font: inherit; font-weight: 400; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; outline: none; }
+input:focus, select:focus, textarea:focus { border-color: var(--accent); }
+textarea { resize: vertical; }
+fieldset { display: flex; flex-wrap: wrap; gap: 6px; border: 0; padding: 0; margin: 0; }
+fieldset button { font: inherit; font-size: 12px; padding: 6px 10px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--ink); cursor: pointer; }
+fieldset button[aria-pressed='true'] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--ink); font-weight: 600; }
+fieldset button:disabled { opacity: 0.4; cursor: default; }
+button.primary { font: inherit; font-weight: 700; font-size: 14px; height: 38px; border: 0; border-radius: 999px; background: var(--primary); color: #fff; cursor: pointer; }
+button.primary:disabled { opacity: 0.6; cursor: default; }
+.muted { color: var(--ink2); margin: 0; }
+.small { font-size: 11px; font-weight: 400; }
+.err { color: var(--danger); margin: 0; min-height: 1em; }
+a { color: var(--link); }
+#result:empty { display: none; }
+#result { padding: 10px; border-radius: 8px; background: var(--panel); }
+#result.bad { color: var(--danger); }
+.foot { text-align: center; }
+#blocked { padding: 16px 14px; }
