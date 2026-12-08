@@ -1,0 +1,103 @@
+/**
+ * 데스크톱 기능 호출. Tauri 모듈은 데스크톱에서만 불러온다(웹 번들 첫 화면에 넣지 않으려고 동적 import).
+ * Rust 쪽은 src-tauri/src/lib.rs.
+ */
+import { isDesktop } from './platform';
+
+const core = () => import('@tauri-apps/api/core');
+const win = () => import('@tauri-apps/api/window');
+
+let httpMod: Promise<typeof import('@tauri-apps/plugin-http')> | null = null;
+/**
+ * 데스크톱 앱에서 서버 부르기. 웹뷰의 fetch 대신 Rust 쪽 HTTP를 써서,
+ * Mac 웹뷰가 앱 화면(tauri://)에서 http:// 서버로 가는 요청을 막거나 CORS에 걸리는 일이 없다.
+ */
+export const desktopFetch: typeof fetch = async (input, init) => {
+  httpMod ??= import('@tauri-apps/plugin-http');
+  return (await httpMod).fetch(input, init);
+};
+
+/** 노트를 별도 창으로 */
+export async function openNoteWindow(guid: string, title?: string) {
+  if (!isDesktop) return;
+  await (await core()).invoke('open_note_window', { guid, title: title ?? null });
+}
+
+/** 전역 단축키 켜기·끄기. 다른 앱이 이미 쓰고 있어 등록하지 못한 단축키 목록을 돌려준다. */
+export async function setGlobalShortcuts(enabled: boolean): Promise<string[]> {
+  if (!isDesktop) return [];
+  return (await core()).invoke<string[]>('set_global_shortcuts', { enabled });
+}
+
+export async function autostartEnabled(): Promise<boolean> {
+  if (!isDesktop) return false;
+  return (await import('@tauri-apps/plugin-autostart')).isEnabled();
+}
+export async function setAutostart(on: boolean) {
+  const m = await import('@tauri-apps/plugin-autostart');
+  await (on ? m.enable() : m.disable());
+}
+
+/** Rust가 보내는 이벤트(트레이 메뉴·전역 단축키) 듣기 */
+export function onDesktopEvent(name: 'new-note' | 'new-tab' | 'search' | 'new-note-window' | 'quick-shown' | 'settings', fn: () => void): () => void {
+  if (!isDesktop) return () => {};
+  let off: (() => void) | null = null;
+  let dead = false;
+  void import('@tauri-apps/api/webviewWindow').then(({ getCurrentWebviewWindow }) =>
+    getCurrentWebviewWindow()
+      .listen(`desktop://${name}`, () => fn())
+      .then((u) => (dead ? u() : (off = u))),
+  );
+  return () => {
+    dead = true;
+    off?.();
+  };
+}
+
+export async function setWindowTitle(title: string) {
+  if (!isDesktop) return;
+  await (await win()).getCurrentWindow().setTitle(title);
+}
+export async function hideWindow() {
+  if (!isDesktop) return;
+  await (await win()).getCurrentWindow().hide();
+}
+export async function closeWindow() {
+  if (!isDesktop) return;
+  await (await win()).getCurrentWindow().close();
+}
+export async function toggleFullscreen() {
+  if (!isDesktop) return;
+  const w = (await win()).getCurrentWindow();
+  await w.setFullscreen(!(await w.isFullscreen()));
+}
+
+/** 바깥 링크는 앱 창이 아니라 기본 브라우저로 */
+export async function openExternal(url: string) {
+  await (await import('@tauri-apps/plugin-opener')).openUrl(url);
+}
+
+const toBytes = async (blob: Blob) => new Uint8Array(await blob.arrayBuffer());
+
+/** 저장 위치를 물어보고 파일로 저장. 취소하면 false */
+export async function saveFileAs(name: string, blob: Blob): Promise<boolean> {
+  const { save } = await import('@tauri-apps/plugin-dialog');
+  const ext = name.includes('.') ? name.slice(name.lastIndexOf('.') + 1) : '';
+  const path = await save({ defaultPath: name, filters: ext ? [{ name: ext.toUpperCase(), extensions: [ext] }] : undefined });
+  if (!path) return false;
+  const { writeFile } = await import('@tauri-apps/plugin-fs');
+  await writeFile(path, await toBytes(blob));
+  return true;
+}
+
+/** 첨부를 기본 앱으로 열기: 앱 캐시 폴더에 임시로 쓰고 연다 */
+export async function openWithDefaultApp(name: string, blob: Blob) {
+  const { appCacheDir, join } = await import('@tauri-apps/api/path');
+  const { mkdir, writeFile, BaseDirectory } = await import('@tauri-apps/plugin-fs');
+  const dir = `open/${Date.now().toString(36)}`;
+  await mkdir(dir, { baseDir: BaseDirectory.AppCache, recursive: true });
+  const safe = name.replace(/[\\/:*?"<>|]/g, '_') || 'file';
+  await writeFile(`${dir}/${safe}`, await toBytes(blob), { baseDir: BaseDirectory.AppCache });
+  const full = await join(await appCacheDir(), dir, safe);
+  await (await import('@tauri-apps/plugin-opener')).openPath(full);
+}

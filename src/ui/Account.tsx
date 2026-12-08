@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { AlertCircle, Check, CloudOff, LogIn, RefreshCw } from 'lucide-react';
 import type { SyncController, SyncStatus } from '../db/syncController';
 import { Menu } from './Menu';
+import { isDesktop } from '../desktop/platform';
 
 /** 사이드바 맨 아래 계정 영역에 넘기는 정보 */
 export type Account =
@@ -45,12 +46,12 @@ export function AccountBar({ account }: { account: Account }) {
   useTick();
   const status = useSyncStatus(account.kind === 'user' ? account.controller : null);
 
-  if (account.kind === 'local') return <div className="mt-auto px-2 pt-4 text-[11px] leading-4 text-ink-3">이 브라우저에 저장됩니다</div>;
+  if (account.kind === 'local') return <div className="mt-auto px-2 pt-4 text-[11px] leading-4 text-ink-3">{isDesktop ? '이 컴퓨터에 저장됩니다' : '이 브라우저에 저장됩니다'}</div>;
 
   if (account.kind === 'guest')
     return (
       <div className="mt-auto flex flex-col gap-2 px-1 pt-4">
-        <p className="px-1 text-[11px] leading-4 text-ink-3">로그인하지 않아 이 브라우저에만 저장됩니다.</p>
+        <p className="px-1 text-[11px] leading-4 text-ink-3">로그인하지 않아 {isDesktop ? '이 컴퓨터' : '이 브라우저'}에만 저장됩니다.</p>
         <button onClick={account.onSignIn} className="flex h-8 items-center justify-center gap-1.5 rounded-lg border border-line text-[13px] text-ink hover:bg-surface">
           <LogIn size={14} /> 로그인하고 동기화
         </button>

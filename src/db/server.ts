@@ -8,6 +8,8 @@ import { listen } from '../core/live';
 import { HttpSyncServer } from '../core/httpServer';
 import { HistoryApi } from '../core/history';
 import { ShareApi } from '../core/sharing';
+import { isDesktop } from '../desktop/platform';
+import { desktopFetch } from '../desktop/bridge';
 
 export interface SessionUser {
   id: string;
@@ -20,9 +22,36 @@ export interface Session {
 }
 
 const KEY = 'note.session';
-export const API_URL = ((import.meta.env.VITE_API_URL as string | undefined) ?? '').replace(/\/$/, '');
-/** VITE_API_URL=off 이면 서버를 찾지 않는다 */
-const DISABLED = API_URL === 'off';
+/** 웹: 빌드할 때 정한 주소(.env.local의 VITE_API_URL, 비면 화면과 같은 주소). 데스크톱: 앱에서 고른 주소. */
+const ENV_URL = ((import.meta.env.VITE_API_URL as string | undefined) ?? '').replace(/\/$/, '');
+export const SERVER_KEY = 'note.server';
+
+/** 서버 주소 정리: 앞뒤 공백·끝 / 제거, 스킴이 없으면 http:// */
+export function normalizeServerUrl(raw: string): string {
+  let u = raw.trim().replace(/\/+$/, '');
+  if (!u) return '';
+  if (!/^https?:\/\//i.test(u)) u = `http://${u}`;
+  const url = new URL(u);
+  return `${url.protocol}//${url.host}${url.pathname.replace(/\/+$/, '')}`;
+}
+
+/** 데스크톱 앱에서 고른 서버 주소 (없으면 null = 서버 없이 이 컴퓨터에만 저장) */
+export function desktopServer(): string | null {
+  try {
+    return localStorage.getItem(SERVER_KEY) || null;
+  } catch {
+    return null;
+  }
+}
+export function setDesktopServer(url: string | null) {
+  if (url) localStorage.setItem(SERVER_KEY, url);
+  else localStorage.removeItem(SERVER_KEY);
+}
+
+/** 지금 쓰는 서버 주소. 빈 문자열 = 화면과 같은 주소 */
+export const apiUrl = () => (isDesktop ? desktopServer() ?? '' : ENV_URL);
+/** 서버를 찾지 않음: 웹은 VITE_API_URL=off, 데스크톱은 서버 주소를 고르지 않았을 때 */
+const disabled = () => (isDesktop ? !desktopServer() : ENV_URL === 'off');
 
 function loadSession(): Session | null {
   try {
@@ -58,11 +87,15 @@ if (typeof window !== 'undefined')
   });
 
 const httpOptions: HttpOptions = {
-  baseUrl: DISABLED ? '' : API_URL,
+  get baseUrl() {
+    return disabled() ? '' : apiUrl();
+  },
   token: () => session?.token ?? null,
   // 로그인이 만료됐으면 세션만 지운다. 이 기기의 노트는 남고, 같은 계정으로 다시 로그인하면 이어서 동기화된다.
   onUnauthorized: () => setSession(null),
+  fetch: isDesktop ? desktopFetch : undefined,
 };
+const doFetch: typeof fetch = (...a) => (isDesktop ? desktopFetch(...a) : fetch(...a));
 export const http = createHttp(httpOptions);
 
 export const syncServer = new HttpSyncServer(http);
@@ -71,10 +104,10 @@ export const historyApi = new HistoryApi(http);
 export const fileApi = new FileApi(http, createBinHttp(httpOptions));
 
 /** 서버가 있는지 확인 (3초 안에 /api/health가 note 서버로 답하면 있음) */
-export async function probeServer(): Promise<boolean> {
-  if (DISABLED) return false;
+export async function probeServer(base?: string): Promise<boolean> {
+  if (base === undefined && disabled()) return false;
   try {
-    const res = await fetch(`${API_URL}/api/health`, { signal: AbortSignal.timeout(3000) });
+    const res = await doFetch(`${base ?? apiUrl()}/api/health`, { signal: AbortSignal.timeout(3000) });
     if (!res.ok) return false;
     const j = (await res.json()) as { app?: string };
     return j.app === 'note';
@@ -83,10 +116,13 @@ export async function probeServer(): Promise<boolean> {
   }
 }
 
+/** 공유 링크의 앞부분. 웹은 지금 주소, 데스크톱은 서버 주소(서버가 화면도 내준다) */
+export const shareOrigin = () => (isDesktop ? apiUrl() : location.origin);
+
 export { ApiError };
 
 /** 서버 알림 스트림 열기 (path 예: /api/sync/events). 서버가 없으면 아무것도 하지 않는다. */
 export function openLive(path: string, onData: (d: Record<string, unknown>) => void, onState?: (connected: boolean) => void): () => void {
-  if (DISABLED) return () => {};
-  return listen({ url: `${API_URL}${path}`, token: () => session?.token ?? null, onData, onState });
+  if (disabled()) return () => {};
+  return listen({ url: `${apiUrl()}${path}`, fetch: doFetch, token: () => session?.token ?? null, onData, onState });
 }

@@ -1,6 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
+import { keyLabel } from '../desktop/platform';
 import { useState, type ReactNode, forwardRef } from 'react';
-import { ArrowDownUp, BookOpen, ChevronDown, ChevronRight, FileText, Hash, Layers, Moon, PanelLeftClose, PanelLeftOpen, Plus, Search, Star, Sun, Trash2, Users, X } from 'lucide-react';
+import { ArrowDownUp, BookOpen, ChevronDown, ChevronRight, FileText, Hash, Layers, Moon, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, Star, Sun, Trash2, Users, X } from 'lucide-react';
 import { db } from '../db/db';
 import { repo } from '../db/repo';
 import type { Notebook, Shortcut, Tag } from '../core/types';
@@ -22,9 +23,11 @@ interface Props {
   account: Account;
   /** 로그인했을 때만: 노트북 공유 */
   notebookShare?: { isShared(guid: string): boolean; open(nb: Notebook): void };
+  /** 데스크톱: 설정 창 열기 */
+  onSettings?(): void;
 }
 
-export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ view, setView, onNewNote, theme, toggleTheme, query, setQuery, onCollapse, account, notebookShare }, searchRef) {
+export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ view, setView, onNewNote, theme, toggleTheme, query, setQuery, onCollapse, account, notebookShare, onSettings }, searchRef) {
   const notebooks = useLiveQuery(() => db.notebooks.orderBy('name').toArray(), []) ?? [];
   const tags = useLiveQuery(() => db.tags.orderBy('name').toArray(), []) ?? [];
   const searches = useLiveQuery(() => db.searches.orderBy('name').toArray(), []) ?? [];
@@ -131,12 +134,17 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
           <span className="text-[16px] font-semibold tracking-tight text-ink">note</span>
         </div>
         <div className="flex items-center">
-        <button onClick={onCollapse} title="사이드바 접기 (⌥⌘S)" aria-label="사이드바 접기" className="flex h-7 w-7 items-center justify-center rounded-md text-ink-2 hover:bg-surface">
+        <button onClick={onCollapse} title={`사이드바 접기 (${keyLabel('⌥⌘S', 'Ctrl+Alt+S')})`} aria-label="사이드바 접기" className="flex h-7 w-7 items-center justify-center rounded-md text-ink-2 hover:bg-surface">
           <PanelLeftClose size={15} />
         </button>
         <button onClick={toggleTheme} title={theme === 'dark' ? '라이트 테마' : '다크 테마'} className="flex h-7 w-7 items-center justify-center rounded-md text-ink-2 hover:bg-surface">
           {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
         </button>
+        {onSettings && (
+          <button onClick={onSettings} title="데스크톱 설정" aria-label="데스크톱 설정" className="flex h-7 w-7 items-center justify-center rounded-md text-ink-2 hover:bg-surface">
+            <Settings size={15} />
+          </button>
+        )}
         </div>
       </div>
 
@@ -153,7 +161,7 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => e.key === 'Escape' && setQuery('')}
-          placeholder="검색 (⌘K)"
+          placeholder={`검색 (${keyLabel('⌘K', 'Ctrl+K')})`}
           aria-label="노트 검색"
           className="h-10 w-full rounded-lg bg-surface pl-9 pr-8 text-[14px] text-ink outline-none placeholder:text-ink-2 focus:ring-1 focus:ring-accent"
         />
@@ -239,7 +247,7 @@ export function SidebarRail({ onExpand, onNewNote, onSearch }: { onExpand(): voi
   return (
     <aside className="flex w-14 shrink-0 flex-col items-center gap-2 pt-4">
       <img src="/logo.svg" alt="note" className="mb-2 h-6 w-6" />
-      <button onClick={onExpand} title="사이드바 펼치기 (⌥⌘S)" aria-label="사이드바 펼치기" className="flex h-9 w-9 items-center justify-center rounded-lg text-ink-2 hover:bg-surface"><PanelLeftOpen size={17} /></button>
+      <button onClick={onExpand} title={`사이드바 펼치기 (${keyLabel('⌥⌘S', 'Ctrl+Alt+S')})`} aria-label="사이드바 펼치기" className="flex h-9 w-9 items-center justify-center rounded-lg text-ink-2 hover:bg-surface"><PanelLeftOpen size={17} /></button>
       <button onClick={onSearch} title="검색" aria-label="검색" className="flex h-9 w-9 items-center justify-center rounded-lg text-ink-2 hover:bg-surface"><Search size={17} /></button>
       <button onClick={onNewNote} title="새 노트" aria-label="새 노트" className="flex h-9 w-9 items-center justify-center rounded-full bg-primary text-on-primary"><Plus size={18} strokeWidth={2.5} /></button>
     </aside>

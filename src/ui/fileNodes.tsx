@@ -9,6 +9,8 @@ import { useEffect, useState } from 'react';
 import { Download, ExternalLink, File as FileIcon, FileText, ImageOff, Loader2 } from 'lucide-react';
 import { ATTACHMENT_NODE, IMAGE_NODE, checkFileSize, cleanFileName, formatSize, guessMime, isImageMime } from '../core/files';
 import type { FileSource } from './fileSource';
+import { isDesktop } from '../desktop/platform';
+import { openWithDefaultApp, saveFileAs } from '../desktop/bridge';
 
 export interface FileNodeOptions {
   source: FileSource | null;
@@ -84,7 +86,23 @@ function AttachmentView(props: ReactNodeViewProps) {
     }
   };
   const fail = () => (props.extension.options as FileNodeOptions).onError('파일을 불러오지 못했습니다. 인터넷 연결을 확인하세요.');
+  /** 데스크톱 앱: 내용을 읽어 저장 위치를 묻거나(내려받기) 기본 앱으로 연다(열기) */
+  const desktop = async (act: 'save' | 'open') => {
+    if (!source || !a.hash) return;
+    setBusy(true);
+    try {
+      const f = await source.read(a.hash).catch(() => null);
+      if (!f) return fail();
+      const blob = new Blob([f.data], { type: mime });
+      await (act === 'save' ? saveFileAs(name, blob) : openWithDefaultApp(name, blob));
+    } catch {
+      (props.extension.options as FileNodeOptions).onError('파일을 저장하거나 열지 못했습니다.');
+    } finally {
+      setBusy(false);
+    }
+  };
   const download = async () => {
+    if (isDesktop) return desktop('save');
     const url = await get().catch(() => null);
     if (!url) return fail();
     const el = Object.assign(document.createElement('a'), { href: url, download: name });
@@ -93,6 +111,7 @@ function AttachmentView(props: ReactNodeViewProps) {
     el.remove();
   };
   const open = async () => {
+    if (isDesktop) return desktop('open');
     const url = await get().catch(() => null);
     if (!url) return fail();
     window.open(url, '_blank', 'noopener');
