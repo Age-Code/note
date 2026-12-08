@@ -183,6 +183,14 @@ export default function NoteScreen() {
                   router.push({ pathname: '/history/[guid]', params: { guid: note.guid, owner: myId() } });
                 },
               },
+              {
+                label: '댓글',
+                onPress: async () => {
+                  const why = await ensureUploaded('note', note.guid);
+                  if (why) return toast(why);
+                  router.push({ pathname: '/comments/[guid]', params: { guid: note.guid, owner: myId(), title: titleRef.current } });
+                },
+              },
             ]
           : []),
         { label: '노트북으로 옮기기', onPress: pickNotebook },

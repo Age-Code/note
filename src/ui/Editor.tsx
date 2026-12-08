@@ -29,7 +29,8 @@ import { NoteTasks } from './planner/NoteTasks';
 import { ReminderButton } from './planner/ReminderButton';
 import { nextHour, usePlanner } from './planner/Planner';
 import { TemplatePicker } from './templates/TemplatePicker';
-import { LayoutTemplate, Mic, Sparkles } from 'lucide-react';
+import { LayoutTemplate, MessageSquare, MessageSquarePlus, Mic, Sparkles } from 'lucide-react';
+import { CommentsPanel, selectedQuote, useComments } from './CommentsPanel';
 import { useAi } from './ai/AiContext';
 import { AiEditPanel } from './ai/AiEditPanel';
 import { RecorderBar, canRecord } from './ai/Recorder';
@@ -108,7 +109,11 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
   // AI 편집 창 (명세 ② §9) · 녹음
   const ai = useAi();
   const [aiPanel, setAiPanel] = useState<null | { start?: AiAction; key: number }>(null);
-  const openAi = (start?: AiAction) => { void flush(); setAiPanel({ start, key: Date.now() }); };
+  const openAi = (start?: AiAction) => { void flush(); setComments(null); setAiPanel({ start, key: Date.now() }); };
+  // 댓글 — 서버에 올라간 내 노트 (로그인했을 때)
+  const me = getSession()?.user.id ?? null;
+  const [comments, setComments] = useState<null | { text: string | null; key: number }>(null);
+  const cm = useComments(me, note.guid, !!me && note.usn > 0, { mine: true, live: !!comments || !!share?.isShared(note.guid) });
   const aiRef = useRef({ enabled: false, open: openAi });
   aiRef.current = { enabled: ai.enabled && !readOnly, open: openAi };
   const [recording, setRecording] = useState(false);
@@ -439,6 +444,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
           <TB label="인라인 코드" active={editor.isActive('code')} onClick={() => editor.chain().focus().toggleCode().run()}><Code size={15} /></TB>
           <TB label="링크" active={editor.isActive('link')} onClick={setLink}><LinkIcon size={15} /></TB>
           {ai.enabled && <TB label="AI로 다듬기" onClick={() => openAi()}><Sparkles size={15} className="text-primary" /></TB>}
+          {me && <TB label="댓글" onClick={() => { setAiPanel(null); setComments({ text: selectedQuote(editor), key: Date.now() }); }}><MessageSquarePlus size={15} /></TB>}
         </BubbleMenu>
       )}
 
@@ -458,6 +464,17 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
           })}
           {!readOnly && <TagInput onAdd={(name) => safe(() => repo.addTagToNote(note.guid, name))} suggestions={tags.filter((t) => !note.tagGuids.includes(t.guid)).map((t) => t.name)} />}
         </div>
+        {me && (
+          <button
+            onClick={() => { if (comments) setComments(null); else { setAiPanel(null); setComments({ text: null, key: Date.now() }); } }}
+            aria-pressed={!!comments}
+            title="댓글 보기"
+            aria-label={cm.open > 0 ? `열린 댓글 ${cm.open}개` : '댓글 보기'}
+            className={`flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[13px] hover:bg-surface ${comments ? 'text-primary' : 'text-ink-2'}`}
+          >
+            <MessageSquare size={14} /> {cm.open > 0 ? cm.open : '댓글'}
+          </button>
+        )}
         <span className="shrink-0 text-[13px] text-ink-3">{note.contentLength.toLocaleString('ko-KR')}자 · {readOnly ? '휴지통' : save === 'saving' ? '저장 중…' : '저장됨'}</span>
       </footer>
       {editor && aiPanel && !readOnly && (
@@ -470,6 +487,13 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
               onClose={() => setAiPanel(null)}
               onTitle={(t) => { setTitle(t); schedule('title', t); }}
             />
+          </div>
+        </div>
+      )}
+      {comments && me && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-12 top-[92px] z-30">
+          <div className="pointer-events-auto">
+            <CommentsPanel owner={me} guid={note.guid} editor={editor} state={cm} draftQuote={comments} onClose={() => setComments(null)} />
           </div>
         </div>
       )}

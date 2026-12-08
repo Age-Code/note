@@ -4,11 +4,13 @@
  */
 import { ShareApi, shareUrl } from '@core/sharing';
 import { HistoryApi } from '@core/history';
+import { CommentApi } from '@core/comments';
 import { getServerUrl, getSession, http, sync } from './server';
 import { get } from './store';
 
 export const shareApi = new ShareApi(http);
 export const historyApi = new HistoryApi(http);
+export const commentApi = new CommentApi(http);
 
 /** 서버에 로그인돼 있어야 공유·기록을 쓸 수 있다 */
 export const online = () => !!getSession() && !!getServerUrl();

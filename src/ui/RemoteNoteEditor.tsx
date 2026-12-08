@@ -7,7 +7,7 @@ import { keyLabel } from '../desktop/platform';
 import { useEditor, EditorContent } from '@tiptap/react';
 import { BubbleMenu } from '@tiptap/react/menus';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Bold, CheckSquare, History, Code, Italic, List, ListOrdered, Paperclip, Quote, Redo2, Strikethrough, Table as TableIcon, Underline as UnderlineIcon, Undo2 } from 'lucide-react';
+import { Bold, CheckSquare, History, MessageSquare, MessageSquarePlus, Code, Italic, List, ListOrdered, Paperclip, Quote, Redo2, Strikethrough, Table as TableIcon, Underline as UnderlineIcon, Undo2 } from 'lucide-react';
 import { makePatch, type SaveResult, type SharedNoteView } from '../core/sharing';
 import { noteExtensions, pickFiles, Sep, TB } from './Editor';
 import { insertFiles } from './fileNodes';
@@ -18,17 +18,22 @@ import { fileApi, openLive } from '../db/server';
 import { useDialogs } from './dialogs';
 import { relTime } from './view';
 import { HistoryDialog } from './HistoryDialog';
+import { CommentsPanel, selectedQuote, useComments } from './CommentsPanel';
 
 const SAVE_DELAY = 800;
+/** 보기 전용 말풍선: 글을 골랐을 때 (함수가 바뀌면 말풍선이 다시 만들어지므로 밖에 둔다) */
+const readOnlyBubble = ({ state }: { state: { selection: { empty: boolean } } }) => !state.selection.empty;
 const REFRESH = 60_000;
 
 type Status = 'saved' | 'saving' | 'error';
 
 export function RemoteNoteEditor({
-  note: initial, editable, save, reload, header, files, history,
+  note: initial, editable, save, reload, header, files, history, comments: where,
 }: {
   /** 노트 기록을 볼 수 있으면 (로그인해서 공유받은 노트) */
   history?: { owner: string; guid: string };
+  /** 댓글을 볼 수 있으면 (로그인해서 공유받은 노트) */
+  comments?: { owner: string; guid: string };
   note: SharedNoteView;
   /** 첨부를 읽고 올릴 곳 (공유받은 노트 / 링크) */
   files: FileScope;
@@ -50,6 +55,10 @@ export function RemoteNoteEditor({
   const [source] = useState(() => remoteFileSource(fileApi, files, editable));
   const [showHistory, setShowHistory] = useState(false);
   const onFileError = (m: string) => toast(m);
+  const [comments, setComments] = useState<null | { text: string | null; key: number }>(null);
+  const cm = useComments(where?.owner ?? null, where?.guid ?? initial.guid, !!where);
+  const cmLive = useRef(cm.onLive);
+  cmLive.current = cm.onLive;
 
   const editor = useEditor({
     extensions: noteExtensions(editable ? '내용을 입력하세요.' : '', { source, onError: onFileError }),
@@ -147,6 +156,7 @@ export function RemoteNoteEditor({
     const stop = path
       ? openLive(path, (d) => {
           if (typeof d.usn === 'number' && d.usn !== usn.current) void pullRef.current();
+          cmLive.current(d);
         })
       : () => {};
     return () => {
@@ -156,7 +166,7 @@ export function RemoteNoteEditor({
   }, [editor]);
 
   return (
-    <div className="flex min-w-0 flex-1 flex-col">
+    <div className="relative flex min-w-0 flex-1 flex-col">
       {header}
       {editor && editable && (
         <div className="flex h-10 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-line px-3" role="toolbar" aria-label="서식">
@@ -208,18 +218,45 @@ export function RemoteNoteEditor({
           <EditorContent editor={editor} />
         </div>
       </div>
-      {editor && editable && (
-        <BubbleMenu editor={editor} className="flex items-center gap-0.5 rounded-lg bg-editor p-0.5 shadow-pop ring-1 ring-line">
-          <TB label="굵게" active={editor.isActive('bold')} onClick={() => editor.chain().focus().toggleBold().run()}><Bold size={15} /></TB>
-          <TB label="기울임" active={editor.isActive('italic')} onClick={() => editor.chain().focus().toggleItalic().run()}><Italic size={15} /></TB>
-          <TB label="취소선" active={editor.isActive('strike')} onClick={() => editor.chain().focus().toggleStrike().run()}><Strikethrough size={15} /></TB>
-          <TB label="인라인 코드" active={editor.isActive('code')} onClick={() => editor.chain().focus().toggleCode().run()}><Code size={15} /></TB>
+      {editor && (editable || where) && (
+        <BubbleMenu
+          editor={editor}
+          // 보기 전용 에디터는 포커스를 받지 못하므로 글을 골랐으면 띄운다 (댓글만)
+          shouldShow={editable ? undefined : readOnlyBubble}
+          className="flex items-center gap-0.5 rounded-lg bg-editor p-0.5 shadow-pop ring-1 ring-line">
+          {editable && (
+            <>
+              <TB label="굵게" active={editor.isActive('bold')} onClick={() => editor.chain().focus().toggleBold().run()}><Bold size={15} /></TB>
+              <TB label="기울임" active={editor.isActive('italic')} onClick={() => editor.chain().focus().toggleItalic().run()}><Italic size={15} /></TB>
+              <TB label="취소선" active={editor.isActive('strike')} onClick={() => editor.chain().focus().toggleStrike().run()}><Strikethrough size={15} /></TB>
+              <TB label="인라인 코드" active={editor.isActive('code')} onClick={() => editor.chain().focus().toggleCode().run()}><Code size={15} /></TB>
+            </>
+          )}
+          {where && <TB label="댓글" onClick={() => setComments({ text: selectedQuote(editor), key: Date.now() })}><MessageSquarePlus size={15} /></TB>}
         </BubbleMenu>
+      )}
+      {comments && where && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-12 top-14 z-30">
+          <div className="pointer-events-auto">
+            <CommentsPanel owner={where.owner} guid={where.guid} editor={editor} state={cm} draftQuote={comments} onClose={() => setComments(null)} />
+          </div>
+        </div>
       )}
       <footer className="flex h-10 shrink-0 items-center justify-end gap-3 border-t border-line px-4 text-[13px] text-ink-3">
         {history && (
-          <button onClick={() => { void flush(); setShowHistory(true); }} className="mr-auto flex items-center gap-1.5 rounded-md px-2 py-1 text-ink-2 hover:bg-surface">
+          <button onClick={() => { void flush(); setShowHistory(true); }} className={`flex items-center gap-1.5 rounded-md px-2 py-1 text-ink-2 hover:bg-surface ${where ? '' : 'mr-auto'}`}>
             <History size={14} /> 노트 기록
+          </button>
+        )}
+        {where && (
+          <button
+            onClick={() => setComments((c) => (c ? null : { text: null, key: Date.now() }))}
+            aria-pressed={!!comments}
+            title="댓글 보기"
+            aria-label={cm.open > 0 ? `열린 댓글 ${cm.open}개` : '댓글 보기'}
+            className={`flex items-center gap-1 rounded-md px-1.5 py-0.5 hover:bg-surface ${comments ? 'text-primary' : 'text-ink-2'} mr-auto`}
+          >
+            <MessageSquare size={14} /> {cm.open > 0 ? cm.open : '댓글'}
           </button>
         )}
         <span role="status">{!editable ? '보기 전용' : status === 'saving' ? '저장 중…' : status === 'error' ? '저장 실패 · 다시 시도합니다' : '저장됨'}</span>

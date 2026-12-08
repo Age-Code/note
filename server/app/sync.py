@@ -149,6 +149,7 @@ def expunge(kind: str, guid: str, user: User = Depends(current_user), c: sqlite3
         if kind == "note":
             delete_shares(c, user.id, guid)  # 노트를 영구 삭제하면 공유도 함께 지운다
             history.forget(c, user.id, guid)  # 노트 기록도
+            c.execute("delete from note_comments where owner_id = ? and note_guid = ?", (user.id, guid))  # 댓글도
         if kind == "notebook":
             c.execute("delete from notebook_shares where owner_id = ? and notebook_guid = ?", (user.id, guid))
     if kind == "note" and old is not None:
