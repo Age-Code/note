@@ -18,6 +18,10 @@ import type { ActiveState, InsertNode } from '../../editor/protocol';
 import { Empty, Header, IconBtn } from '../../ui/kit';
 import { Toolbar, type ToolAction } from '../../ui/Toolbar';
 import { prompt, sheet, toast } from '../../ui/dialogs';
+import { useAiStatus } from '../../lib/ai';
+import { requestSnapshot } from '../../editor/bridge';
+import type { Snapshot } from '../../editor/protocol';
+import { AiEditSheet } from '../../ui/AiEdit';
 
 const SAVE_DELAY = 800;
 const REFRESH = 60_000;
@@ -31,6 +35,8 @@ export default function SharedNoteScreen() {
   const [ownerEmail, setOwnerEmail] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [title, setTitle] = useState('');
+  const ai = useAiStatus();
+  const [aiSnap, setAiSnap] = useState<Snapshot | null>(null);
   const [status, setStatus] = useState<Status>('saved');
   const [ready, setReady] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -176,6 +182,10 @@ export default function SharedNoteScreen() {
       if (!url?.trim()) return;
       return editor.current?.post({ type: 'link', href: /^(https?:|mailto:|tel:)/i.test(url.trim()) ? url.trim() : `https://${url.trim()}` });
     }
+    if (a === 'ai') {
+      try { setAiSnap(await requestSnapshot((m) => editor.current?.post(m))); } catch (e) { toast(e instanceof Error ? e.message : String(e)); }
+      return;
+    }
     editor.current?.post({ type: 'command', name: a });
   };
 
@@ -243,7 +253,14 @@ export default function SharedNoteScreen() {
         onFocus={setFocused}
         onError={(m) => toast(m)}
       />
-      {focused && editable ? <Toolbar active={active} onAction={onAction} /> : null}
+      {focused && editable ? <Toolbar active={active} onAction={onAction} ai={!!ai?.enabled} /> : null}
+      <AiEditSheet
+        snap={aiSnap}
+        usage={ai?.dailyLimit ? `오늘 ${ai.usedToday}/${ai.dailyLimit}` : undefined}
+        onClose={() => setAiSnap(null)}
+        onApply={(how, html) => aiSnap && editor.current?.post({ type: 'apply', how, html, from: aiSnap.from, to: aiSnap.to })}
+        onTitle={(v) => { setTitle(v); schedule({ title: v }); }}
+      />
     </KeyboardAvoidingView>
   );
 }
