@@ -9,6 +9,8 @@ import { reminderText } from './planner/ReminderButton';
 import { matchNote, parseQuery } from '../core/search';
 import { useDialogs, useSafe } from './dialogs';
 import { Menu } from './Menu';
+import { useAi } from './ai/AiContext';
+import { AiSearchCard } from './ai/AiSearchCard';
 import { relTime, type ListMode, type SortKey, type View } from './view';
 
 interface Props {
@@ -39,6 +41,7 @@ export function taskCounts(tasks: Task[]): Map<string, { open: number; done: num
 }
 
 export function useVisibleNotes(view: View, sort: SortKey) {
+  const ai = useAi();
   const data = useLiveQuery(async () => ({
     notes: await db.notes.toArray(),
     notebooks: await db.notebooks.toArray(),
@@ -82,6 +85,7 @@ export function useVisibleNotes(view: View, sort: SortKey) {
           tagName: (g: string) => tagMap.get(g)?.name ?? '',
           tasksOf: (g: string) => taskCount.get(g) ?? { open: 0, done: 0 },
           hasEvent: (g: string) => data.eventNotes.has(g),
+          attachmentText: (h: string) => ai.texts.text(h),
         };
         list = data.notes.filter((n) => n.active && matchNote(q, n, ctx));
         break;
@@ -97,7 +101,7 @@ export function useVisibleNotes(view: View, sort: SortKey) {
     if (view.type === 'trash') list.sort((a, b) => (b.deleted ?? 0) - (a.deleted ?? 0));
     else list.sort(cmp[sort]);
     return { notes: list, data };
-  }, [data, view, sort]);
+  }, [data, view, sort, ai.texts, ai.version]);
 }
 
 export function NoteList({ view, selected, onSelect, onOpenInNewTab, sort, setSort, mode, setMode, onNewNote }: Props) {
@@ -159,6 +163,10 @@ export function NoteList({ view, selected, onSelect, onOpenInNewTab, sort, setSo
           </button>
         </div>
       </header>
+
+      {view.type === 'search' && (
+        <AiSearchCard query={view.query} onOpen={(g) => onSelect(g)} exists={(g) => !!data?.notes.some((n) => n.guid === g && n.active)} />
+      )}
 
       {reminders.length > 0 && (
         <div className="mx-3 mb-2 rounded-lg bg-editor px-1 py-1" aria-label="리마인더">

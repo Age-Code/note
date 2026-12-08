@@ -103,6 +103,9 @@ async def store(request: Request, s: Settings, c: sqlite3.Connection, user_id: s
     finally:
         if tmp:
             Path(tmp).unlink(missing_ok=True)
+    from . import ai  # 서로 부르는 모듈이라 여기서 가져온다
+
+    ai.after_upload(s, user_id, h, mime)
     return {"ok": True, "hash": h, "size": size}
 
 
@@ -143,6 +146,7 @@ def gc_user(c: sqlite3.Connection, s: Settings, user_id: str, only: set[str] | N
         gone = [r["hash"] for r in rows if r["hash"] not in refs and (only is None or r["hash"] in only)]
         for h in gone:
             c.execute("delete from files where user_id = ? and hash = ?", (user_id, h))
+            c.execute("delete from ai_texts where user_id = ? and hash = ?", (user_id, h))
     for h in gone:
         blob_path(s, user_id, h).unlink(missing_ok=True)
     return len(gone)

@@ -275,6 +275,48 @@ mark.sn-hit {
   padding: 12px;
 }
 
+/* 첨부 아래 AI 도구 (글자 인식·받아쓰기) */
+.sn-prose .sn-ai-file {
+  margin-top: 4px;
+  line-height: 18px;
+  max-width: 560px;
+}
+.sn-ai-file-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--ink-2);
+  background: var(--panel);
+}
+.sn-ai-file-btn:hover {
+  color: var(--ink);
+  background: var(--surface);
+}
+.sn-ai-file-panel {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  padding: 8px 10px;
+}
+.sn-prose .sn-attachment-wrap {
+  margin: 8px 0;
+}
+.sn-prose .sn-attachment-wrap .sn-attachment {
+  margin: 0;
+}
+.sn-audio {
+  display: block;
+  margin-top: 6px;
+  height: 36px;
+  max-width: 420px;
+  width: 100%;
+}
+
 /* 첨부: 파일 카드 */
 .sn-prose .sn-attachment {
   display: flex;

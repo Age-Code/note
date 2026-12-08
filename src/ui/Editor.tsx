@@ -29,7 +29,11 @@ import { NoteTasks } from './planner/NoteTasks';
 import { ReminderButton } from './planner/ReminderButton';
 import { nextHour, usePlanner } from './planner/Planner';
 import { TemplatePicker } from './templates/TemplatePicker';
-import { LayoutTemplate } from 'lucide-react';
+import { LayoutTemplate, Mic, Sparkles } from 'lucide-react';
+import { useAi } from './ai/AiContext';
+import { AiEditPanel } from './ai/AiEditPanel';
+import { RecorderBar, canRecord } from './ai/Recorder';
+import type { AiAction } from '../core/ai';
 
 /** 내 노트의 첨부: 이 기기 → (로그인했으면) 서버 */
 export const myFiles = localFileSource(() => (getSession() ? fileApi : null));
@@ -37,7 +41,7 @@ export const myFiles = localFileSource(() => (getSession() ? fileApi : null));
 export const download = (name: string, text: string, type = 'text/markdown;charset=utf-8') => saveText(name, text, type);
 
 /** 노트 본문 에디터 확장 (내 노트·공유 노트·링크 페이지가 같은 모양으로 그린다) */
-export function noteExtensions(placeholder: string, files: { source: FileSource | null; onError(message: string): void } = { source: null, onError: () => {} }) {
+export function noteExtensions(placeholder: string, files: { source: FileSource | null; onError(message: string): void; ai?: boolean } = { source: null, onError: () => {} }) {
   return [
     StarterKit.configure({ link: { openOnClick: false, autolink: true } }),
     TaskList,
@@ -101,6 +105,13 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
   const readOnly = !note.active;
   const [history, setHistory] = useState(false);
   const [tplPick, setTplPick] = useState<null | 'apply' | 'save'>(null);
+  // AI 편집 창 (명세 ② §9) · 녹음
+  const ai = useAi();
+  const [aiPanel, setAiPanel] = useState<null | { start?: AiAction; key: number }>(null);
+  const openAi = (start?: AiAction) => { void flush(); setAiPanel({ start, key: Date.now() }); };
+  const aiRef = useRef({ enabled: false, open: openAi });
+  aiRef.current = { enabled: ai.enabled && !readOnly, open: openAi };
+  const [recording, setRecording] = useState(false);
 
   const timers = useRef<{ content?: number; title?: number }>({});
   const pending = useRef<{ content?: unknown; title?: string }>({});
@@ -143,7 +154,9 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
   const items = useMemo(() => (slash ? filterSlash(slash.query) : []), [slash]);
   slashRef.current = { slash, slashIdx, items };
 
-  const attach = (ed: TEditor | null, accept?: string) => ed && pickFiles((fs) => void insertFiles(ed, fs, myFiles, (m) => toast(m)), accept);
+  /** 사진·파일 카드가 골라져 있으면 그것을 덮어쓰지 않고 바로 뒤에 넣는다 */
+  const insertPos = (ed: TEditor) => ('node' in ed.state.selection ? ed.state.selection.to : undefined);
+  const attach = (ed: TEditor | null, accept?: string) => ed && pickFiles((fs) => void insertFiles(ed, fs, myFiles, (m) => toast(m), insertPos(ed)), accept);
 
   const runSlash = (ed: TEditor, item: SlashItem) => {
     const q = slashQuery(ed);
@@ -153,13 +166,18 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
   };
 
   const editor = useEditor({
-    extensions: noteExtensions('내용을 입력하세요. / 를 누르면 요소를 넣을 수 있습니다.', { source: myFiles, onError: (m) => toast(m) }),
+    extensions: noteExtensions('내용을 입력하세요. / 를 누르면 요소를 넣을 수 있습니다.', { source: myFiles, onError: (m) => toast(m), ai: true }),
     content: note.content as object,
     shouldRerenderOnTransaction: true,
     editable: !readOnly,
     editorProps: {
       attributes: { class: 'sn-prose', 'aria-label': '노트 본문' },
       handleKeyDown: (_view, ev) => {
+        // AI 편집 열기: ⌥A / Alt+A (명세 ② §4 AI Assistant 단축키)
+        if (ev.altKey && !ev.metaKey && !ev.ctrlKey && ev.code === 'KeyA' && aiRef.current.enabled) {
+          aiRef.current.open();
+          return true;
+        }
         const s = slashRef.current;
         if (!s.slash || !s.items.length) return false;
         if (ev.key === 'ArrowDown') { setSlashIdx((i) => (i + 1) % s.items.length); return true; }
@@ -213,7 +231,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
   };
 
   return (
-    <div className="flex min-w-0 flex-1 flex-col">
+    <div className="relative flex min-w-0 flex-1 flex-col">
       {/* 헤더: 경로 · 저장 상태 · ··· */}
       <header className="flex h-[52px] shrink-0 items-center gap-2 border-b border-line px-4">
         <div className="flex min-w-0 flex-1 items-center gap-1 text-[13px] text-ink-2">
@@ -267,6 +285,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
                 const t = await safe(() => repo.saveNoteAsTemplate(note.guid, name));
                 if (t) toast(`'${t.name}' 템플릿을 저장했습니다. 사이드바 '템플릿'에서 고칠 수 있습니다.`);
               } },
+              ...(ai.enabled ? [{ label: 'AI로 노트 정리', onSelect: () => openAi('cleanup') }, { label: 'AI로 제목 제안', onSelect: () => openAi('title') }] : []),
               { label: '복제', onSelect: () => { flush(); safe(() => repo.duplicateNote(note.guid)); } },
               { label: isShortcut ? '바로가기에서 빼기' : '바로가기에 추가', onSelect: () => safe(() => repo.toggleShortcut({ kind: 'note', id: note.guid })) },
               { label: 'Markdown으로 내보내기', onSelect: () => { flush(); download(`${(title || '제목 없음').replace(/[\\/:*?"<>|]/g, '_')}.md`, toMarkdown(title, editor?.getJSON() ?? note.content)); } },
@@ -315,7 +334,34 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
           <Sep />
           <TB label="작업 추가" onClick={addTask}><ListTodo size={16} /></TB>
           {planner && <TB label="일정 추가" onClick={addEvent}><CalendarPlus size={16} /></TB>}
+          {canRecord() && <TB label="녹음" active={recording} onClick={() => setRecording(true)}><Mic size={16} /></TB>}
+          {ai.enabled && (
+            <>
+              <Sep />
+              <button
+                type="button"
+                title={`AI 편집 (${keyLabel('⌥A', 'Alt+A')})`}
+                aria-label="AI 편집"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => openAi()}
+                className={`flex h-7 shrink-0 items-center gap-1 rounded px-2 text-[13px] font-medium ${aiPanel ? 'bg-surface text-primary' : 'text-primary hover:bg-surface'}`}
+              >
+                <Sparkles size={15} /> AI
+              </button>
+            </>
+          )}
         </div>
+      )}
+      {editor && !readOnly && recording && (
+        <RecorderBar
+          onCancel={() => setRecording(false)}
+          onError={(m) => toast(m)}
+          onDone={(file) => {
+            setRecording(false);
+            const ed = editorRef.current;
+            if (ed) void insertFiles(ed, [file], myFiles, (m) => toast(m), insertPos(ed));
+          }}
+        />
       )}
       {editor && !readOnly && editor.isActive('table') && <TableBar editor={editor} />}
 
@@ -384,6 +430,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
           <TB label="취소선" active={editor.isActive('strike')} onClick={() => editor.chain().focus().toggleStrike().run()}><Strikethrough size={15} /></TB>
           <TB label="인라인 코드" active={editor.isActive('code')} onClick={() => editor.chain().focus().toggleCode().run()}><Code size={15} /></TB>
           <TB label="링크" active={editor.isActive('link')} onClick={setLink}><LinkIcon size={15} /></TB>
+          {ai.enabled && <TB label="AI로 다듬기" onClick={() => openAi()}><Sparkles size={15} className="text-primary" /></TB>}
         </BubbleMenu>
       )}
 
@@ -405,6 +452,19 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
         </div>
         <span className="shrink-0 text-[13px] text-ink-3">{note.contentLength.toLocaleString('ko-KR')}자 · {readOnly ? '휴지통' : save === 'saving' ? '저장 중…' : '저장됨'}</span>
       </footer>
+      {editor && aiPanel && !readOnly && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-12 top-[92px] z-30">
+          <div className="pointer-events-auto">
+            <AiEditPanel
+              key={aiPanel.key}
+              editor={editor}
+              start={aiPanel.start}
+              onClose={() => setAiPanel(null)}
+              onTitle={(t) => { setTitle(t); schedule('title', t); }}
+            />
+          </div>
+        </div>
+      )}
       {tplPick === 'apply' && (
         <TemplatePicker
           heading="이 노트에 템플릿 채우기"

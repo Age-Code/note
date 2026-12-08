@@ -19,6 +19,7 @@ import { isDesktop, isMac, windowKind } from './desktop/platform';
 import { onDesktopEvent, openNoteWindow, setGlobalShortcuts, setWindowTitle, toggleFullscreen } from './desktop/bridge';
 import { NoteWindow, QuickNoteWindow } from './desktop/Windows';
 import { PlannerProvider, usePlanner, type PlannerCtx } from './ui/planner/Planner';
+import { AiProvider } from './ui/ai/AiContext';
 import { TasksPane } from './ui/planner/TasksPane';
 import { CalendarPane } from './ui/planner/CalendarPane';
 import { useAlerts } from './ui/planner/alerts';
@@ -453,6 +454,7 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
   useAlerts((a) => toast(`🔔 ${a.title} · ${a.body}`, { label: '열기', run: () => openAlert(a) }), openAlert);
 
   return (
+    <AiProvider>
     <PlannerProvider openNote={openNote}>
     <PlannerBridge target={planner} />
     <div className="flex h-full flex-col bg-app">
@@ -496,6 +498,7 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
       )}
     </div>
     </PlannerProvider>
+    </AiProvider>
   );
 }
 

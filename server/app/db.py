@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 ALL_KINDS = ("note", "notebook", "tag", "search", "task", "event", "template", "pref")
 
 SCHEMA = """
@@ -123,6 +123,25 @@ create table if not exists files (
   mime text not null,
   created_at integer not null,
   primary key (user_id, hash)
+);
+
+-- AI(6단계): 첨부에서 뽑은 글(사진·PDF 글자 인식, 녹음 받아쓰기). 같은 파일은 한 번만 처리한다.
+create table if not exists ai_texts (
+  user_id text not null references users (id) on delete cascade,
+  hash text not null,
+  kind text not null check (kind in ('ocr', 'audio')),
+  text text not null,
+  updated integer not null,
+  primary key (user_id, hash)
+);
+create index if not exists ai_texts_updated on ai_texts (user_id, updated);
+
+-- AI 요청 수 (하루 한도)
+create table if not exists ai_usage (
+  user_id text not null references users (id) on delete cascade,
+  day text not null,
+  count integer not null,
+  primary key (user_id, day)
 );
 """
 

@@ -85,3 +85,13 @@ describe('검색 문법', () => {
     expect(parseQuery('(회의 OR -tag:x) 예산').terms.map((t) => t.value)).toEqual(['회의', 'x', '예산']);
   });
 });
+
+describe('첨부에서 뽑은 글 (AI 글자 인식·받아쓰기)', () => {
+  const res = [{ hash: 'a'.repeat(32), mime: 'image/png', size: 1, fileName: 'r.png' }];
+  it('단어 검색이 첨부 글자까지 본다', () => {
+    const c2 = { ...ctx, attachmentText: (h: string) => (h === 'a'.repeat(32) ? '스타벅스 영수증 4,500원' : undefined) };
+    expect(matchNote(parseQuery('영수증'), { ...base, resources: res }, c2)).toBe(true);
+    expect(matchNote(parseQuery('영수증'), { ...base, resources: res }, ctx)).toBe(false);
+    expect(matchNote(parseQuery('-영수증'), { ...base, resources: res }, c2)).toBe(false);
+  });
+});

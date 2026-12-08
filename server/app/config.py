@@ -44,6 +44,24 @@ class Settings:
     # 로그인 유지 기간(일). 쓸 때마다 연장된다.
     session_days: int = field(default_factory=lambda: int(os.environ.get("NOTE_SESSION_DAYS", "60")))
 
+    # ───── AI (6단계). 키가 없으면 AI 기능은 꺼지고 화면에도 버튼이 나오지 않는다. ─────
+    # anthropic(기본, ANTHROPIC_API_KEY가 있을 때) / off. fake는 테스트 전용.
+    ai_provider: str = field(
+        default_factory=lambda: (os.environ.get("NOTE_AI_PROVIDER", "") or ("anthropic" if os.environ.get("ANTHROPIC_API_KEY") else "off")).strip().lower()
+    )
+    anthropic_api_key: str = field(default_factory=lambda: os.environ.get("ANTHROPIC_API_KEY", ""))
+    # 쓸 Claude 모델
+    ai_model: str = field(default_factory=lambda: os.environ.get("NOTE_AI_MODEL", "claude-opus-5-5"))
+    # 계정 하나가 하루에 쓸 수 있는 AI 요청 수 (요금 폭주 방지). 0이면 제한 없음.
+    ai_daily_limit: int = field(default_factory=lambda: int(os.environ.get("NOTE_AI_DAILY_LIMIT", "200")))
+    # 사진·PDF를 올리면 자동으로 글자 인식(검색용). 첨부마다 요금이 들어 기본은 끔 — 끄면 첨부의 '글자 인식' 버튼으로.
+    ai_auto_ocr: bool = field(default_factory=lambda: _bool("NOTE_AI_AUTO_OCR", False))
+    # 녹음 전사(받아쓰기): OpenAI 호환 /audio/transcriptions 주소. 비우면 전사는 꺼진다.
+    # 예: https://api.openai.com/v1 , 집 안 whisper 서버 http://192.168.0.20:8000/v1
+    stt_url: str = field(default_factory=lambda: os.environ.get("NOTE_STT_URL", "").rstrip("/"))
+    stt_key: str = field(default_factory=lambda: os.environ.get("NOTE_STT_KEY", ""))
+    stt_model: str = field(default_factory=lambda: os.environ.get("NOTE_STT_MODEL", "whisper-1"))
+
     # 메일 (SMTP). 비우면 메일 대신 서버 로그에 링크를 남긴다.
     smtp_host: str = field(default_factory=lambda: os.environ.get("SMTP_HOST", ""))
     smtp_port: int = field(default_factory=lambda: int(os.environ.get("SMTP_PORT", "587")))
