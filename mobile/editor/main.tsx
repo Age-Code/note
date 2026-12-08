@@ -7,6 +7,7 @@
 import { createRoot } from 'react-dom/client';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useEditor, EditorContent, type Editor } from '@tiptap/react';
+import { DOMSerializer } from '@tiptap/pm/model';
 import StarterKit from '@tiptap/starter-kit';
 import Placeholder from '@tiptap/extension-placeholder';
 import TaskList from '@tiptap/extension-task-list';
@@ -23,6 +24,14 @@ declare global {
     ReactNativeWebView?: { postMessage(s: string): void };
     __note: { receive(m: ToEditor): void };
   }
+}
+
+/** 고른 범위를 HTML로 (웹 AI 편집 창과 같은 방식) */
+function selectionHtml(editor: Editor, from: number, to: number): string {
+  if (from === to) return '';
+  const div = document.createElement('div');
+  div.appendChild(DOMSerializer.fromSchema(editor.schema).serializeFragment(editor.state.doc.slice(from, to).content));
+  return div.innerHTML;
 }
 
 function send(m: FromEditor) {
@@ -184,6 +193,21 @@ function App({ init }: { init: Extract<ToEditor, { type: 'load' }> }) {
         case 'theme':
           document.documentElement.dataset.theme = m.theme;
           break;
+        case 'snapshot': {
+          const { from, to } = editor.state.selection;
+          send({ type: 'snapshot', id: m.id, selection: selectionHtml(editor, from, to), whole: editor.getHTML(), from, to });
+          break;
+        }
+        case 'apply': {
+          const size = editor.state.doc.content.size;
+          const from = Math.min(m.from, size), to = Math.min(m.to, size);
+          const c = editor.chain();
+          if (m.how === 'all') c.setContent(m.html, { emitUpdate: true }).run();
+          else if (m.how === 'replace' && from !== to) c.insertContentAt({ from, to }, m.html).run();
+          else if (m.how === 'end') c.insertContentAt(size, m.html).run();
+          else c.insertContentAt(to, m.html).run();
+          break;
+        }
       }
     };
     send({ type: 'state', active: activeOf(editor) });

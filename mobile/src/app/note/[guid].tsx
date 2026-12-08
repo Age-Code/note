@@ -24,6 +24,10 @@ import { Toolbar, type ToolAction } from '../../ui/Toolbar';
 import { prompt, safe, sheet, toast } from '../../ui/dialogs';
 import { openShare } from '../../ui/menus';
 import { ensureUploaded, myId, online } from '../../lib/share';
+import { useAiStatus } from '../../lib/ai';
+import { requestSnapshot } from '../../editor/bridge';
+import type { Snapshot } from '../../editor/protocol';
+import { AiEditSheet } from '../../ui/AiEdit';
 
 export default function NoteScreen() {
   const { guid, fresh } = useLocalSearchParams<{ guid: string; fresh?: string }>();
@@ -41,6 +45,16 @@ export default function NoteScreen() {
   /** 편집기에 마지막으로 넣었거나 편집기에서 받은 본문 — 다른 기기에서 바뀐 것만 다시 넣으려고 */
   const shown = useRef<unknown>(note?.content);
   const editing = useRef(false);
+  // AI 편집 (서버에 키가 있을 때만)
+  const ai = useAiStatus();
+  const [aiSnap, setAiSnap] = useState<Snapshot | null>(null);
+  const openAi = async () => {
+    try {
+      setAiSnap(await requestSnapshot((m) => editor.current?.post(m)));
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e));
+    }
+  };
 
   // 제목: 잠깐 멈추면 저장, 화면을 떠날 때도 저장
   const saveTitle = (v: string) => {
@@ -111,6 +125,7 @@ export default function NoteScreen() {
       const href = /^(https?:|mailto:|tel:)/i.test(url.trim()) ? url.trim() : `https://${url.trim()}`;
       return editor.current?.post({ type: 'link', href });
     }
+    if (a === 'ai') return void openAi();
     editor.current?.post({ type: 'command', name: a });
   };
 
@@ -170,6 +185,7 @@ export default function NoteScreen() {
     sheet(
       [
         { label: hasReminder ? `리마인더 (${reminderLabel})` : '리마인더 추가', onPress: reminderMenu },
+        ...(ai?.enabled ? [{ label: 'AI 편집', onPress: () => void openAi() }] : []),
         { label: '작업 추가', onPress: addNoteTask },
         { label: '일정 추가', onPress: () => newEventScreen({ noteGuid: note.guid }) },
         ...(online()
@@ -313,7 +329,14 @@ export default function NoteScreen() {
         }}
         onError={(m) => toast(m)}
       />
-      {focused && !readOnly ? <Toolbar active={active} onAction={onAction} /> : null}
+      {focused && !readOnly ? <Toolbar active={active} onAction={onAction} ai={!!ai?.enabled} /> : null}
+      <AiEditSheet
+        snap={aiSnap}
+        usage={ai?.dailyLimit ? `오늘 ${ai.usedToday}/${ai.dailyLimit}` : undefined}
+        onClose={() => setAiSnap(null)}
+        onApply={(how, html) => aiSnap && editor.current?.post({ type: 'apply', how, html, from: aiSnap.from, to: aiSnap.to })}
+        onTitle={(v) => { setTitle(v); updateNoteTitle(note.guid, v); }}
+      />
     </KeyboardAvoidingView>
   );
 }

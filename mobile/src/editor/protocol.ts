@@ -18,7 +18,22 @@ export type ToEditor =
   | { type: 'link'; href: string | null }
   | { type: 'insert'; nodes: InsertNode[] }
   | { type: 'file'; id: number; dataUrl: string | null }
-  | { type: 'theme'; theme: 'light' | 'dark' };
+  | { type: 'theme'; theme: 'light' | 'dark' }
+  /** AI 편집: 고른 글·노트 전체를 HTML로 달라 */
+  | { type: 'snapshot'; id: number }
+  /** AI 편집 결과 넣기 (from·to는 snapshot 때의 고른 범위) */
+  | { type: 'apply'; how: AiApply; html: string; from: number; to: number };
+
+/** replace: 고른 글 바꾸기 · below: 고른 글 아래(없으면 커서)에 · end: 노트 끝에 · all: 노트 전체 바꾸기 */
+export type AiApply = 'replace' | 'below' | 'end' | 'all';
+
+export interface Snapshot {
+  /** 고른 글 HTML (없으면 '') */
+  selection: string;
+  whole: string;
+  from: number;
+  to: number;
+}
 
 export interface ActiveState {
   bold: boolean; italic: boolean; underline: boolean; strike: boolean; code: boolean;
@@ -35,4 +50,5 @@ export type FromEditor =
   | { type: 'focus'; focused: boolean }
   | { type: 'needFile'; id: number; hash: string; mime: string }
   | { type: 'openFile'; hash: string; mime: string; fileName: string }
-  | { type: 'error'; message: string };
+  | { type: 'error'; message: string }
+  | ({ type: 'snapshot'; id: number } & Snapshot);

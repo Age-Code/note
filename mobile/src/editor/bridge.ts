@@ -3,7 +3,7 @@ import { Platform } from 'react-native';
 import { blobs } from '../lib/blobs';
 import { ensureFile } from '../lib/server';
 import type { FileScope } from '@core/fileApi';
-import type { FromEditor, ToEditor } from './protocol';
+import type { FromEditor, Snapshot, ToEditor } from './protocol';
 
 export interface EditorEvents {
   onChange?(content: unknown): void;
@@ -38,6 +38,18 @@ async function openFile(hash: string, mime: string, fileName: string, onError?: 
   await Sharing.shareAsync(named.uri, { mimeType: mime, dialogTitle: fileName });
 }
 
+/** AI 편집: 편집기에 고른 글·전체 HTML을 달라고 하고 답을 기다린다 */
+const snapshots = new Map<number, (s: Snapshot) => void>();
+let nextId = 1;
+export function requestSnapshot(post: (m: ToEditor) => void, timeoutMs = 3000): Promise<Snapshot> {
+  const id = nextId++;
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => { snapshots.delete(id); reject(new Error('편집기가 응답하지 않습니다.')); }, timeoutMs);
+    snapshots.set(id, (s) => { clearTimeout(t); resolve(s); });
+    post({ type: 'snapshot', id });
+  });
+}
+
 export function handleMessage(raw: string, post: (m: ToEditor) => void, ev: EditorEvents) {
   let m: FromEditor;
   try {
@@ -62,5 +74,10 @@ export function handleMessage(raw: string, post: (m: ToEditor) => void, ev: Edit
       return;
     case 'error':
       return ev.onError?.(m.message);
+    case 'snapshot': {
+      const done = snapshots.get(m.id);
+      snapshots.delete(m.id);
+      return done?.({ selection: m.selection, whole: m.whole, from: m.from, to: m.to });
+    }
   }
 }
