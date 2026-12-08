@@ -3,6 +3,7 @@
  * 고치면 0.8초 뒤 USN을 붙여 저장한다. 다른 사람이 먼저 고쳤으면 서버본으로 바꾸고 '내 변경 다시 적용'을 띄운다.
  * 고치는 중이 아니면, 서버가 바뀌었다고 알려 올 때(실시간) 또는 1분마다 서버본을 다시 읽는다.
  */
+import { keyLabel } from '../desktop/platform';
 import { useEditor, EditorContent } from '@tiptap/react';
 import { BubbleMenu } from '@tiptap/react/menus';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -162,9 +163,9 @@ export function RemoteNoteEditor({
           <TB label="실행 취소" onClick={() => editor.chain().focus().undo().run()}><Undo2 size={16} /></TB>
           <TB label="다시 실행" onClick={() => editor.chain().focus().redo().run()}><Redo2 size={16} /></TB>
           <Sep />
-          <TB label="굵게 (⌘B)" active={editor.isActive('bold')} onClick={() => editor.chain().focus().toggleBold().run()}><Bold size={16} /></TB>
-          <TB label="기울임 (⌘I)" active={editor.isActive('italic')} onClick={() => editor.chain().focus().toggleItalic().run()}><Italic size={16} /></TB>
-          <TB label="밑줄 (⌘U)" active={editor.isActive('underline')} onClick={() => editor.chain().focus().toggleUnderline().run()}><UnderlineIcon size={16} /></TB>
+          <TB label={`굵게 (${keyLabel('⌘B', 'Ctrl+B')})`} active={editor.isActive('bold')} onClick={() => editor.chain().focus().toggleBold().run()}><Bold size={16} /></TB>
+          <TB label={`기울임 (${keyLabel('⌘I', 'Ctrl+I')})`} active={editor.isActive('italic')} onClick={() => editor.chain().focus().toggleItalic().run()}><Italic size={16} /></TB>
+          <TB label={`밑줄 (${keyLabel('⌘U', 'Ctrl+U')})`} active={editor.isActive('underline')} onClick={() => editor.chain().focus().toggleUnderline().run()}><UnderlineIcon size={16} /></TB>
           <TB label="취소선" active={editor.isActive('strike')} onClick={() => editor.chain().focus().toggleStrike().run()}><Strikethrough size={16} /></TB>
           <Sep />
           <TB label="글머리 목록" active={editor.isActive('bulletList')} onClick={() => editor.chain().focus().toggleBulletList().run()}><List size={16} /></TB>

@@ -1,0 +1,89 @@
+# 데스크톱 앱(Tauri) 빌드.
+# - PR·main에서 src-tauri나 화면 코드가 바뀌면: Mac·Windows·Linux에서 빌드해 설치 파일을 Actions 산출물로 올린다.
+# - desktop-v* 태그를 올리면: 같은 빌드를 GitHub Releases 초안으로 올린다 (확인 후 직접 공개).
+# 서명하지 않은 빌드라 처음 열 때 Mac은 '확인되지 않은 개발자', Windows는 SmartScreen 경고가 뜬다 (docs/desktop.md).
+name: desktop
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    tags: ['desktop-v*']
+    paths: ['src/**', 'src-tauri/**', 'package.json', 'package-lock.json', 'index.html', 'vite.config.ts', '.github/workflows/desktop.yml']
+  pull_request:
+    paths: ['src/**', 'src-tauri/**', 'package.json', 'package-lock.json', 'index.html', 'vite.config.ts', '.github/workflows/desktop.yml']
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-latest
+            args: --target universal-apple-darwin
+            name: mac
+          - platform: windows-latest
+            args: ''
+            name: windows
+          - platform: ubuntu-22.04
+            args: ''
+            name: linux
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux 빌드 도구
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev patchelf
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - run: npm ci
+
+      - name: 웹 테스트 (빠른 확인)
+        if: matrix.platform == 'ubuntu-22.04'
+        run: npx vitest run src/desktop
+
+      - name: 빌드 (태그면 Releases 초안까지)
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          args: ${{ matrix.args }}
+          tagName: ${{ startsWith(github.ref, 'refs/tags/desktop-v') && github.ref_name || '' }}
+          releaseName: ${{ startsWith(github.ref, 'refs/tags/desktop-v') && format('note 데스크톱 {0}', github.ref_name) || '' }}
+          releaseBody: 'Mac(.dmg, Apple 실리콘·인텔 공용), Windows(.msi·.exe), Linux(.AppImage·.deb) 설치 파일입니다. 처음 열 때 경고가 뜨면 docs/desktop.md를 보세요.'
+          releaseDraft: true
+
+      - name: 설치 파일 올리기 (Actions 산출물)
+        uses: actions/upload-artifact@v4
+        with:
+          name: note-desktop-${{ matrix.name }}
+          path: |
+            src-tauri/target/**/release/bundle/dmg/*.dmg
+            src-tauri/target/**/release/bundle/msi/*.msi
+            src-tauri/target/**/release/bundle/nsis/*.exe
+            src-tauri/target/**/release/bundle/appimage/*.AppImage
+            src-tauri/target/**/release/bundle/deb/*.deb
+          if-no-files-found: warn
+          retention-days: 14

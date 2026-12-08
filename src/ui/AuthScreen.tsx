@@ -2,6 +2,7 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 import { Loader2 } from 'lucide-react';
 import { authMessage, finishPasswordReset, sendPasswordReset, signIn, signUp } from '../db/auth';
 import { LIMITS } from '../core/limits';
+import { isDesktop } from '../desktop/platform';
 
 type Mode = 'signin' | 'signup' | 'reset' | 'newPassword';
 
@@ -12,6 +13,7 @@ export function AuthScreen({
   onGuest,
   onDone,
   onNotice,
+  footer,
 }: {
   initial?: Mode;
   /** 재설정 메일 링크의 토큰 (newPassword 모드) */
@@ -20,6 +22,8 @@ export function AuthScreen({
   onDone?: () => void;
   /** 화면이 바뀐 뒤에도 보여 줄 안내 (토스트) */
   onNotice?: (text: string) => void;
+  /** 맨 아래 덧붙일 것 (데스크톱: 서버 주소·바꾸기) */
+  footer?: ReactNode;
 }) {
   const [mode, setMode] = useState<Mode>(initial);
   const [email, setEmail] = useState('');
@@ -133,9 +137,10 @@ export function AuthScreen({
           )}
           {onGuest && mode !== 'newPassword' && (
             <button onClick={onGuest} className="mt-3 text-ink-3 hover:text-ink-2">
-              로그인 없이 이 브라우저에서만 쓰기
+              로그인 없이 {isDesktop ? '이 컴퓨터' : '이 브라우저'}에서만 쓰기
             </button>
           )}
+          {footer}
         </div>
       </div>
     </div>

@@ -48,12 +48,18 @@
 - 설치·설정·HTTPS·백업: [docs/raspberry-pi.md](docs/raspberry-pi.md)
 - 서버가 없으면(정적 호스팅, 개발 중 서버 미실행) 예전처럼 로그인 없이 이 브라우저에만 저장합니다.
 
+## 데스크톱 앱
+
+Mac·Windows·Linux 앱(Tauri)은 웹 화면에 탭 바, 별도 노트 창, 빠른 메모, 트레이 아이콘, 전역 단축키, 로그인 시 실행을 더한 것입니다. 처음 열면 서버 주소를 묻습니다. 받기·단축키·직접 빌드: [docs/desktop.md](docs/desktop.md)
+
 ## 구조
 
 ```
 src/core   화면과 무관한 순수 로직 — 데이터 모델, 한도·검증, 검색 문법, USN 동기화 엔진
 src/db     IndexedDB(Dexie) 로컬 저장소, 서버 연결·로그인, 동기화 시점 관리
 src/ui     React 화면
+src/desktop 데스크톱 앱 전용 화면(탭·빠른 메모·노트 창·설정)과 Tauri 호출
+src-tauri  데스크톱 앱 셸 (Tauri 2, Rust): 트레이, 전역 단축키, 창
 server     자체 서버 (FastAPI + SQLite): 계정, USN 동기화, 공유 API와 관리 명령
 deploy     systemd 서비스 파일 (Docker 없이 돌릴 때)
 ```
@@ -75,8 +81,9 @@ npm test             # 단위 테스트 (검색 문법, 동기화, 저장소)
 npm run test:server  # 실제 서버를 띄워 동기화·공유 API 검사 (NOTE_PYTHON=.venv/bin/python)
 cd server && python -m pytest   # 서버 테스트 (계정·검증)
 npm run build
+npm run desktop      # 데스크톱 앱 개발 실행 (Rust 필요, docs/desktop.md)
 ```
 
 ## 다음 단계
 
-웹 MVP 범위(구현 계획서 1단계)는 모두 채웠습니다. 다음은 2단계(작업·리마인더·캘린더)입니다.
+웹 MVP 범위(구현 계획서 1단계)와 데스크톱 앱(4단계 기본)을 채웠습니다. 다음은 모바일 앱(Expo)과 2단계(작업·리마인더·캘린더)입니다.

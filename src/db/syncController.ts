@@ -7,6 +7,22 @@ import type { Table } from 'dexie';
 import { db as defaultDb, type NoteDB } from './db';
 import { dexieSyncStore, pendingChanges } from './repo';
 import { gcLocalFiles, uploadPendingFiles } from './files';
+
+/** 같은 기기의 다른 창이 로컬 DB에 썼다는 알림 채널 */
+export const WRITES_CHANNEL = 'note.local-writes';
+
+/** 동기화를 돌리지 않는 창(데스크톱의 별도 노트 창·빠른 메모)에서: 로컬 쓰기를 메인 창에 알린다 */
+export function broadcastLocalWrites(d: NoteDB): () => void {
+  if (typeof BroadcastChannel === 'undefined') return () => {};
+  const bc = new BroadcastChannel(WRITES_CHANNEL);
+  const post = () => bc.postMessage('write');
+  const tables = [d.notes, d.notebooks, d.tags, d.searches, d.expunges, d.files] as Table<any, any>[];
+  for (const t of tables) { t.hook('creating', post); t.hook('updating', post); t.hook('deleting', post); }
+  return () => {
+    for (const t of tables) { t.hook('creating').unsubscribe(post); t.hook('updating').unsubscribe(post); t.hook('deleting').unsubscribe(post); }
+    bc.close();
+  };
+}
 import type { FileApi } from '../core/fileApi';
 
 export type SyncPhase = 'idle' | 'syncing' | 'offline' | 'error';
@@ -73,6 +89,12 @@ export class SyncController {
         t.hook('updating').unsubscribe(onWrite);
         t.hook('deleting').unsubscribe(onWrite);
       });
+    }
+    // 데스크톱 앱의 다른 창(별도 노트 창·빠른 메모)에서 쓴 것도 알림을 받아 올린다
+    if (typeof BroadcastChannel !== 'undefined') {
+      const bc = new BroadcastChannel(WRITES_CHANNEL);
+      bc.onmessage = onWrite;
+      this.cleanups.push(() => bc.close());
     }
     const now = () => this.schedule(0);
     const offline = () => this.set({ phase: 'offline' });

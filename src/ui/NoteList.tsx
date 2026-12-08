@@ -13,6 +13,8 @@ interface Props {
   view: View;
   selected: string | null;
   onSelect(guid: string | null): void;
+  /** 데스크톱: ⌘/Ctrl+클릭하면 새 탭에서 */
+  onOpenInNewTab?(guid: string): void;
   sort: SortKey;
   setSort(s: SortKey): void;
   mode: ListMode;
@@ -79,7 +81,7 @@ export function useVisibleNotes(view: View, sort: SortKey) {
   }, [data, view, sort]);
 }
 
-export function NoteList({ view, selected, onSelect, sort, setSort, mode, setMode, onNewNote }: Props) {
+export function NoteList({ view, selected, onSelect, onOpenInNewTab, sort, setSort, mode, setMode, onNewNote }: Props) {
   const { notes, data } = useVisibleNotes(view, sort);
   const { prompt, confirm } = useDialogs();
   const safe = useSafe();
@@ -150,7 +152,8 @@ export function NoteList({ view, selected, onSelect, sort, setSort, mode, setMod
         {notes.map((n) => (
           <button
             key={n.guid}
-            onClick={() => onSelect(n.guid)}
+            onClick={(e) => ((e.metaKey || e.ctrlKey) && onOpenInNewTab ? onOpenInNewTab(n.guid) : onSelect(n.guid))}
+            onAuxClick={(e) => { if (e.button === 1 && onOpenInNewTab) { e.preventDefault(); onOpenInNewTab(n.guid); } }}
             className={`rounded-lg border p-3 pb-4 text-left transition-colors ${selected === n.guid ? 'border-accent bg-editor' : 'border-transparent bg-editor hover:border-line'} ${mode === 'cards' ? 'min-h-[150px]' : ''}`}
           >
             <div className="mb-1 truncate text-[12px] font-medium text-ink-2">
