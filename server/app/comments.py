@@ -25,7 +25,7 @@ from . import db, mailer
 from .config import Settings
 from .deps import User, conn, current_user, settings
 from .security import now_ms
-from .sharing import NO_PERMISSION, note_row, require
+from .sharing import NO_PERMISSION, access, note_row, require
 from .sync import check_guid
 
 router = APIRouter(prefix="/api")
@@ -102,10 +102,19 @@ def _title(c: sqlite3.Connection, owner: str, guid: str) -> str:
 def _notify(s: Settings, c: sqlite3.Connection, owner: str, guid: str, author: User, body: str, parent: str | None) -> None:
     if not (mailer.configured(s) or s.mail_outbox):  # 메일 서버가 없으면 로그만 쌓이니 보내지 않는다
         return
-    to = {c.execute("select email from users where id = ?", (owner,)).fetchone()["email"]}
+    ids = {owner}
     if parent:
-        for r in c.execute("select author_email from note_comments where id = ? or parent_id = ?", (parent, parent)):
-            to.add(r["author_email"])
+        for r in c.execute("select author_id from note_comments where (id = ? or parent_id = ?) and author_id is not null", (parent, parent)):
+            ids.add(r["author_id"])
+    ids.discard(author.id)
+    to: set[str] = set()
+    for uid in ids:
+        r = c.execute("select id, email, email_confirmed_at from users where id = ?", (uid,)).fetchone()
+        if r is None:
+            continue
+        # 지금도 이 노트를 볼 수 있는 사람에게만 (공유가 끊겼거나 이메일이 바뀌어 권한이 없어졌으면 빼기)
+        if access(c, owner, guid, User(r["id"], r["email"], r["email_confirmed_at"] is not None, "")) is not None:
+            to.add(r["email"])
     to.discard(author.email)
     title = _title(c, owner, guid)
     link = f"\n\n{s.public_url}/" if s.public_url else ""

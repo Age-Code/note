@@ -80,3 +80,22 @@ def test_comments_gone_with_note(client):
     assert c.get(base, headers=h(ta)).status_code in (403, 404)
     put(c, ta, "note", g, {"notebookGuid": str(uuid.uuid4()), "title": "다시", "active": True})
     assert c.get(base, headers=h(ta)).json()["comments"] == []
+
+
+def test_no_mail_after_unshare(client):
+    c = client
+    ta, tb, tz, owner, g = setup(c)
+    base = f"/api/notes/{owner}/{g}/comments"
+    share = f"/api/notes/{owner}/{g}/share/people"
+    c.put(share, json={"email": "b@example.com", "permission": "read"}, headers=h(ta))
+    top = c.post(base, json={"body": "시작"}, headers=h(ta)).json()
+    c.post(base, json={"body": "b의 답글", "parentId": top["id"]}, headers=h(tb))
+    before = len(mails(c))
+    c.post(base, json={"body": "a의 답글", "parentId": top["id"]}, headers=h(ta))
+    assert [m["to"] for m in mails(c)[before:]] == ["b@example.com"]
+    # 공유를 끊으면 대화에 참여했어도 메일이 안 간다
+    assert c.delete(share, params={"email": "b@example.com"}, headers=h(ta)).status_code == 200
+    assert c.get(base, headers=h(tb)).status_code == 403
+    before = len(mails(c))
+    c.post(base, json={"body": "끊은 뒤 답글", "parentId": top["id"]}, headers=h(ta))
+    assert mails(c)[before:] == []
