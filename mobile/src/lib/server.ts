@@ -1,0 +1,263 @@
+/**
+ * 자체 서버(라즈베리파이의 server/, FastAPI) 연결과 로그인, 동기화 시점.
+ * 앱을 처음 열면 서버 주소를 묻는다. 서버 없이 '이 기기에서만 쓰기'도 고를 수 있다(나중에 더보기에서 연결).
+ * 동기화 시점은 웹(syncController)과 같다: 로그인 직후, 고친 뒤 2초, 30초마다, 앱으로 돌아왔을 때.
+ */
+import { AppState } from 'react-native';
+import { useSyncExternalStore } from 'react';
+import { ApiError, createHttp, seg } from '@core/api';
+import { HttpSyncServer } from '@core/httpServer';
+import { runSync, type SyncReport } from '@core/sync';
+import { FileApi } from '@core/fileApi';
+import { createBinHttp } from '@core/api';
+import { blobs } from './blobs';
+import * as store from './store';
+
+export interface SessionUser {
+  id: string;
+  email: string;
+  emailConfirmed: boolean;
+}
+export interface Session {
+  token: string;
+  user: SessionUser;
+}
+/** 처음 실행 때 고른 사용 방식 */
+export type Mode = 'server' | 'local';
+
+export const getMode = () => store.getSetting<Mode>('mode') ?? null;
+export const getServerUrl = () => store.getSetting<string>('serverUrl') ?? '';
+export const getSession = () => store.getSetting<Session>('session') ?? null;
+
+/** 'http://' 생략, 끝의 / 제거 */
+export function normalizeUrl(raw: string): string {
+  let u = raw.trim().replace(/\/+$/, '');
+  if (!u) return '';
+  if (!/^https?:\/\//i.test(u)) u = `http://${u}`;
+  return u;
+}
+
+/** 서버가 note 서버인지 확인 (5초) */
+export async function probeServer(url: string): Promise<'ok' | 'not-note' | 'unreachable'> {
+  try {
+    const res = await fetch(`${url}/api/health`, { signal: AbortSignal.timeout(5000) });
+    if (!res.ok) return 'not-note';
+    const j = (await res.json()) as { app?: string };
+    return j.app === 'note' ? 'ok' : 'not-note';
+  } catch {
+    return 'unreachable';
+  }
+}
+
+const httpOptions = {
+  get baseUrl() {
+    return getServerUrl();
+  },
+  token: () => getSession()?.token ?? null,
+  // 로그인이 만료되면 세션만 지운다. 노트는 남고, 같은 계정으로 다시 로그인하면 이어서 동기화된다.
+  onUnauthorized: () => setSession(null),
+};
+export const http = createHttp(httpOptions);
+const syncServer = new HttpSyncServer(http);
+const fileApi = new FileApi(http, createBinHttp(httpOptions));
+
+export function chooseLocalOnly() {
+  store.setSetting('mode', 'local');
+}
+
+export function setServer(url: string) {
+  store.setSetting('serverUrl', url);
+  store.setSetting('mode', 'server');
+}
+
+function setSession(s: Session | null) {
+  store.setSetting('session', s);
+  if (s) {
+    store.claimLocalData(s.user.id);
+    sync.start();
+  } else {
+    sync.stop();
+  }
+}
+
+export const authMessage = (e: unknown) => (e instanceof ApiError || e instanceof Error ? e.message : String(e));
+
+export async function signIn(email: string, password: string) {
+  setSession((await http('POST', '/api/auth/login', { email: email.trim(), password })) as Session);
+}
+
+export async function signUp(email: string, password: string) {
+  setSession((await http('POST', '/api/auth/signup', { email: email.trim(), password })) as Session);
+}
+
+export async function sendPasswordReset(email: string) {
+  await http('POST', '/api/auth/reset', { email: email.trim() });
+}
+
+/** 로그아웃: 서버 세션을 끊고 이 기기의 사본을 지운다(서버에는 남음) */
+export async function signOut() {
+  try {
+    await http('POST', '/api/auth/logout');
+  } catch {
+    /* 오프라인이거나 이미 만료됨 */
+  }
+  setSession(null);
+  store.clearLocalData();
+}
+
+/** 서버 연결을 끊고 이 기기에서만 쓰기로 (로그인 중이면 먼저 로그아웃해야 함) */
+export function disconnectServer() {
+  store.setSetting('serverUrl', null);
+  store.setSetting('mode', 'local');
+}
+
+// ── 첨부 파일 ───────────────────────────────────────
+const authHeaders = (): Record<string, string> => {
+  const t = getSession()?.token;
+  return t ? { authorization: `Bearer ${t}` } : {};
+};
+
+/** 이 기기에 없으면 서버(내 파일)에서 받는다. 받으면 true */
+export async function ensureFile(hash: string, mime: string): Promise<boolean> {
+  if (blobs.has(hash)) return true;
+  if (!getSession() || !getServerUrl()) return false;
+  const ok = await blobs.download(`${getServerUrl()}/api/files/${seg(hash)}`, hash, authHeaders());
+  if (ok) {
+    const bytes = blobs.readBytes(hash);
+    if (bytes) store.storeFile(bytes, mime, 1);
+  }
+  return ok;
+}
+
+async function uploadPendingFiles() {
+  const want = store.pendingFiles();
+  if (!want.length) return;
+  const missing = new Set(await fileApi.missing(want.map((f) => f.hash)));
+  for (const f of want) {
+    if (missing.has(f.hash)) {
+      const bytes = blobs.readBytes(f.hash);
+      if (!bytes) continue;
+      await fileApi.put(f.hash, bytes, f.mime);
+    }
+    store.markFileUploaded(f.hash);
+  }
+}
+
+// ── 동기화 ──────────────────────────────────────────
+export type SyncPhase = 'idle' | 'syncing' | 'error' | 'off';
+export interface SyncStatus {
+  phase: SyncPhase;
+  lastSync: number | null;
+  pending: number;
+  error: string | null;
+  lastReport: SyncReport | null;
+}
+
+const EDIT_DELAY = 2000;
+const POLL = 30_000;
+const MAX_BACKOFF = 5 * 60_000;
+
+class MobileSync {
+  status: SyncStatus = { phase: 'off', lastSync: null, pending: 0, error: null, lastReport: null };
+  private listeners = new Set<() => void>();
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private poll: ReturnType<typeof setInterval> | null = null;
+  private running: Promise<void> | null = null;
+  private again = false;
+  private failures = 0;
+  private cleanups: (() => void)[] = [];
+
+  subscribe = (fn: () => void) => {
+    this.listeners.add(fn);
+    return () => void this.listeners.delete(fn);
+  };
+  private set(p: Partial<SyncStatus>) {
+    this.status = { ...this.status, ...p };
+    for (const fn of this.listeners) fn();
+  }
+
+  get started() {
+    return this.status.phase !== 'off';
+  }
+
+  start() {
+    if (this.started || !getSession()) return;
+    this.set({ phase: 'idle', lastSync: store.getMeta<number>('lastSync') ?? null, pending: store.pendingChanges() });
+    this.cleanups.push(store.onWrite(() => this.schedule(EDIT_DELAY)));
+    const sub = AppState.addEventListener('change', (s) => s === 'active' && this.schedule(0));
+    this.cleanups.push(() => sub.remove());
+    this.poll = setInterval(() => AppState.currentState === 'active' && this.schedule(0), POLL);
+    this.schedule(0);
+  }
+
+  stop() {
+    if (this.timer) clearTimeout(this.timer);
+    if (this.poll) clearInterval(this.poll);
+    this.timer = this.poll = null;
+    for (const c of this.cleanups.splice(0)) c();
+    this.set({ phase: 'off', error: null });
+  }
+
+  private schedule(ms: number) {
+    if (!this.started || this.running) {
+      if (this.running) this.again = true;
+      return;
+    }
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = setTimeout(() => void this.syncNow(), ms);
+  }
+
+  async syncNow(): Promise<void> {
+    if (!this.started) return;
+    if (this.running) {
+      this.again = true;
+      return this.running;
+    }
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+    this.running = (async () => {
+      this.set({ phase: 'syncing' });
+      try {
+        // 첨부를 먼저 올려야 노트를 받은 다른 기기가 바로 그림을 받을 수 있다
+        await uploadPendingFiles();
+        const report = await runSync(store.syncStore, syncServer);
+        await uploadPendingFiles();
+        store.gcFiles();
+        this.failures = 0;
+        this.set({ phase: 'idle', lastSync: Date.now(), error: null, lastReport: report, pending: store.pendingChanges() });
+      } catch (e) {
+        this.failures++;
+        this.set({ phase: 'error', error: authMessage(e), pending: store.pendingChanges() });
+      }
+    })();
+    await this.running;
+    this.running = null;
+    if (!this.started) return;
+    if (this.status.phase === 'error') {
+      this.again = false;
+      this.schedule(Math.min(POLL * 2 ** (this.failures - 1), MAX_BACKOFF));
+    } else if (this.again || this.status.pending > 0) {
+      this.again = false;
+      this.schedule(EDIT_DELAY);
+    }
+  }
+}
+
+export const sync = new MobileSync();
+export const useSyncStatus = () => useSyncExternalStore(sync.subscribe, () => sync.status);
+
+/** 앱 시작: 저장소를 읽고, 로그인돼 있으면 동기화를 켠다 */
+export function bootstrap() {
+  store.loadStore();
+  if (getSession()) {
+    sync.start();
+    // 이메일 확인 여부 등 계정 정보 새로 고침 (오프라인이면 조용히 넘어감)
+    http('GET', '/api/auth/me').then(
+      (user) => {
+        const cur = getSession();
+        if (cur) store.setSetting('session', { ...cur, user });
+      },
+      () => undefined,
+    );
+  }
+}

@@ -1,0 +1,15 @@
+/* 모바일 편집기 페이지: 웹의 .sn-prose 스타일 위에 휴대폰 화면 맞춤만 더한다 */
+html, body, #root { height: auto; min-height: 100%; }
+body {
+  background: var(--editor);
+  margin: 0;
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+#page { padding: 4px 18px 120px; min-height: 100vh; box-sizing: border-box; }
+.sn-prose { min-height: 50vh; font-size: 17px; line-height: 26px; }
+.sn-prose .tableWrapper { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.sn-prose img { max-width: 100%; height: auto; }
+.sn-prose ul[data-type='taskList'] li > label input { width: 20px; height: 20px; }
+.sn-attachment-btn { width: 36px; height: 36px; }
