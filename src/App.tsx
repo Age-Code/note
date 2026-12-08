@@ -1,9 +1,18 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Loader2 } from 'lucide-react';
 import { Sidebar, SidebarRail } from './ui/Sidebar';
 import { NoteList, useVisibleNotes } from './ui/NoteList';
-import { Empty, NoteEditor } from './ui/Editor';
-import { DialogProvider } from './ui/dialogs';
-import { repo } from './db/repo';
+import { Empty, NoteEditor, type ShareHook } from './ui/Editor';
+import { PublicNotePage, SharedPane } from './ui/SharedNotes';
+import { ShareDialog } from './ui/ShareDialog';
+import { db } from './db/db';
+import { DialogProvider, useDialogs } from './ui/dialogs';
+import { AuthScreen } from './ui/AuthScreen';
+import type { Account } from './ui/Account';
+import { claimLocalData, clearLocalData, pendingChanges, repo } from './db/repo';
+import { shareApi, syncServer } from './db/server';
+import { SyncController } from './db/syncController';
+import { authMessage, confirmEmail, resendConfirm, signOut, useAuth } from './db/auth';
 import type { ListMode, SortKey, View } from './ui/view';
 
 type Theme = 'dark' | 'light';
@@ -22,15 +31,125 @@ const useStored = <T,>(k: string, d: T) => {
 };
 
 export default function App() {
+  // 공유 링크(?share=…)는 로그인 여부와 상관없이 그 노트만 보여 준다
+  const shareToken = new URLSearchParams(location.search).get('share');
   return (
     <DialogProvider>
-      <Shell />
+      {shareToken ? <PublicPage token={shareToken} /> : <Gate />}
     </DialogProvider>
   );
 }
 
-function Shell() {
+function PublicPage({ token }: { token: string }) {
+  const [theme] = useStored<Theme>('theme', window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
+  return <PublicNotePage api={shareApi} token={token} />;
+}
+
+/** 메일 링크로 들어온 값(?reset=…, ?confirm=…)을 한 번 읽고 주소창에서 지운다 */
+function takeParam(name: string): string | null {
+  const url = new URL(location.href);
+  const v = url.searchParams.get(name);
+  if (v) {
+    url.searchParams.delete(name);
+    history.replaceState(null, '', url.pathname + url.search + url.hash);
+  }
+  return v;
+}
+
+/**
+ * 로그인 관문. 서버가 없으면 예전처럼 이 브라우저에만 저장한다.
+ * 설정이 있으면 로그인하거나 '로그인 없이 쓰기'를 고른다. 로그인 전에 쓴 노트는 처음 로그인한 계정으로 올라간다.
+ */
+function Gate() {
   const [theme, setTheme] = useStored<Theme>('theme', window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+  const [guest, setGuest] = useStored('guest', false);
+  const auth = useAuth();
+  const { confirm, toast } = useDialogs();
+  const userId = auth.session?.user.id ?? null;
+  const [claimed, setClaimed] = useState<string | null>(null);
+  const [resetToken, setResetToken] = useState(() => takeParam('reset'));
+
+  // 확인 메일의 링크로 들어왔으면 확인 처리
+  useEffect(() => {
+    const t = takeParam('confirm');
+    if (t) confirmEmail(t).then((email) => toast(`${email} 이메일을 확인했습니다.`), (e) => toast(authMessage(e)));
+  }, [toast]);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
+
+  // 로컬 사본을 이 계정 것으로 맞춘 뒤에 앱을 연다
+  useEffect(() => {
+    if (!userId) return setClaimed(null);
+    let live = true;
+    claimLocalData(userId).then(() => live && setClaimed(userId));
+    return () => { live = false; };
+  }, [userId]);
+
+  const controller = useMemo(() => (userId ? new SyncController(syncServer) : null), [userId]);
+  useEffect(() => {
+    if (!controller || claimed !== userId) return;
+    controller.start();
+    return () => controller.stop();
+  }, [controller, claimed, userId]);
+
+  const doSignOut = async () => {
+    if (!controller) return;
+    await controller.syncNow();
+    const pending = await pendingChanges();
+    if (pending > 0) {
+      const ok = await confirm({
+        title: '아직 올리지 못한 변경이 있습니다',
+        body: `서버에 올라가지 않은 변경 ${pending}개가 있습니다. 지금 로그아웃하면 이 변경은 사라집니다. 인터넷 연결을 확인한 뒤 다시 시도하는 것을 권합니다.`,
+        confirmText: '그래도 로그아웃',
+        danger: true,
+      });
+      if (!ok) return;
+    }
+    controller.stop();
+    try {
+      await clearLocalData();
+      await signOut();
+      setGuest(false);
+    } catch (e) {
+      toast(authMessage(e));
+    }
+  };
+
+  const toggleTheme = () => setTheme(theme === 'dark' ? 'light' : 'dark');
+
+  if (!auth.configured) return <Shell theme={theme} toggleTheme={toggleTheme} account={{ kind: 'local' }} />;
+  if (auth.loading || (userId && claimed !== userId)) return <Splash />;
+  if (resetToken) return <AuthScreen initial="newPassword" resetToken={resetToken} onDone={() => { setResetToken(null); toast('비밀번호를 바꿨습니다.'); }} />;
+  if (!auth.session || !controller) {
+    if (guest) return <Shell theme={theme} toggleTheme={toggleTheme} account={{ kind: 'guest', onSignIn: () => setGuest(false) }} />;
+    return <AuthScreen onGuest={() => setGuest(true)} onNotice={toast} />;
+  }
+  const { user } = auth.session;
+  const onResendConfirm = () =>
+    resendConfirm().then(() => toast(`${user.email}로 확인 메일을 다시 보냈습니다.`), (e) => toast(authMessage(e)));
+  return (
+    <Shell
+      theme={theme}
+      toggleTheme={toggleTheme}
+      account={{ kind: 'user', userId: user.id, email: user.email, emailConfirmed: user.emailConfirmed, controller, onSignOut: doSignOut, onResendConfirm }}
+    />
+  );
+}
+
+function Splash() {
+  return (
+    <div className="flex h-full items-center justify-center bg-app text-ink-2">
+      <Loader2 size={20} className="animate-spin" />
+    </div>
+  );
+}
+
+function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): void; account: Account }) {
   const [view, setViewRaw] = useState<View>({ type: 'all' });
   const [selected, setSelected] = useState<string | null>(null);
   const [sort, setSort] = useStored<SortKey>('sort', 'updated');
@@ -39,10 +158,28 @@ function Shell() {
   const [collapsed, setCollapsed] = useStored('collapsed', false);
   const searchRef = useRef<HTMLInputElement>(null);
   const { notes } = useVisibleNotes(view, sort);
+  const { toast } = useDialogs();
 
+  // 공유: 내가 공유 중인 노트 목록과 공유 창
+  const user = account.kind === 'user' ? account : null;
+  const [sharedGuids, setSharedGuids] = useState<Set<string>>(new Set());
+  const [shareFor, setShareFor] = useState<{ guid: string; title: string } | null>(null);
+  const refreshShared = () => shareApi.myShared().then((g) => setSharedGuids(new Set(g)), () => undefined);
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-  }, [theme]);
+    if (user) void refreshShared();
+  }, [user?.userId]);
+  const share: ShareHook | undefined = user
+    ? {
+        isShared: (g) => sharedGuids.has(g),
+        open: async (guid) => {
+          // 서버에 있는 노트만 공유할 수 있으므로 먼저 올린다
+          await user.controller.syncNow();
+          const n = await db.notes.get(guid);
+          if (!n || n.usn === 0) return toast('서버에 올리지 못해 공유할 수 없습니다. 인터넷 연결을 확인한 뒤 다시 시도하세요.');
+          setShareFor({ guid, title: n.title });
+        },
+      }
+    : undefined;
 
   useEffect(() => {
     repo.ensureDefaultNotebook();
@@ -56,8 +193,8 @@ function Shell() {
 
   // 아무것도 고르지 않았으면 목록의 첫 노트를 연다
   useEffect(() => {
-    if (!selected && notes[0]) setSelected(notes[0].guid);
-  }, [notes, selected]);
+    if (!selected && notes[0] && view.type !== 'shared') setSelected(notes[0].guid);
+  }, [notes, selected, view.type]);
 
   // 입력하면서 바로 검색 (250ms 지연), 지우면 원래 목록으로
   useEffect(() => {
@@ -114,14 +251,23 @@ function Shell() {
       {collapsed ? (
         <SidebarRail onExpand={() => setCollapsed(false)} onNewNote={newNote} onSearch={() => { setCollapsed(false); setTimeout(() => searchRef.current?.focus()); }} />
       ) : (
-        <Sidebar ref={searchRef} view={view} setView={setView} onNewNote={newNote} theme={theme} toggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')} query={query} setQuery={setQuery} onCollapse={() => setCollapsed(true)} />
+        <Sidebar ref={searchRef} view={view} setView={setView} onNewNote={newNote} theme={theme} toggleTheme={toggleTheme} account={account} query={query} setQuery={setQuery} onCollapse={() => setCollapsed(true)} />
       )}
       <main className="my-2 mr-2 flex min-w-0 flex-1 overflow-hidden rounded-lg bg-panel shadow-pop">
-        <NoteList view={view} selected={selected} onSelect={setSelected} sort={sort} setSort={setSort} mode={mode} setMode={setMode} onNewNote={newNote} />
-        <div className="flex min-w-0 flex-1 bg-editor">
-          {selected ? <NoteEditor guid={selected} focusTitle={selected === freshGuid} onClosed={() => setSelected(null)} /> : <Empty onNewNote={newNote} />}
-        </div>
+        {view.type === 'shared' && user ? (
+          <SharedPane api={shareApi} myEmail={user.email} emailConfirmed={user.emailConfirmed} />
+        ) : (
+          <>
+            <NoteList view={view} selected={selected} onSelect={setSelected} sort={sort} setSort={setSort} mode={mode} setMode={setMode} onNewNote={newNote} />
+            <div className="flex min-w-0 flex-1 bg-editor">
+              {selected ? <NoteEditor guid={selected} focusTitle={selected === freshGuid} onClosed={() => setSelected(null)} share={share} /> : <Empty onNewNote={newNote} />}
+            </div>
+          </>
+        )}
       </main>
+      {shareFor && user && (
+        <ShareDialog api={shareApi} owner={user.userId} guid={shareFor.guid} title={shareFor.title} onClose={() => { setShareFor(null); void refreshShared(); }} />
+      )}
     </div>
   );
 }

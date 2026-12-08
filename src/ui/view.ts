@@ -6,6 +6,7 @@ export type View =
   | { type: 'stack'; name: string }
   | { type: 'tag'; guid: Guid }
   | { type: 'trash' }
+  | { type: 'shared' }
   | { type: 'search'; query: string; savedGuid?: Guid };
 
 export type SortKey = 'updated' | 'created' | 'title';

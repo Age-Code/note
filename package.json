@@ -8,7 +8,9 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "typecheck": "tsc -b"
+    "typecheck": "tsc -b",
+    "test:server": "NOTE_SERVER_TEST=1 vitest run --no-file-parallelism src/core/server.int.test.ts",
+    "server": "cd server && python3 -m uvicorn --factory app.main:get_app --reload --port 8000"
   },
   "dependencies": {
     "@tiptap/extension-bubble-menu": "^3.35.1",

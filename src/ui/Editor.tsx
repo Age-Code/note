@@ -7,7 +7,7 @@ import TaskItem from '@tiptap/extension-task-item';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  BookOpen, Bold, CheckSquare, ChevronDown, ChevronRight, Code, Heading, Italic, Link as LinkIcon, List, ListOrdered, Minus, Quote, Redo2, Strikethrough, Tag as TagIcon, Underline as UnderlineIcon, Undo2, X,
+  BookOpen, Bold, CheckSquare, ChevronDown, ChevronRight, Code, Heading, Italic, Link as LinkIcon, List, ListOrdered, Minus, Quote, Redo2, Share2, Strikethrough, Tag as TagIcon, Underline as UnderlineIcon, Undo2, Users, X,
 } from 'lucide-react';
 import { db } from '../db/db';
 import { repo } from '../db/repo';
@@ -25,11 +25,28 @@ function download(name: string, text: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function NoteEditor({ guid, focusTitle, onClosed }: { guid: string; focusTitle: boolean; onClosed(): void }) {
+/** 노트 본문 에디터 확장 (내 노트·공유 노트·링크 페이지가 같은 모양으로 그린다) */
+export function noteExtensions(placeholder: string) {
+  return [
+    StarterKit.configure({ link: { openOnClick: false, autolink: true } }),
+    TaskList,
+    TaskItem.configure({ nested: true }),
+    Placeholder.configure({ placeholder }),
+  ];
+}
+
+export interface ShareHook {
+  /** 공유 창 열기 */
+  open(guid: string): void;
+  /** 이 노트가 공유 중인지 (사람이나 링크) */
+  isShared(guid: string): boolean;
+}
+
+export function NoteEditor({ guid, focusTitle, onClosed, share }: { guid: string; focusTitle: boolean; onClosed(): void; share?: ShareHook }) {
   const note = useLiveQuery(() => db.notes.get(guid), [guid]);
   // useLiveQuery는 guid가 바뀐 직후 이전 노트를 잠깐 돌려준다 — 그 값으로 에디터를 만들면 내용이 섞인다.
   if (note === undefined || note.guid !== guid) return <Empty />;
-  return <EditorInner key={guid} note={note} focusTitle={focusTitle} onClosed={onClosed} />;
+  return <EditorInner key={guid} note={note} focusTitle={focusTitle} onClosed={onClosed} share={share} />;
 }
 
 export function Empty({ onNewNote }: { onNewNote?: () => void }) {
@@ -44,7 +61,7 @@ export function Empty({ onNewNote }: { onNewNote?: () => void }) {
 
 type SaveState = 'saved' | 'saving';
 
-function EditorInner({ note, focusTitle, onClosed }: { note: Note; focusTitle: boolean; onClosed(): void }) {
+function EditorInner({ note, focusTitle, onClosed, share }: { note: Note; focusTitle: boolean; onClosed(): void; share?: ShareHook }) {
   const notebooks = useLiveQuery(() => db.notebooks.orderBy('name').toArray(), []) ?? [];
   const tags = useLiveQuery(() => db.tags.toArray(), []) ?? [];
   const shortcuts = useLiveQuery(() => repo.getShortcuts(), []) ?? [];
@@ -95,12 +112,7 @@ function EditorInner({ note, focusTitle, onClosed }: { note: Note; focusTitle: b
   };
 
   const editor = useEditor({
-    extensions: [
-      StarterKit.configure({ link: { openOnClick: false, autolink: true } }),
-      TaskList,
-      TaskItem.configure({ nested: true }),
-      Placeholder.configure({ placeholder: '내용을 입력하세요. / 를 누르면 요소를 넣을 수 있습니다.' }),
-    ],
+    extensions: noteExtensions('내용을 입력하세요. / 를 누르면 요소를 넣을 수 있습니다.'),
     content: note.content as object,
     shouldRerenderOnTransaction: true,
     editable: !readOnly,
@@ -128,6 +140,15 @@ function EditorInner({ note, focusTitle, onClosed }: { note: Note; focusTitle: b
   });
   const editorRef = useRef<TEditor | null>(null);
   editorRef.current = editor;
+
+  // 다른 기기에서 고친 내용이 동기화로 들어오면, 이 화면에서 고치는 중이 아닐 때만 반영한다.
+  useEffect(() => {
+    if (note.dirty || Object.keys(pending.current).length) return;
+    if (note.title !== title) setTitle(note.title);
+    if (editor && JSON.stringify(editor.getJSON()) !== JSON.stringify(note.content)) {
+      editor.commands.setContent(note.content as object, { emitUpdate: false });
+    }
+  }, [note.usn, note.dirty, note.title, note.content, editor]);
   const hostRef = useRef<HTMLDivElement>(null);
 
   const nb = notebooks.find((n) => n.guid === note.notebookGuid);
@@ -184,6 +205,16 @@ function EditorInner({ note, focusTitle, onClosed }: { note: Note; focusTitle: b
             </button>
           </>
         ) : (
+          <>
+          {share && (
+            <button
+              onClick={() => { flush(); share.open(note.guid); }}
+              title={share.isShared(note.guid) ? '공유 중 · 공유 설정' : '노트 공유'}
+              className="flex h-8 items-center gap-1.5 rounded-full bg-primary px-3.5 text-[13px] font-semibold text-on-primary"
+            >
+              {share.isShared(note.guid) ? <Users size={14} /> : <Share2 size={14} />} {share.isShared(note.guid) ? '공유 중' : '공유'}
+            </button>
+          )}
           <Menu
             items={[
               { label: '복제', onSelect: () => { flush(); safe(() => repo.duplicateNote(note.guid)); } },
@@ -193,6 +224,7 @@ function EditorInner({ note, focusTitle, onClosed }: { note: Note; focusTitle: b
               { label: '휴지통으로 이동', danger: true, separatorBefore: true, onSelect: trash },
             ]}
           />
+          </>
         )}
       </header>
 
@@ -334,7 +366,7 @@ function TagInput({ onAdd, suggestions }: { onAdd(name: string): void; suggestio
   );
 }
 
-function TB({ label, active, onClick, children }: { label: string; active?: boolean; onClick(): void; children: ReactNode }) {
+export function TB({ label, active, onClick, children }: { label: string; active?: boolean; onClick(): void; children: ReactNode }) {
   return (
     <button
       type="button"
@@ -350,4 +382,4 @@ function TB({ label, active, onClick, children }: { label: string; active?: bool
   );
 }
 
-const Sep = () => <div className="mx-1 h-4 w-px shrink-0 bg-line" />;
+export const Sep = () => <div className="mx-1 h-4 w-px shrink-0 bg-line" />;
