@@ -1,11 +1,13 @@
 /** 로컬 저장소 조작. 모든 쓰기는 dirty=true로 표시해 다음 동기화에서 올라간다. */
+import type { Table } from 'dexie';
 import { db as defaultDb, tableOf, type NoteDB } from './db';
 import type { Guid, Note, Notebook, SavedSearch, Shortcut, Tag } from '../core/types';
 import { newGuid } from '../core/id';
 import { EMPTY_DOC, summarize } from '../core/content';
 import { assertUniqueName, normalizeNoteTitle, validateName, validateTagName, ValidationError } from '../core/validate';
 import { LIMITS } from '../core/limits';
-import type { AnyEntity, SyncStore } from '../core/sync';
+import { sameContent, type AnyEntity, type SyncStore } from '../core/sync';
+import { gcLocalFiles, pendingFileCount } from './files';
 
 export function createRepo(db: NoteDB = defaultDb) {
   const now = () => Date.now();
@@ -120,6 +122,7 @@ export function createRepo(db: NoteDB = defaultDb) {
       await db.notes.delete(guid);
       if (n.usn > 0) await db.expunges.put({ id: `note:${guid}`, kind: 'note', guid });
     });
+    await gcLocalFiles(db).catch(() => 0);
   }
 
   async function emptyTrash() {
@@ -211,8 +214,34 @@ export function createRepo(db: NoteDB = defaultDb) {
     await db.meta.put({ key: 'shortcuts', value: has ? list.filter((s) => !(s.kind === sc.kind && s.id === sc.id)) : [...list, sc] });
   }
 
+  /**
+   * 기본 노트북이 둘 이상이면 하나로 정리한다. 로그인 전에 만든 '내 노트북'과 서버에서 받은 기본 노트북이
+   * 겹칠 때 생긴다. 서버에 먼저 있던 것(USN이 작은 것)을 남기고, 이름이 같으면 노트를 옮긴 뒤 지운다.
+   */
+  async function reconcileDefaults() {
+    await db.transaction('rw', db.notebooks, db.notes, db.expunges, async () => {
+      const defs = (await db.notebooks.toArray()).filter((n) => n.isDefault);
+      if (defs.length <= 1) return;
+      defs.sort((a, b) => (a.usn || Infinity) - (b.usn || Infinity) || a.created - b.created);
+      const keep = defs[0];
+      for (const d of defs.slice(1)) {
+        const empty = (await db.notes.where('notebookGuid').equals(d.guid).count()) === 0;
+        // 이름이 같거나, 아직 올리지 않은 빈 노트북(새 기기에서 자동으로 만든 것)이면 합친다.
+        if (d.name.toLocaleLowerCase() === keep.name.toLocaleLowerCase() || (empty && d.usn === 0)) {
+          for (const n of await db.notes.where('notebookGuid').equals(d.guid).toArray()) {
+            await db.notes.update(n.guid, { notebookGuid: keep.guid, dirty: true });
+          }
+          await db.notebooks.delete(d.guid);
+          if (d.usn > 0) await db.expunges.put({ id: `notebook:${d.guid}`, kind: 'notebook', guid: d.guid });
+        } else {
+          await db.notebooks.update(d.guid, { isDefault: false, dirty: true });
+        }
+      }
+    });
+  }
+
   return {
-    ensureDefaultNotebook, createNotebook, renameNotebook, setNotebookStack, setDefaultNotebook, deleteNotebook,
+    reconcileDefaults, ensureDefaultNotebook, createNotebook, renameNotebook, setNotebookStack, setDefaultNotebook, deleteNotebook,
     createNote, updateNoteContent, updateNoteTitle, moveNote, duplicateNote, trashNote, restoreNote, expungeNote, emptyTrash,
     createTag, renameTag, setTagParent, deleteTag, addTagToNote, removeTagFromNote,
     saveSearch, deleteSearch, getShortcuts, toggleShortcut,
@@ -223,7 +252,9 @@ export const repo = createRepo();
 
 /** Dexie를 동기화 저장소로 */
 export function dexieSyncStore(d: NoteDB = defaultDb): SyncStore {
+  const r = d === defaultDb ? repo : createRepo(d);
   return {
+    afterReceive: () => r.reconcileDefaults(),
     async getLastUsn() { return ((await d.meta.get('lastUsn'))?.value as number) ?? 0; },
     async getLastSyncTime() { return ((await d.meta.get('lastSync'))?.value as number) ?? 0; },
     async setSyncMark(usn, time) { await d.meta.bulkPut([{ key: 'lastUsn', value: usn }, { key: 'lastSync', value: time }]); },
@@ -235,9 +266,50 @@ export function dexieSyncStore(d: NoteDB = defaultDb): SyncStore {
       return out;
     },
     async putClean(kind, entity) { await tableOf(d, kind).put({ ...entity, dirty: false }); },
+    async markUploaded(kind, sent, usn) {
+      const t = tableOf(d, kind);
+      await d.transaction('rw', t, async () => {
+        const cur = await t.get(sent.guid);
+        if (cur && !sameContent(cur, sent)) await t.update(sent.guid, { usn });
+        else if (cur) await t.put({ ...sent, usn, dirty: false });
+        // 올리는 사이 로컬에서 지워졌으면 다시 만들지 않는다
+      });
+    },
     async addLocal(kind, entity) { await tableOf(d, kind).put({ ...entity, dirty: true }); },
     async remove(kind, guid) { await tableOf(d, kind).delete(guid); },
     async pendingExpunges() { return (await d.expunges.toArray()).map(({ kind, guid }) => ({ kind, guid })); },
     async clearExpunge(kind, guid) { await d.expunges.delete(`${kind}:${guid}`); },
   };
+}
+
+/** 올리지 않은 변경 수 (로그아웃 전 경고용) */
+export async function pendingChanges(d: NoteDB = defaultDb): Promise<number> {
+  let n = (await d.expunges.count()) + (await pendingFileCount(d));
+  for (const t of [d.notes, d.notebooks, d.tags, d.searches] as Table<AnyEntity, Guid>[]) n += await t.filter((x) => x.dirty).count();
+  return n;
+}
+
+/**
+ * 로그인한 계정과 로컬 사본을 맞춘다.
+ * - 처음 로그인(로컬 주인 없음): 로그인 전에 쓴 노트를 이 계정으로 가져가 올린다.
+ * - 다른 계정의 사본이 남아 있으면 지우고 새로 받는다.
+ * 반환값: 로컬을 비웠는지
+ */
+export async function claimLocalData(userId: string, d: NoteDB = defaultDb): Promise<boolean> {
+  const owner = (await d.meta.get('owner'))?.value as string | undefined;
+  if (owner === userId) return false;
+  if (owner) {
+    await clearLocalData(d);
+    await d.meta.put({ key: 'owner', value: userId });
+    return true;
+  }
+  await d.meta.put({ key: 'owner', value: userId });
+  return false;
+}
+
+/** 로그아웃: 이 기기의 사본을 지운다 (서버에는 남아 있음) */
+export async function clearLocalData(d: NoteDB = defaultDb) {
+  await d.transaction('rw', [d.notes, d.notebooks, d.tags, d.searches, d.meta, d.expunges, d.files], async () => {
+    await Promise.all([d.notes.clear(), d.notebooks.clear(), d.tags.clear(), d.searches.clear(), d.meta.clear(), d.expunges.clear(), d.files.clear()]);
+  });
 }

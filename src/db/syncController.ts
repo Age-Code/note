@@ -1,0 +1,170 @@
+/**
+ * 언제 동기화할지 정한다: 로그인 직후, 로컬 변경 2초 뒤, 30초마다, 창으로 돌아왔을 때, 다시 온라인이 됐을 때.
+ * 실패하면 30초부터 최대 5분까지 간격을 늘려 다시 시도한다.
+ */
+import { runSync, type SyncReport, type SyncServer } from '../core/sync';
+import type { Table } from 'dexie';
+import { db as defaultDb, type NoteDB } from './db';
+import { dexieSyncStore, pendingChanges } from './repo';
+import { gcLocalFiles, uploadPendingFiles } from './files';
+import type { FileApi } from '../core/fileApi';
+
+export type SyncPhase = 'idle' | 'syncing' | 'offline' | 'error';
+export interface SyncStatus {
+  phase: SyncPhase;
+  lastSync: number | null;
+  pending: number;
+  error: string | null;
+  lastReport: SyncReport | null;
+}
+
+const EDIT_DELAY = 2000;
+const POLL = 30_000;
+const SLOW_POLL = 5 * 60_000;
+const MAX_BACKOFF = 5 * 60_000;
+
+export class SyncController {
+  status: SyncStatus = { phase: 'idle', lastSync: null, pending: 0, error: null, lastReport: null };
+  private listeners = new Set<(s: SyncStatus) => void>();
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private poll: ReturnType<typeof setInterval> | null = null;
+  private running: Promise<void> | null = null;
+  private again = false;
+  private failures = 0;
+  private stopped = true;
+  private cleanups: (() => void)[] = [];
+
+  /** 실시간 알림 연결 중인지 */
+  live = false;
+  private stopLive: (() => void) | null = null;
+
+  /**
+   * live: 서버 알림 스트림을 여는 함수(멈추는 함수를 돌려줌). 알림의 updateCount가 이 기기가 받은 USN보다 크면 바로 동기화한다.
+   */
+  constructor(
+    private server: SyncServer,
+    private d: NoteDB = defaultDb,
+    private files: FileApi | null = null,
+    private openLive: ((onData: (d: Record<string, unknown>) => void, onState: (c: boolean) => void) => () => void) | null = null,
+  ) {}
+
+  subscribe(fn: (s: SyncStatus) => void) {
+    this.listeners.add(fn);
+    fn(this.status);
+    return () => void this.listeners.delete(fn);
+  }
+
+  private set(patch: Partial<SyncStatus>) {
+    this.status = { ...this.status, ...patch };
+    for (const fn of this.listeners) fn(this.status);
+  }
+
+  start() {
+    if (!this.stopped) return;
+    this.stopped = false;
+    // 로컬 쓰기를 감지해 잠시 뒤 올린다.
+    const onWrite = () => this.schedule(EDIT_DELAY);
+    for (const t of [this.d.notes, this.d.notebooks, this.d.tags, this.d.searches, this.d.expunges, this.d.files] as Table<any, any>[]) {
+      t.hook('creating', onWrite);
+      t.hook('updating', onWrite);
+      t.hook('deleting', onWrite);
+      this.cleanups.push(() => {
+        t.hook('creating').unsubscribe(onWrite);
+        t.hook('updating').unsubscribe(onWrite);
+        t.hook('deleting').unsubscribe(onWrite);
+      });
+    }
+    const now = () => this.schedule(0);
+    const offline = () => this.set({ phase: 'offline' });
+    const visible = () => document.visibilityState === 'visible' && now();
+    window.addEventListener('online', now);
+    window.addEventListener('offline', offline);
+    window.addEventListener('focus', now);
+    document.addEventListener('visibilitychange', visible);
+    this.cleanups.push(() => {
+      window.removeEventListener('online', now);
+      window.removeEventListener('offline', offline);
+      window.removeEventListener('focus', now);
+      document.removeEventListener('visibilitychange', visible);
+    });
+    this.poll = setInterval(() => { if (!this.live) this.schedule(0); }, POLL);
+    // 실시간 알림이 붙어 있으면 30초 폴링은 쉬고, 5분마다 한 번만 확인한다
+    const slow = setInterval(() => this.schedule(0), SLOW_POLL);
+    this.cleanups.push(() => clearInterval(slow));
+    if (this.openLive) {
+      this.stopLive = this.openLive(
+        (data) => void this.onLive(data),
+        (c) => { this.live = c; if (c) this.schedule(0); },
+      );
+    }
+    this.schedule(0);
+  }
+
+  private async onLive(data: Record<string, unknown>) {
+    const n = typeof data.updateCount === 'number' ? data.updateCount : null;
+    if (n == null || this.stopped) return;
+    const mine = ((await this.d.meta.get('lastUsn'))?.value as number | undefined) ?? 0;
+    if (n > mine) {
+      if (this.running) this.again = true;
+      else this.schedule(0);
+    }
+  }
+
+  stop() {
+    this.stopped = true;
+    this.stopLive?.();
+    this.stopLive = null;
+    this.live = false;
+    if (this.timer) clearTimeout(this.timer);
+    if (this.poll) clearInterval(this.poll);
+    this.timer = this.poll = null;
+    for (const c of this.cleanups.splice(0)) c();
+  }
+
+  private schedule(ms: number) {
+    // 동기화 중의 쓰기(받은 노트 저장 등)는 무시한다. 그사이 사용자가 고친 것은 끝난 뒤 pending으로 잡힌다.
+    if (this.stopped || this.running) return;
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = setTimeout(() => void this.syncNow(), ms);
+  }
+
+  /** 지금 동기화 (이미 도는 중이면 그것이 끝날 때까지 기다린 뒤 한 번 더) */
+  async syncNow(): Promise<void> {
+    if (this.running) {
+      this.again = true;
+      return this.running;
+    }
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      this.set({ phase: 'offline', pending: await pendingChanges(this.d) });
+      return;
+    }
+    this.running = (async () => {
+      this.set({ phase: 'syncing' });
+      try {
+        // 첨부를 먼저 올려야 노트를 받은 다른 기기가 바로 그림을 받을 수 있다
+        if (this.files) await uploadPendingFiles(this.files, this.d);
+        const report = await runSync(dexieSyncStore(this.d), this.server);
+        // 받는 동안 새로 들어온 노트에 든 파일(이 기기에서 넣었던 것)도 올린다
+        if (this.files) await uploadPendingFiles(this.files, this.d);
+        await gcLocalFiles(this.d).catch(() => 0);
+        this.failures = 0;
+        this.set({ phase: 'idle', lastSync: Date.now(), error: null, lastReport: report, pending: await pendingChanges(this.d) });
+      } catch (e) {
+        this.failures++;
+        this.set({ phase: 'error', error: e instanceof Error ? e.message : String(e), pending: await pendingChanges(this.d) });
+      }
+    })();
+    await this.running;
+    this.running = null;
+    if (this.stopped) return;
+    if (this.status.phase === 'error') {
+      this.again = false;
+      this.schedule(Math.min(POLL * 2 ** (this.failures - 1), MAX_BACKOFF));
+    } else if (this.again || this.status.pending > 0) {
+      this.again = false;
+      this.schedule(EDIT_DELAY);
+    }
+  }
+}

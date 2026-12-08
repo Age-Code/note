@@ -5,6 +5,8 @@
  * - 리마인더·출처(web.clip 등)는 NoteAttributes에 둔다.
  * - usn: 서버가 매긴 마지막 변경 번호(아직 올리지 않았으면 0). dirty: 로컬에서 바뀌어 올려야 함.
  */
+import type { ResourceRef } from './files';
+
 export type Guid = string;
 export type Timestamp = number; // 1970-01-01 UTC 기준 ms
 
@@ -59,6 +61,8 @@ export interface Note extends SyncFields {
   /** 체크리스트 진행 (예전 노트에는 없을 수 있음) */
   todoDone?: number;
   todoTotal?: number;
+  /** 본문에 든 첨부 요약 (resource: 검색·내보내기용, 예전 노트에는 없을 수 있음). 파일 내용은 해시로 따로 저장한다. */
+  resources?: ResourceRef[];
 }
 
 export interface Tag extends SyncFields {

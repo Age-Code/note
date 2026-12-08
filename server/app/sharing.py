@@ -1,0 +1,313 @@
+"""노트 공유 API (구현 명세 ③ §6)
+
+사람 초대: 이메일 + 권한 read(보기) / modify(편집) / full(편집 + 다른 사람 초대)
+링크 공유: 링크 있는 누구나 view(보기) / edit(편집). 로그인 없이 열린다.
+
+공유된 노트는 소유자의 sync_entities 행 하나뿐이다. 받은 사람이 고치면 소유자의 USN이 올라가
+소유자의 기기들은 평소 동기화로 바뀐 내용을 받는다. 동시에 고치면 USN 비교로 늦게 온 쪽이 서버본을 돌려받는다.
+받은 사람은 제목·본문(과 거기서 계산한 값)만 바꿀 수 있다.
+"""
+from __future__ import annotations
+
+import json
+import re
+import secrets
+import sqlite3
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+
+from . import db, history
+from .config import Settings
+from .deps import User, conn, current_user, lenient_user, settings
+from .security import now_ms
+from .sync import MAX_ENTITY_BYTES, bump_usn, check_guid
+
+router = APIRouter(prefix="/api")
+
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+PERSON = ("read", "modify", "full")
+RANK = {"read": 1, "modify": 2, "full": 3}
+LINK = ("view", "edit")
+PATCH_KEYS = ("title", "content", "contentText", "contentHash", "contentLength", "hasTodo", "hasCheckedTodo", "hasUncheckedTodo", "todoDone", "todoTotal", "resources")
+MAX_PEOPLE = 100
+
+NO_ACCESS = "이 노트를 열 권한이 없습니다."
+NO_PERMISSION = "이 작업을 할 권한이 없습니다."
+
+
+def note_row(c: sqlite3.Connection, owner: str, guid: str) -> sqlite3.Row | None:
+    return c.execute("select usn, data from sync_entities where user_id = ? and kind = 'note' and guid = ?", (owner, guid)).fetchone()
+
+
+def access(c: sqlite3.Connection, owner: str, guid: str, user: User | None) -> str | None:
+    """이 사용자의 권한: owner / full / modify / read / None"""
+    if user is None or note_row(c, owner, guid) is None:
+        return None
+    if owner == user.id:
+        return "owner"
+    if user.confirmed_email is None:
+        return None
+    r = c.execute("select permission from note_shares where owner_id = ? and note_guid = ? and email = ?", (owner, guid, user.confirmed_email)).fetchone()
+    best = r["permission"] if r else None
+    # 노트가 든 노트북을 공유받았으면 그 권한도 (둘 중 큰 것)
+    nb = json.loads(note_row(c, owner, guid)["data"]).get("notebookGuid")
+    if nb:
+        n = c.execute(
+            "select permission from notebook_shares where owner_id = ? and notebook_guid = ? and email = ?", (owner, nb, user.confirmed_email)
+        ).fetchone()
+        if n and (best is None or RANK[n["permission"]] > RANK[best]):
+            best = n["permission"]
+    return best
+
+
+def require(c: sqlite3.Connection, owner: str, guid: str, user: User, need: tuple[str, ...]) -> str:
+    a = access(c, owner, guid, user)
+    if a is None:
+        raise HTTPException(403, NO_ACCESS)
+    if a not in need:
+        raise HTTPException(403, NO_PERMISSION)
+    return a
+
+
+def owner_email(c: sqlite3.Connection, owner: str) -> str:
+    return c.execute("select email from users where id = ?", (owner,)).fetchone()["email"]
+
+
+def is_active(d: dict[str, Any]) -> bool:
+    return d.get("active", True) is not False
+
+
+def public_view(data: str, usn: int) -> dict[str, Any]:
+    d = json.loads(data)
+    return {
+        "guid": d.get("guid"),
+        "title": d.get("title"),
+        "content": d.get("content"),
+        "updated": d.get("updated"),
+        "created": d.get("created"),
+        "contentLength": d.get("contentLength"),
+        "lastEditedBy": (d.get("attributes") or {}).get("lastEditedBy"),
+        "active": is_active(d),
+        "usn": usn,
+    }
+
+
+def apply_patch(c: sqlite3.Connection, s: Settings, owner: str, guid: str, patch: Any, expected_usn: int, editor: str) -> dict[str, Any]:
+    """제목·본문만 골라 소유자 행에 합친다. 쓰기 트랜잭션 안에서 부른다."""
+    if not isinstance(patch, dict):
+        raise HTTPException(422, "잘못된 요청입니다.")
+    clean = {k: v for k, v in patch.items() if k in PATCH_KEYS}
+    if "title" in clean and (not isinstance(clean["title"], str) or len(clean["title"]) > 255):
+        raise HTTPException(422, "제목이 올바르지 않습니다.")
+    if "content" in clean and not isinstance(clean["content"], dict):
+        raise HTTPException(422, "본문이 올바르지 않습니다.")
+    if "contentText" in clean and not isinstance(clean["contentText"], str):
+        raise HTTPException(422, "본문이 올바르지 않습니다.")
+    if "resources" in clean and not isinstance(clean["resources"], list):
+        raise HTTPException(422, "첨부 목록이 올바르지 않습니다.")
+    if len(json.dumps(clean, ensure_ascii=False).encode()) > MAX_ENTITY_BYTES:
+        raise HTTPException(413, "노트가 너무 큽니다.")
+    cur = note_row(c, owner, guid)
+    if cur is None:
+        raise HTTPException(404, "노트가 없습니다.")
+    d = json.loads(cur["data"])
+    if not is_active(d):
+        raise HTTPException(409, "휴지통에 있는 노트는 고칠 수 없습니다.")
+    if cur["usn"] != expected_usn:
+        return {"ok": False, "note": public_view(cur["data"], cur["usn"])}
+    history.record(c, s, owner, guid, cur["data"], cur["usn"], {**d, **clean})
+    n = bump_usn(c, owner)
+    d.update(clean)
+    d["updated"] = now_ms()
+    d["attributes"] = {**(d.get("attributes") or {}), "lastEditedBy": editor}
+    c.execute(
+        "update sync_entities set usn = ?, data = ? where user_id = ? and kind = 'note' and guid = ?",
+        (n, json.dumps(d, ensure_ascii=False, separators=(",", ":")), owner, guid),
+    )
+    return {"ok": True, "usn": n}
+
+
+# ───── 공유 설정 (소유자, 또는 full 권한을 받은 사람) ─────
+
+
+@router.get("/notes/{owner}/{guid}/share")
+def share_info(owner: str, guid: str, user: User = Depends(current_user), c: sqlite3.Connection = Depends(conn)):
+    owner, guid = check_guid(owner), check_guid(guid)
+    with db.read(c):
+        role = require(c, owner, guid, user, ("owner", "full"))
+        link = c.execute("select token, permission from note_links where owner_id = ? and note_guid = ?", (owner, guid)).fetchone()
+        people = c.execute(
+            "select email, permission from note_shares where owner_id = ? and note_guid = ? order by created_at, rowid", (owner, guid)
+        ).fetchall()
+        return {
+            "role": role,
+            "ownerEmail": owner_email(c, owner),
+            "link": {"token": link["token"], "permission": link["permission"]} if link else None,
+            "people": [{"email": p["email"], "permission": p["permission"]} for p in people],
+        }
+
+
+class LinkIn(BaseModel):
+    permission: str
+
+
+@router.put("/notes/{owner}/{guid}/share/link")
+def share_link(owner: str, guid: str, body: LinkIn, user: User = Depends(current_user), c: sqlite3.Connection = Depends(conn)):
+    """none(끄기) / view / edit. 권한만 바꾸면 링크는 그대로, 끄고 다시 켜면 새 링크."""
+    owner, guid = check_guid(owner), check_guid(guid)
+    if body.permission not in ("none", *LINK):
+        raise HTTPException(422, f"알 수 없는 권한: {body.permission}")
+    with db.write(c):
+        require(c, owner, guid, user, ("owner", "full"))
+        if body.permission == "none":
+            c.execute("delete from note_links where owner_id = ? and note_guid = ?", (owner, guid))
+            return {"token": None}
+        cur = c.execute("select token from note_links where owner_id = ? and note_guid = ?", (owner, guid)).fetchone()
+        if cur:
+            c.execute("update note_links set permission = ? where token = ?", (body.permission, cur["token"]))
+            return {"token": cur["token"]}
+        token = secrets.token_hex(32)
+        c.execute(
+            "insert into note_links (token, owner_id, note_guid, permission, created_at) values (?, ?, ?, ?, ?)",
+            (token, owner, guid, body.permission, now_ms()),
+        )
+        return {"token": token}
+
+
+class InviteIn(BaseModel):
+    email: str
+    permission: str
+
+
+@router.put("/notes/{owner}/{guid}/share/people")
+def share_invite(owner: str, guid: str, body: InviteIn, user: User = Depends(current_user), c: sqlite3.Connection = Depends(conn)):
+    """사람 초대 또는 권한 바꾸기"""
+    owner, guid = check_guid(owner), check_guid(guid)
+    em = body.email.strip().lower()
+    if body.permission not in PERSON:
+        raise HTTPException(422, f"알 수 없는 권한: {body.permission}")
+    with db.write(c):
+        require(c, owner, guid, user, ("owner", "full"))
+        if not EMAIL_RE.match(em) or len(em) > 320:
+            raise HTTPException(422, "이메일 주소가 올바르지 않습니다.")
+        if em == owner_email(c, owner):
+            raise HTTPException(422, "노트 주인은 초대할 수 없습니다.")
+        exists = c.execute("select 1 from note_shares where owner_id = ? and note_guid = ? and email = ?", (owner, guid, em)).fetchone()
+        if exists:
+            c.execute("update note_shares set permission = ? where owner_id = ? and note_guid = ? and email = ?", (body.permission, owner, guid, em))
+        else:
+            count = c.execute("select count(*) from note_shares where owner_id = ? and note_guid = ?", (owner, guid)).fetchone()[0]
+            if count >= MAX_PEOPLE:
+                raise HTTPException(422, f"한 노트는 {MAX_PEOPLE}명까지 공유할 수 있습니다.")
+            c.execute(
+                "insert into note_shares (owner_id, note_guid, email, permission, invited_by, created_at) values (?, ?, ?, ?, ?, ?)",
+                (owner, guid, em, body.permission, user.id, now_ms()),
+            )
+    return {"ok": True}
+
+
+@router.delete("/notes/{owner}/{guid}/share/people")
+def share_remove(owner: str, guid: str, email: str, user: User = Depends(current_user), c: sqlite3.Connection = Depends(conn)):
+    """공유 끊기 (설정 권한이 있거나, 받은 사람이 스스로 나갈 때)"""
+    owner, guid = check_guid(owner), check_guid(guid)
+    em = email.strip().lower()
+    with db.write(c):
+        a = access(c, owner, guid, user)
+        if a is None or (a not in ("owner", "full") and em != user.confirmed_email):
+            raise HTTPException(403, NO_PERMISSION)
+        c.execute("delete from note_shares where owner_id = ? and note_guid = ? and email = ?", (owner, guid, em))
+    return {"ok": True}
+
+
+@router.get("/shares/mine")
+def my_shared(user: User = Depends(current_user), c: sqlite3.Connection = Depends(conn)):
+    """내가 공유해 둔 노트 guid 목록 (노트 화면에 '공유 중' 표시용)"""
+    rows = c.execute(
+        "select note_guid from note_shares where owner_id = ?1 union select note_guid from note_links where owner_id = ?1", (user.id,)
+    ).fetchall()
+    return [r[0] for r in rows]
+
+
+# ───── 받은 사람 ─────
+
+
+@router.get("/shares/with-me")
+def shared_with_me(user: User = Depends(current_user), c: sqlite3.Connection = Depends(conn)):
+    """나와 공유된 노트 목록 (휴지통에 들어간 노트는 빼고)"""
+    em = user.confirmed_email
+    if em is None:
+        return []
+    rows = c.execute(
+        """
+        select s.owner_id, u.email as owner_email, s.note_guid, s.permission, e.data
+          from note_shares s
+          join sync_entities e on e.user_id = s.owner_id and e.kind = 'note' and e.guid = s.note_guid
+          join users u on u.id = s.owner_id
+         where s.email = ? and s.owner_id <> ?
+        """,
+        (em, user.id),
+    ).fetchall()
+    out = []
+    for r in rows:
+        d = json.loads(r["data"])
+        if not is_active(d):
+            continue
+        out.append({
+            "owner": r["owner_id"], "ownerEmail": r["owner_email"], "guid": r["note_guid"], "permission": r["permission"],
+            "title": d.get("title"), "updated": d.get("updated"), "snippet": (d.get("contentText") or "")[:200],
+        })
+    out.sort(key=lambda x: x["updated"] or 0, reverse=True)
+    return out
+
+
+@router.get("/notes/{owner}/{guid}")
+def shared_get(owner: str, guid: str, user: User = Depends(current_user), c: sqlite3.Connection = Depends(conn)):
+    owner, guid = check_guid(owner), check_guid(guid)
+    with db.read(c):
+        a = require(c, owner, guid, user, ("owner", "full", "modify", "read"))
+        row = note_row(c, owner, guid)
+        return {"permission": a, "ownerEmail": owner_email(c, owner), "note": public_view(row["data"], row["usn"])}
+
+
+class SaveIn(BaseModel):
+    patch: Any
+    expectedUsn: int
+
+
+@router.put("/notes/{owner}/{guid}")
+def shared_save(owner: str, guid: str, body: SaveIn, user: User = Depends(current_user), c: sqlite3.Connection = Depends(conn), s: Settings = Depends(settings)):
+    owner, guid = check_guid(owner), check_guid(guid)
+    with db.write(c):
+        require(c, owner, guid, user, ("owner", "full", "modify"))
+        return apply_patch(c, s, owner, guid, body.patch, body.expectedUsn, user.confirmed_email or "공유받은 사람")
+
+
+# ───── 링크 방문자 (로그인 없이) ─────
+
+LINK_GONE = "링크가 없거나 공유가 꺼졌습니다."
+
+
+@router.get("/public/{token}")
+def public_get(token: str, c: sqlite3.Connection = Depends(conn)):
+    with db.read(c):
+        link = c.execute("select owner_id, note_guid, permission from note_links where token = ?", (token,)).fetchone()
+        row = link and note_row(c, link["owner_id"], link["note_guid"])
+        if not row or not is_active(json.loads(row["data"])):
+            raise HTTPException(404, LINK_GONE)
+        view = public_view(row["data"], row["usn"])
+    view.pop("lastEditedBy")  # 링크 방문자에게는 함께 고친 사람의 이메일을 보이지 않는다
+    return {"permission": link["permission"], "note": view}
+
+
+@router.put("/public/{token}")
+def public_save(token: str, body: SaveIn, user: User | None = Depends(lenient_user), c: sqlite3.Connection = Depends(conn), s: Settings = Depends(settings)):
+    with db.write(c):
+        link = c.execute("select owner_id, note_guid, permission from note_links where token = ?", (token,)).fetchone()
+        if link is None:
+            raise HTTPException(404, LINK_GONE)
+        if link["permission"] != "edit":
+            raise HTTPException(403, "보기만 할 수 있는 링크입니다.")
+        editor = (user.confirmed_email if user else None) or "링크로 연 사람"
+        return apply_patch(c, s, link["owner_id"], link["note_guid"], body.patch, body.expectedUsn, editor)

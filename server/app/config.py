@@ -1,0 +1,60 @@
+"""환경 변수로 받는 설정. 모두 기본값이 있어 아무것도 안 넣어도 뜬다."""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+
+def _bool(name: str, default: bool) -> bool:
+    v = os.environ.get(name)
+    if v is None or v == "":
+        return default
+    return v.strip().lower() in ("1", "true", "yes", "on")
+
+
+@dataclass(frozen=True)
+class Settings:
+    # SQLite 파일 위치. Docker에서는 /data 볼륨에 둔다.
+    database: Path = field(default_factory=lambda: Path(os.environ.get("NOTE_DB", "./data/note.db")))
+    # 앱 주소. 확인·재설정 메일의 링크가 이 주소로 돌아온다. 비우면 요청이 들어온 주소를 쓴다.
+    public_url: str = field(default_factory=lambda: os.environ.get("NOTE_PUBLIC_URL", "").rstrip("/"))
+    # 빌드한 프런트(dist) 위치. 있으면 같은 주소에서 화면도 내준다.
+    static_dir: Path | None = field(default_factory=lambda: Path(p) if (p := os.environ.get("NOTE_STATIC_DIR")) else None)
+    # 새 가입 허용 (혼자 또는 가족만 쓸 거면 계정을 만든 뒤 false로)
+    allow_signup: bool = field(default_factory=lambda: _bool("NOTE_ALLOW_SIGNUP", True))
+    # 메일 확인 없이 가입한 이메일을 '확인됨'으로 둔다. 가입을 믿을 만한 사람만 할 수 있을 때만 켜세요.
+    auto_confirm: bool = field(default_factory=lambda: _bool("NOTE_AUTO_CONFIRM_EMAIL", False))
+    # 개발용: 다른 주소(Vite 개발 서버 등)에서 부르는 것을 허용할 출처, 쉼표로 구분
+    cors_origins: tuple[str, ...] = field(
+        default_factory=lambda: tuple(o.strip() for o in os.environ.get("NOTE_CORS_ORIGINS", "").split(",") if o.strip())
+    )
+    # 로그인·메일 요청 횟수 제한 (테스트에서만 끈다)
+    rate_limit: bool = field(default_factory=lambda: _bool("NOTE_RATE_LIMIT", True))
+    # 첨부 파일을 둘 폴더. 비우면 DB 파일 옆의 files/ (Docker에서는 /data/files)
+    files_dir: Path | None = field(default_factory=lambda: Path(p) if (p := os.environ.get("NOTE_FILES_DIR")) else None)
+    # 첨부 파일 하나의 최대 크기(MB). 화면의 한도(25 MB)와 맞춘다.
+    max_file_mb: int = field(default_factory=lambda: int(os.environ.get("NOTE_MAX_FILE_MB", "25")))
+    # 계정 하나가 쓸 수 있는 첨부 용량(MB). 0이면 제한 없음(디스크가 허락하는 만큼).
+    user_quota_mb: int = field(default_factory=lambda: int(os.environ.get("NOTE_USER_QUOTA_MB", "0")))
+    # 노트 기록: 같은 노트는 이 간격(분)마다 한 번만 이전 버전을 남긴다. 0이면 고칠 때마다.
+    version_minutes: int = field(default_factory=lambda: int(os.environ.get("NOTE_VERSION_MINUTES", "10")))
+    # 노트 하나에 남길 이전 버전 수. 0이면 노트 기록을 끈다.
+    version_keep: int = field(default_factory=lambda: int(os.environ.get("NOTE_VERSION_KEEP", "50")))
+    # 로그인 유지 기간(일). 쓸 때마다 연장된다.
+    session_days: int = field(default_factory=lambda: int(os.environ.get("NOTE_SESSION_DAYS", "60")))
+
+    # 메일 (SMTP). 비우면 메일 대신 서버 로그에 링크를 남긴다.
+    smtp_host: str = field(default_factory=lambda: os.environ.get("SMTP_HOST", ""))
+    smtp_port: int = field(default_factory=lambda: int(os.environ.get("SMTP_PORT", "587")))
+    smtp_user: str = field(default_factory=lambda: os.environ.get("SMTP_USER", ""))
+    smtp_password: str = field(default_factory=lambda: os.environ.get("SMTP_PASSWORD", ""))
+    smtp_from: str = field(default_factory=lambda: os.environ.get("SMTP_FROM", "") or os.environ.get("SMTP_USER", ""))
+    # starttls(587) / ssl(465) / none
+    smtp_security: str = field(default_factory=lambda: os.environ.get("SMTP_SECURITY", "starttls").lower())
+    # 테스트·점검용: 보낸 메일을 이 파일에 한 줄씩(JSON) 남긴다
+    mail_outbox: Path | None = field(default_factory=lambda: Path(p) if (p := os.environ.get("NOTE_MAIL_OUTBOX")) else None)
+
+
+def load() -> Settings:
+    return Settings()

@@ -139,7 +139,7 @@ export function NoteList({ view, selected, onSelect, sort, setSort, mode, setMod
         {notes.length === 0 && (
           <div className="col-span-2 mt-16 px-6 text-center">
             <p className="text-[14px] font-semibold text-ink">{view.type === 'trash' ? '휴지통이 비어 있습니다' : view.type === 'search' ? '찾는 노트가 없습니다' : '첫 노트를 만들어 보세요'}</p>
-            {view.type === 'search' && <p className="mt-2 text-[12px] leading-5 text-ink-2">intitle: notebook: stack: tag: created:day-7 todo:false any: "구절" -제외 단어*</p>}
+            {view.type === 'search' && <p className="mt-2 text-[12px] leading-5 text-ink-2">intitle: notebook: stack: tag: created:day-7 todo:false resource:image/* any: "구절" -제외 단어* (A OR B) NOT</p>}
             {view.type !== 'search' && view.type !== 'trash' && (
               <button onClick={onNewNote} className="mt-4 inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-[13px] font-semibold text-on-primary">
                 <Plus size={15} strokeWidth={2.5} /> 새 노트

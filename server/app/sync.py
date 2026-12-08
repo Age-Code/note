@@ -1,0 +1,154 @@
+"""USN 동기화 API (구현 명세 ① §7). 클라이언트의 SyncServer 인터페이스와 1:1로 맞춘다.
+
+GET    /api/sync/state                         getSyncState
+GET    /api/sync/chunk?afterUsn=&maxEntries=   getFilteredSyncChunk
+PUT    /api/sync/{kind}/{guid}                 서버 USN이 expectedUsn과 같을 때만 저장, 아니면 서버본을 돌려준다
+DELETE /api/sync/{kind}/{guid}                 영구 삭제 (다른 기기가 지우도록 USN과 함께 남긴다)
+"""
+from __future__ import annotations
+
+import json
+import sqlite3
+import uuid
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+
+from . import db, history
+from .config import Settings
+from .deps import User, conn, current_user, settings
+from .security import now_ms
+
+router = APIRouter(prefix="/api/sync")
+
+KINDS = ("note", "notebook", "tag", "search")
+MAX_ENTITY_BYTES = 12 * 1024 * 1024
+
+
+def check_kind(kind: str) -> str:
+    if kind not in KINDS:
+        raise HTTPException(422, f"알 수 없는 종류: {kind}")
+    return kind
+
+
+def check_guid(guid: str) -> str:
+    try:
+        return str(uuid.UUID(guid))
+    except ValueError:
+        raise HTTPException(422, "guid 형식이 올바르지 않습니다.") from None
+
+
+def bump_usn(c: sqlite3.Connection, user_id: str) -> int:
+    """사용자의 updateCount를 1 올리고 새 USN을 돌려준다. 쓰기 트랜잭션 안에서만 부른다."""
+    c.execute("insert into sync_accounts (user_id) values (?) on conflict (user_id) do nothing", (user_id,))
+    return c.execute(
+        "update sync_accounts set update_count = update_count + 1 where user_id = ? returning update_count", (user_id,)
+    ).fetchone()[0]
+
+
+def with_usn(data: str, usn: int) -> dict[str, Any]:
+    d = json.loads(data)
+    d["usn"] = usn
+    d["dirty"] = False
+    return d
+
+
+def delete_shares(c: sqlite3.Connection, owner_id: str, guid: str) -> None:
+    c.execute("delete from note_shares where owner_id = ? and note_guid = ?", (owner_id, guid))
+    c.execute("delete from note_links where owner_id = ? and note_guid = ?", (owner_id, guid))
+
+
+@router.get("/state")
+def state(user: User = Depends(current_user), c: sqlite3.Connection = Depends(conn)):
+    row = c.execute("select update_count, full_sync_before from sync_accounts where user_id = ?", (user.id,)).fetchone()
+    return {
+        "currentTime": now_ms(),
+        "updateCount": row["update_count"] if row else 0,
+        "fullSyncBefore": row["full_sync_before"] if row else 0,
+    }
+
+
+@router.get("/chunk")
+def chunk(afterUsn: int = 0, maxEntries: int = 100, user: User = Depends(current_user), c: sqlite3.Connection = Depends(conn)):
+    lim = min(max(maxEntries, 1), 500)
+    with db.read(c):
+        total = c.execute("select update_count from sync_accounts where user_id = ?", (user.id,)).fetchone()
+        rows = c.execute(
+            """
+            select * from (
+              select usn, kind, guid, data from sync_entities where user_id = ?1 and usn > ?2
+              union all
+              select usn, kind, guid, null from sync_expunged where user_id = ?1 and usn > ?2
+            ) order by usn limit ?3
+            """,
+            (user.id, afterUsn, lim),
+        ).fetchall()
+    items = [{"kind": r["kind"], "entity": with_usn(r["data"], r["usn"])} for r in rows if r["data"] is not None]
+    expunged = [{"kind": r["kind"], "guid": r["guid"], "usn": r["usn"]} for r in rows if r["data"] is None]
+    return {
+        "chunkHighUSN": rows[-1]["usn"] if rows else afterUsn,
+        "updateCount": total["update_count"] if total else 0,
+        "items": items,
+        "expunged": expunged,
+    }
+
+
+class UploadIn(BaseModel):
+    entity: dict[str, Any]
+    expectedUsn: int
+
+
+@router.put("/{kind}/{guid}")
+def upload(kind: str, guid: str, body: UploadIn, user: User = Depends(current_user), c: sqlite3.Connection = Depends(conn), s: Settings = Depends(settings)):
+    check_kind(kind)
+    guid = check_guid(guid)
+    entity = {k: v for k, v in body.entity.items() if k not in ("usn", "dirty")}
+    if str(entity.get("guid", "")).lower() != guid:
+        raise HTTPException(422, "주소의 guid와 내용의 guid가 다릅니다.")
+    entity["guid"] = guid
+    data = json.dumps(entity, ensure_ascii=False, separators=(",", ":"))
+    if len(data.encode()) > MAX_ENTITY_BYTES:
+        raise HTTPException(413, "노트가 너무 큽니다.")
+    with db.write(c):
+        cur = c.execute(
+            "select usn, data from sync_entities where user_id = ? and kind = ? and guid = ?", (user.id, kind, guid)
+        ).fetchone()
+        if cur is not None and cur["usn"] != body.expectedUsn:
+            return {"ok": False, "server": with_usn(cur["data"], cur["usn"])}
+        if kind == "note" and cur is not None:
+            history.record(c, s, user.id, guid, cur["data"], cur["usn"], entity)
+        n = bump_usn(c, user.id)
+        c.execute(
+            "insert into sync_entities (user_id, kind, guid, usn, data) values (?, ?, ?, ?, ?)"
+            " on conflict (user_id, kind, guid) do update set usn = excluded.usn, data = excluded.data",
+            (user.id, kind, guid, n, data),
+        )
+        # 다른 기기에서 지운 뒤 이 기기에서 고친 것이면 되살린다
+        c.execute("delete from sync_expunged where user_id = ? and kind = ? and guid = ?", (user.id, kind, guid))
+    return {"ok": True, "usn": n}
+
+
+@router.delete("/{kind}/{guid}")
+def expunge(kind: str, guid: str, user: User = Depends(current_user), c: sqlite3.Connection = Depends(conn), s: Settings = Depends(settings)):
+    check_kind(kind)
+    guid = check_guid(guid)
+    old = c.execute("select data from sync_entities where user_id = ? and kind = ? and guid = ?", (user.id, kind, guid)).fetchone()
+    with db.write(c):
+        n = bump_usn(c, user.id)
+        c.execute("delete from sync_entities where user_id = ? and kind = ? and guid = ?", (user.id, kind, guid))
+        c.execute(
+            "insert into sync_expunged (user_id, kind, guid, usn) values (?, ?, ?, ?)"
+            " on conflict (user_id, kind, guid) do update set usn = excluded.usn",
+            (user.id, kind, guid, n),
+        )
+        if kind == "note":
+            delete_shares(c, user.id, guid)  # 노트를 영구 삭제하면 공유도 함께 지운다
+            history.forget(c, user.id, guid)  # 노트 기록도
+        if kind == "notebook":
+            c.execute("delete from notebook_shares where owner_id = ? and notebook_guid = ?", (user.id, guid))
+    if kind == "note" and old is not None:
+        from .files import gc_user, referenced_in  # files가 sync를 불러오므로 여기서
+
+        gc_user(c, s, user.id, only=referenced_in(old["data"]))  # 다른 노트에 없는 첨부는 디스크에서도 지운다
+    return {"usn": n}

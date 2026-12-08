@@ -10,7 +10,7 @@ export interface MenuItem {
 }
 
 /** ··· 버튼 + 팝오버 (명세 ④: bg 편집기색, radius 12, 패딩 8, 항목 14/500) */
-export function Menu({ items, trigger, align = 'right', label = '더보기' }: { items: MenuItem[]; trigger?: ReactNode; align?: 'left' | 'right'; label?: string }) {
+export function Menu({ items, trigger, align = 'right', label = '더보기', up = false }: { items: MenuItem[]; trigger?: ReactNode; align?: 'left' | 'right'; label?: string; up?: boolean }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -40,7 +40,7 @@ export function Menu({ items, trigger, align = 'right', label = '더보기' }: {
       {open && (
         <div
           role="menu"
-          className={`absolute top-8 z-30 min-w-[200px] rounded-xl border border-line bg-editor p-2 shadow-pop ${align === 'right' ? 'right-0' : 'left-0'}`}
+          className={`absolute ${up ? 'bottom-8' : 'top-8'} z-30 min-w-[200px] rounded-xl border border-line bg-editor p-2 shadow-pop ${align === 'right' ? 'right-0' : 'left-0'}`}
         >
           {items.map((it, i) => (
             <div key={i}>

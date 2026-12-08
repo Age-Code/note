@@ -1,11 +1,13 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useState, type ReactNode, forwardRef } from 'react';
-import { BookOpen, ChevronDown, ChevronRight, FileText, Hash, Layers, Moon, PanelLeftClose, PanelLeftOpen, Plus, Search, Star, Sun, Trash2, X } from 'lucide-react';
+import { ArrowDownUp, BookOpen, ChevronDown, ChevronRight, FileText, Hash, Layers, Moon, PanelLeftClose, PanelLeftOpen, Plus, Search, Star, Sun, Trash2, Users, X } from 'lucide-react';
 import { db } from '../db/db';
 import { repo } from '../db/repo';
 import type { Notebook, Shortcut, Tag } from '../core/types';
 import { useDialogs, useSafe } from './dialogs';
 import { Menu } from './Menu';
+import { AccountBar, type Account } from './Account';
+import { exportNotesToEnex, importEnex } from '../db/enexIO';
 import type { View } from './view';
 
 interface Props {
@@ -17,9 +19,12 @@ interface Props {
   query: string;
   setQuery(q: string): void;
   onCollapse(): void;
+  account: Account;
+  /** 로그인했을 때만: 노트북 공유 */
+  notebookShare?: { isShared(guid: string): boolean; open(nb: Notebook): void };
 }
 
-export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ view, setView, onNewNote, theme, toggleTheme, query, setQuery, onCollapse }, searchRef) {
+export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ view, setView, onNewNote, theme, toggleTheme, query, setQuery, onCollapse, account, notebookShare }, searchRef) {
   const notebooks = useLiveQuery(() => db.notebooks.orderBy('name').toArray(), []) ?? [];
   const tags = useLiveQuery(() => db.tags.orderBy('name').toArray(), []) ?? [];
   const searches = useLiveQuery(() => db.searches.orderBy('name').toArray(), []) ?? [];
@@ -32,8 +37,28 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
   }, []);
   const shortcuts = useLiveQuery(() => repo.getShortcuts(), []) ?? [];
   const notes = useLiveQuery(() => db.notes.filter((n) => n.active).toArray(), []) ?? [];
-  const { prompt, confirm } = useDialogs();
+  const { prompt, confirm, toast } = useDialogs();
   const safe = useSafe();
+
+  const importFile = () => {
+    const input = Object.assign(document.createElement('input'), { type: 'file', accept: '.enex,application/enex+xml,application/xml,text/xml', multiple: true });
+    input.onchange = async () => {
+      for (const f of [...(input.files ?? [])]) {
+        toast(`'${f.name}' 가져오는 중…`);
+        const r = await safe(async () => importEnex(await f.text(), f.name));
+        if (r) {
+          toast(`노트 ${r.notes.toLocaleString('ko-KR')}개${r.files ? `, 첨부 ${r.files.toLocaleString('ko-KR')}개` : ''}를 '${r.notebookName}' 노트북으로 가져왔습니다.`);
+          setView({ type: 'notebook', guid: r.notebookGuid });
+        }
+      }
+    };
+    input.click();
+  };
+  const exportAll = async () => {
+    const all = await db.notes.filter((n) => n.active).primaryKeys();
+    if (!all.length) return toast('내보낼 노트가 없습니다.');
+    await safe(() => exportNotesToEnex(all, `note-전체-${new Date().toISOString().slice(0, 10)}`));
+  };
 
   const stacks = new Map<string, Notebook[]>();
   const loose: Notebook[] = [];
@@ -49,6 +74,12 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
     { label: nb.stack ? '스택 바꾸기·빼기' : '스택에 넣기', onSelect: async () => { const s = await prompt({ title: '스택', label: '스택 이름 (비우면 스택에서 뺌)', initial: nb.stack ?? '' }); if (s != null) safe(() => repo.setNotebookStack(nb.guid, s)); } },
     { label: '기본 노트북으로 지정', disabled: nb.isDefault, onSelect: () => safe(() => repo.setDefaultNotebook(nb.guid)) },
     { label: hasShortcut(shortcuts, 'notebook', nb.guid) ? '바로가기에서 빼기' : '바로가기에 추가', onSelect: () => safe(() => repo.toggleShortcut({ kind: 'notebook', id: nb.guid })) },
+    ...(notebookShare ? [{ label: notebookShare.isShared(nb.guid) ? '노트북 공유 설정' : '노트북 공유', onSelect: () => notebookShare.open(nb) }] : []),
+    { label: 'ENEX로 내보내기', onSelect: async () => {
+      const guids = await db.notes.where('notebookGuid').equals(nb.guid).filter((n) => n.active).primaryKeys();
+      if (!guids.length) return toast('이 노트북에 노트가 없습니다.');
+      await safe(() => exportNotesToEnex(guids, nb.name));
+    } },
     { label: '노트북 삭제', danger: true, separatorBefore: true, onSelect: async () => {
       if (await confirm({ title: `'${nb.name}' 삭제`, body: '노트북 안의 노트는 휴지통으로 이동합니다.', confirmText: '삭제', danger: true })) {
         await safe(() => repo.deleteNotebook(nb.guid));
@@ -157,12 +188,12 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
             <div key={stack}>
               <NavItem depth={1} icon={<Layers size={14} />} label={stack} active={isActive({ type: 'stack', name: stack })} onClick={() => setView({ type: 'stack', name: stack })} />
               {nbs.map((nb) => (
-                <NavItem key={nb.guid} depth={2} label={nb.name + (nb.isDefault ? ' (기본)' : '')} count={counts?.byNb.get(nb.guid)} active={isActive({ type: 'notebook', guid: nb.guid })} onClick={() => setView({ type: 'notebook', guid: nb.guid })} menu={notebookMenu(nb)} />
+                <NavItem key={nb.guid} depth={2} icon={notebookShare?.isShared(nb.guid) ? <Users size={13} aria-label="공유 중" /> : undefined} label={nb.name + (nb.isDefault ? ' (기본)' : '')} count={counts?.byNb.get(nb.guid)} active={isActive({ type: 'notebook', guid: nb.guid })} onClick={() => setView({ type: 'notebook', guid: nb.guid })} menu={notebookMenu(nb)} />
               ))}
             </div>
           ))}
           {loose.map((nb) => (
-            <NavItem key={nb.guid} depth={1} label={nb.name + (nb.isDefault ? ' (기본)' : '')} count={counts?.byNb.get(nb.guid)} active={isActive({ type: 'notebook', guid: nb.guid })} onClick={() => setView({ type: 'notebook', guid: nb.guid })} menu={notebookMenu(nb)} />
+            <NavItem key={nb.guid} depth={1} icon={notebookShare?.isShared(nb.guid) ? <Users size={13} aria-label="공유 중" /> : undefined} label={nb.name + (nb.isDefault ? ' (기본)' : '')} count={counts?.byNb.get(nb.guid)} active={isActive({ type: 'notebook', guid: nb.guid })} onClick={() => setView({ type: 'notebook', guid: nb.guid })} menu={notebookMenu(nb)} />
           ))}
         </Group>
 
@@ -183,11 +214,22 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
         )}
 
         <div className="mt-2">
+          {account.kind === 'user' && <NavItem icon={<Users size={16} />} label="나와 공유됨" active={isActive({ type: 'shared' })} onClick={() => setView({ type: 'shared' })} />}
           <NavItem icon={<Trash2 size={16} />} label="휴지통" count={counts?.trash || undefined} active={isActive({ type: 'trash' })} onClick={() => setView({ type: 'trash' })} />
+          <NavItem
+            icon={<ArrowDownUp size={16} />}
+            label="가져오기·내보내기"
+            active={false}
+            onClick={importFile}
+            menu={[
+              { label: 'ENEX 파일 가져오기…', onSelect: importFile },
+              { label: '모든 노트 ENEX로 내보내기', onSelect: exportAll },
+            ]}
+          />
         </div>
       </nav>
 
-      <div className="mt-auto px-2 pt-4 text-[11px] leading-4 text-ink-3">이 브라우저에 저장됩니다</div>
+      <AccountBar account={account} />
     </aside>
   );
 });

@@ -1,0 +1,17 @@
+# 라즈베리파이에서: docker compose up -d --build
+# 설정은 server/.env (server/.env.example을 복사). 데이터는 note-data 볼륨(/data/note.db)에 남는다.
+services:
+  note:
+    build: .
+    image: note-server
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    env_file:
+      - path: server/.env
+        required: false
+    volumes:
+      - note-data:/data
+
+volumes:
+  note-data:

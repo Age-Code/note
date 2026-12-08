@@ -1,0 +1,106 @@
+/**
+ * 자체 서버(server/, FastAPI) 호출. 화면과 무관해서 브라우저와 테스트(Node)에서 같은 코드를 쓴다.
+ * 오류는 서버가 준 한국어 문구(detail)와 HTTP 상태를 담은 ApiError로 던진다.
+ */
+export type Http = (method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown) => Promise<unknown>;
+
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+export interface HttpOptions {
+  /** 서버 주소. 빈 문자열이면 화면과 같은 주소 */
+  baseUrl: string;
+  /** 로그인 토큰 (없으면 로그인하지 않은 요청) */
+  token?: () => string | null;
+  /** 로그인했는데 401(만료·로그아웃됨)이 오면 */
+  onUnauthorized?: () => void;
+  fetch?: typeof fetch;
+  timeoutMs?: number;
+}
+
+export function createHttp(o: HttpOptions): Http {
+  const f = o.fetch ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
+  return async (method, path, body) => {
+    const token = o.token?.() ?? null;
+    const headers: Record<string, string> = {};
+    if (body !== undefined) headers['content-type'] = 'application/json';
+    if (token) headers.authorization = `Bearer ${token}`;
+    let res: Response;
+    try {
+      res = await f(`${o.baseUrl}${path}`, {
+        method,
+        headers,
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: AbortSignal.timeout(o.timeoutMs ?? 60_000),
+      });
+    } catch {
+      throw new ApiError('서버에 연결하지 못했습니다. 인터넷 연결을 확인하세요.', 0);
+    }
+    const text = await res.text();
+    let data: unknown = null;
+    try {
+      data = text ? JSON.parse(text) : null;
+    } catch {
+      data = null;
+    }
+    if (!res.ok) {
+      if (res.status === 401 && token) o.onUnauthorized?.();
+      const detail = data && typeof data === 'object' && 'detail' in data && typeof data.detail === 'string' ? data.detail : null;
+      throw new ApiError(detail ?? `서버 오류 (${res.status})`, res.status);
+    }
+    return data;
+  };
+}
+
+export const seg = (s: string) => encodeURIComponent(s);
+
+/** 파일(바이트) 주고받기 — 첨부용. JSON이 아니라서 따로 둔다. */
+export interface BinHttp {
+  put(path: string, data: ArrayBuffer | Uint8Array, mime: string): Promise<void>;
+  /** 없으면(404) null */
+  get(path: string): Promise<{ data: ArrayBuffer; mime: string } | null>;
+}
+
+export function createBinHttp(o: HttpOptions): BinHttp {
+  const f = o.fetch ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
+  const call = async (method: 'GET' | 'PUT', path: string, body?: ArrayBuffer | Uint8Array, mime?: string) => {
+    const token = o.token?.() ?? null;
+    const headers: Record<string, string> = {};
+    if (mime) headers['content-type'] = mime;
+    if (token) headers.authorization = `Bearer ${token}`;
+    let res: Response;
+    try {
+      res = await f(`${o.baseUrl}${path}`, { method, headers, body: body as BodyInit | undefined, signal: AbortSignal.timeout(o.timeoutMs ?? 120_000) });
+    } catch {
+      throw new ApiError('서버에 연결하지 못했습니다. 인터넷 연결을 확인하세요.', 0);
+    }
+    return { res, token };
+  };
+  const fail = async (res: Response, token: string | null) => {
+    if (res.status === 401 && token) o.onUnauthorized?.();
+    let detail: string | null = null;
+    try {
+      const j = (await res.json()) as { detail?: unknown };
+      if (typeof j.detail === 'string') detail = j.detail;
+    } catch {
+      /* 본문 없음 */
+    }
+    throw new ApiError(detail ?? `서버 오류 (${res.status})`, res.status);
+  };
+  return {
+    async put(path, data, mime) {
+      const { res, token } = await call('PUT', path, data, mime || 'application/octet-stream');
+      if (!res.ok) await fail(res, token);
+    },
+    async get(path) {
+      const { res, token } = await call('GET', path);
+      if (res.status === 404) return null;
+      if (!res.ok) await fail(res, token);
+      return { data: await res.arrayBuffer(), mime: res.headers.get('content-type') ?? 'application/octet-stream' };
+    },
+  };
+}

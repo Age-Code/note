@@ -1,0 +1,190 @@
+# 라즈베리파이에 note 서버 올리기
+
+note 서버는 Python(FastAPI) 프로그램 하나와 SQLite 파일 하나로 돕니다. 화면(웹 앱)도 같은 서버가 내주므로
+라즈베리파이 한 대만 있으면 `http://라즈베리파이주소:8000` 으로 바로 씁니다. 메모리는 40 MB 안팎입니다.
+
+- 권장: Raspberry Pi 4/5, **64비트** Raspberry Pi OS(Bookworm 이상). Pi 3도 64비트 OS면 됩니다.
+- 데이터: `note.db` 파일 하나 (Docker면 `note-data` 볼륨 안 `/data/note.db`)
+
+방법은 둘입니다. 처음이라면 **방법 A(Docker)** 가 가장 간단합니다.
+
+---
+
+## 방법 A. Docker (권장)
+
+### 1. Docker 설치 (한 번만)
+
+```bash
+curl -fsSL https://get.docker.com | sh
+sudo usermod -aG docker $USER   # 다시 로그인하면 sudo 없이 docker 사용
+```
+
+### 2. 코드 받기와 설정
+
+```bash
+git clone https://github.com/Age-Code/evernote.git note
+cd note
+cp server/.env.example server/.env
+nano server/.env      # 필요한 것만 고치기 (아래 '설정' 참고). 그대로 둬도 뜹니다.
+```
+
+### 3. 빌드하고 실행
+
+```bash
+docker compose up -d --build     # 첫 빌드는 Pi 4에서 5~10분
+docker compose logs -f note      # 로그 보기 (Ctrl+C로 나가기)
+```
+
+브라우저에서 `http://<라즈베리파이 IP>:8000` 을 열면 로그인 화면이 나옵니다. IP는 Pi에서 `hostname -I` 로 확인합니다.
+
+### 4. 내 계정 만들기
+
+화면에서 **계정 만들기**로 가입해도 되고, 서버에서 바로 만들어도 됩니다(이메일 확인된 상태로 만들어짐).
+
+```bash
+docker compose exec note python -m app.cli create-user me@example.com
+```
+
+혼자(또는 가족만) 쓸 거면 계정을 다 만든 뒤 `server/.env` 에서 `NOTE_ALLOW_SIGNUP=false` 로 바꾸고 `docker compose up -d` 로 다시 띄우세요. 남이 가입할 수 없게 됩니다.
+
+### 업데이트
+
+```bash
+git pull
+docker compose up -d --build
+```
+
+데이터는 볼륨에 남아 있어 그대로 이어집니다.
+
+---
+
+## 방법 B. Docker 없이 (systemd)
+
+```bash
+sudo apt install -y python3-venv git nodejs npm   # nodejs는 20 이상 필요. 낮으면 NodeSource로 설치
+sudo useradd --system --home /var/lib/note --create-home note
+sudo git clone https://github.com/Age-Code/evernote.git /opt/note
+sudo chown -R $USER /opt/note
+cd /opt/note
+npm ci && npm run build                          # 화면 빌드 → /opt/note/dist
+python3 -m venv venv && venv/bin/pip install -r server/requirements.txt
+cp server/.env.example server/.env && nano server/.env
+sudo cp deploy/note.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now note
+journalctl -u note -f                            # 로그
+```
+
+관리 명령은 같은 DB 위치로 실행합니다.
+
+```bash
+cd /opt/note/server && sudo -u note NOTE_DB=/var/lib/note/note.db ../venv/bin/python -m app.cli list-users
+```
+
+---
+
+## 설정 (`server/.env`)
+
+| 이름 | 기본값 | 설명 |
+|---|---|---|
+| `NOTE_PUBLIC_URL` | (비움) | 앱 주소. 확인·재설정 메일의 링크가 이 주소로 돌아옵니다. **메일 서버를 쓰면 꼭** 넣으세요. 예) `https://note.example.com` |
+| `NOTE_ALLOW_SIGNUP` | `true` | 새 가입 허용 |
+| `NOTE_AUTO_CONFIRM_EMAIL` | `false` | 가입한 이메일을 메일 확인 없이 확인됨으로 둠. 가입을 막았거나 믿는 사람만 쓸 때만 `true` |
+| `NOTE_SESSION_DAYS` | `60` | 로그인 유지 기간(쓸 때마다 연장) |
+| `SMTP_HOST` 등 | (비움) | 메일 서버. 비우면 메일 대신 서버 로그에 링크가 남습니다 |
+| `FORWARDED_ALLOW_IPS` | `127.0.0.1` | 리버스 프록시 주소 (실제 접속 IP를 읽기 위해) |
+
+### 메일을 안 쓸 때 (기본)
+
+메일 서버가 없어도 모든 기능이 됩니다. 확인 메일·비밀번호 재설정 메일은 **서버 로그**에 링크로 찍힙니다.
+
+```bash
+docker compose logs note | grep -A4 "제목:"
+```
+
+로그의 링크를 직접 열거나 그 사람에게 전달하면 됩니다. 아니면 관리 명령으로 바로 처리하세요.
+
+```bash
+docker compose exec note python -m app.cli confirm friend@example.com       # 이메일 확인 처리
+docker compose exec note python -m app.cli set-password me@example.com      # 비밀번호 바꾸기
+```
+
+> 이메일 확인은 **공유받기**에만 필요합니다. 남의 이메일로 가입해 그 사람에게 온 공유를 가로채지 못하게 하려는 것입니다.
+> 로그인·동기화는 확인 전에도 됩니다.
+
+### 메일을 쓸 때 (Gmail 예)
+
+1. 구글 계정 → 보안 → 2단계 인증을 켜고 **앱 비밀번호**를 만듭니다.
+2. `server/.env`:
+
+   ```
+   NOTE_PUBLIC_URL=https://note.example.com
+   SMTP_HOST=smtp.gmail.com
+   SMTP_PORT=587
+   SMTP_SECURITY=starttls
+   SMTP_USER=내주소@gmail.com
+   SMTP_PASSWORD=앱비밀번호16자리
+   ```
+
+3. `docker compose up -d`
+
+---
+
+## 밖에서 접속하기 (HTTPS)
+
+집 안 와이파이에서만 쓸 거면 `http://IP:8000` 으로 충분합니다. 밖에서도 쓰려면 HTTPS가 필요합니다
+(비밀번호가 오가므로 공유기 포트만 열어 `http`로 공개하지 마세요). 셋 중 하나를 고르세요.
+
+1. **Tailscale (가장 쉬움, 나만 쓸 때)**: Pi와 휴대폰·노트북에 Tailscale을 깔면 어디서든 `http://pi이름:8000` 으로 접속됩니다. 공유 링크는 Tailscale에 들어온 사람만 열 수 있습니다.
+2. **Cloudflare Tunnel (도메인이 있을 때, 포트 개방 없이)**: `cloudflared tunnel` 로 `https://note.내도메인` → `http://localhost:8000` 연결. `NOTE_PUBLIC_URL` 을 그 주소로.
+3. **Caddy + 공유기 포트 포워딩 (도메인이 있을 때)**: 공유기에서 80·443 → Pi. Caddy가 인증서를 자동으로 받습니다.
+
+   ```
+   # /etc/caddy/Caddyfile
+   note.example.com {
+       reverse_proxy localhost:8000
+   }
+   ```
+
+---
+
+## 백업
+
+노트는 DB 파일 하나(`/data/note.db`)에, 첨부한 이미지·파일은 `/data/files/` 폴더에 있습니다. 둘 다 챙기세요.
+서버를 멈추지 않고 DB를 파일 하나로 복사하고, 첨부 폴더를 통째로 꺼냅니다.
+
+```bash
+docker compose exec note python -m app.cli backup /data/backup.db
+docker compose cp note:/data/backup.db ./note-backup-$(date +%F).db
+docker compose cp note:/data/files ./note-files-$(date +%F)
+```
+
+첨부는 내용의 MD5로 이름이 붙어 한 번 저장되면 바뀌지 않으므로, 매번 통째로 복사하는 대신 `rsync` 로 새 파일만 옮겨도 됩니다.
+
+매일 하려면 `crontab -e` 에 다음을 넣습니다(경로는 저장소 위치에 맞게).
+
+```
+0 4 * * * cd /home/pi/note && docker compose exec -T note python -m app.cli backup /data/backup.db && docker compose cp note:/data/backup.db /home/pi/note-backups/note-$(date +\%F).db
+```
+
+되돌리기: 서버를 멈추고(`docker compose stop`) 백업 파일을 `/data/note.db` 로, 첨부 폴더를 `/data/files` 로 넣은 뒤 다시 켭니다.
+
+## 첨부 파일
+
+- 파일 하나는 25 MB까지(`NOTE_MAX_FILE_MB`), 계정마다 쓸 수 있는 용량은 기본 무제한입니다(`NOTE_USER_QUOTA_MB`로 제한).
+- 노트 기록(이전 버전)은 DB 안에 남습니다. 같은 노트는 10분 간격(`NOTE_VERSION_MINUTES`), 노트마다 최근 50개(`NOTE_VERSION_KEEP`, 0이면 끔)까지 두고, 이전 버전에 든 첨부는 정리하지 않습니다.
+- 노트를 영구 삭제하면 다른 노트에 없는 첨부는 디스크에서도 지웁니다. 그래도 남은 것(넣었다가 바로 지운 그림 등)은 `gc-files` 명령으로 정리합니다.
+- Caddy·Cloudflare Tunnel 뒤에 둘 때 올리기 크기 제한이 25 MB보다 작지 않은지 확인하세요(둘 다 기본값은 넉넉합니다).
+
+## 관리 명령 모음
+
+```bash
+docker compose exec note python -m app.cli list-users
+docker compose exec note python -m app.cli create-user 이메일
+docker compose exec note python -m app.cli set-password 이메일     # 모든 기기 로그아웃됨
+docker compose exec note python -m app.cli confirm 이메일
+docker compose exec note python -m app.cli delete-user 이메일      # 노트까지 모두 삭제
+docker compose exec note python -m app.cli backup /data/backup.db
+docker compose exec note python -m app.cli gc-files               # 어느 노트에도 없는 첨부 정리
+```
+
+API 문서는 서버의 `/api/docs` 에서 볼 수 있습니다.

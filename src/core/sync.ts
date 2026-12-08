@@ -4,7 +4,7 @@
  * 로컬에서 바뀐(dirty) 객체는 '기대 USN'과 함께 올린다. 서버가 먼저 바뀌었으면 서버본을 유지하고
  * 로컬 노트는 conflictSourceNoteGuid를 단 새 노트로 남긴다(절대 덮어쓰지 않음).
  *
- * 1단계에서는 MemorySyncServer로 프로토콜을 검증하고, 서버(Supabase)는 같은 인터페이스로 붙인다.
+ * 1단계에서는 MemorySyncServer로 프로토콜을 검증하고, 자체 서버(server/, HttpSyncServer)도 같은 인터페이스로 붙인다.
  */
 import type { EntityKind, Guid, Note, Notebook, SavedSearch, Tag } from './types';
 import { newGuid } from './id';
@@ -50,12 +50,18 @@ export interface SyncStore {
   dirty(): Promise<{ kind: EntityKind; entity: AnyEntity }[]>;
   /** 서버본으로 덮어쓰고 dirty=false */
   putClean(kind: EntityKind, entity: AnyEntity): Promise<void>;
+  /**
+   * 올리기 성공 표시. 올리는 사이에 사용자가 또 고쳤으면 그 변경을 덮지 않고 usn만 갱신해 dirty로 남긴다.
+   */
+  markUploaded(kind: EntityKind, sent: AnyEntity, usn: number): Promise<void>;
   /** 새 로컬 노트 추가(dirty=true) */
   addLocal(kind: EntityKind, entity: AnyEntity): Promise<void>;
   remove(kind: EntityKind, guid: Guid): Promise<void>;
   /** 로컬에서 영구 삭제해 서버에도 지워야 하는 것 */
   pendingExpunges(): Promise<{ kind: EntityKind; guid: Guid }[]>;
   clearExpunge(kind: EntityKind, guid: Guid): Promise<void>;
+  /** 받기를 마친 뒤, 올리기 전에 로컬을 정리할 기회 (예: 기본 노트북이 둘이 된 경우 합치기) */
+  afterReceive?(): Promise<void>;
 }
 
 export interface SyncReport {
@@ -109,6 +115,7 @@ export async function runSync(store: SyncStore, server: SyncServer, maxEntries =
     afterUSN = chunk.chunkHighUSN;
   }
   let lastUsn = Math.max(afterUSN, state.updateCount);
+  await store.afterReceive?.();
 
   // 2) 영구 삭제 올리기
   for (const e of await store.pendingExpunges()) {
@@ -122,7 +129,7 @@ export async function runSync(store: SyncStore, server: SyncServer, maxEntries =
   for (const { kind, entity } of dirty) {
     const res = await server.upload(kind, { ...entity, dirty: false }, entity.usn);
     if (res.ok) {
-      await store.putClean(kind, { ...entity, usn: res.usn, dirty: false });
+      await store.markUploaded(kind, entity, res.usn);
       lastUsn = Math.max(lastUsn, res.usn);
       report.sent++;
     } else {
@@ -131,7 +138,7 @@ export async function runSync(store: SyncStore, server: SyncServer, maxEntries =
         await store.addLocal('note', copy);
         const up = await server.upload('note', { ...copy, dirty: false }, 0);
         if (up.ok) {
-          await store.putClean('note', { ...copy, usn: up.usn, dirty: false });
+          await store.markUploaded('note', copy, up.usn);
           lastUsn = Math.max(lastUsn, up.usn);
         }
         report.conflicts++;
@@ -178,7 +185,8 @@ export class MemorySyncServer implements SyncServer {
   async upload(kind: EntityKind, entity: AnyEntity, expectedUsn: number): Promise<UploadResult> {
     const cur = this.data.get(this.key(kind, entity.guid));
     const curUsn = cur?.entity.usn ?? 0;
-    if (curUsn !== expectedUsn) return { ok: false, server: structuredClone(cur!.entity) };
+    if (cur && curUsn !== expectedUsn) return { ok: false, server: structuredClone(cur.entity) };
+    this.expunged = this.expunged.filter((e) => !(e.kind === kind && e.guid === entity.guid));
     const usn = ++this.updateCount;
     this.data.set(this.key(kind, entity.guid), { kind, entity: { ...structuredClone(entity), usn, dirty: false } });
     return { ok: true, usn };
@@ -190,4 +198,13 @@ export class MemorySyncServer implements SyncServer {
     this.expunged.push({ kind, guid, usn });
     return usn;
   }
+}
+
+/** usn·dirty를 빼고 같은 내용인지 */
+export function sameContent(a: AnyEntity, b: AnyEntity): boolean {
+  const strip = ({ usn: _u, dirty: _d, ...rest }: AnyEntity) => rest;
+  return stableJson(strip(a)) === stableJson(strip(b));
+}
+function stableJson(v: unknown): string {
+  return JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([p], [q]) => (p < q ? -1 : p > q ? 1 : 0))) : x));
 }

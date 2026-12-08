@@ -89,4 +89,24 @@ describe('USN 동기화', () => {
     expect(r.full).toBe(true);
     expect(r.received).toBe(1);
   });
+
+  it('올리는 사이에 로컬에서 또 고친 내용은 덮어쓰지 않는다', async () => {
+    const server = new MemorySyncServer();
+    const a = new MemorySyncStore();
+    await a.addLocal('notebook', nb('nb1'));
+    await a.addLocal('note', note('n1', '처음'));
+    const upload = server.upload.bind(server);
+    server.upload = async (kind, entity, expected) => {
+      const r = await upload(kind, entity, expected);
+      if (kind === 'note') a.edit('note', 'n1', { title: '올리는 중에 고침' });
+      return r;
+    };
+    await runSync(a, server);
+    const local = (await a.get('note', 'n1')) as Note;
+    expect(local).toMatchObject({ title: '올리는 중에 고침', dirty: true, usn: 2 });
+    server.upload = upload;
+    const r = await runSync(a, server);
+    expect(r.conflicts).toBe(0);
+    expect((await a.get('note', 'n1')) as Note).toMatchObject({ title: '올리는 중에 고침', dirty: false, usn: 3 });
+  });
 });

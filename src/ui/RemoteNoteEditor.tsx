@@ -1,0 +1,242 @@
+/**
+ * 서버에만 있는 노트(나와 공유된 노트, 링크로 연 노트)를 보고 고치는 에디터.
+ * 고치면 0.8초 뒤 USN을 붙여 저장한다. 다른 사람이 먼저 고쳤으면 서버본으로 바꾸고 '내 변경 다시 적용'을 띄운다.
+ * 고치는 중이 아니면, 서버가 바뀌었다고 알려 올 때(실시간) 또는 1분마다 서버본을 다시 읽는다.
+ */
+import { useEditor, EditorContent } from '@tiptap/react';
+import { BubbleMenu } from '@tiptap/react/menus';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Bold, CheckSquare, History, Code, Italic, List, ListOrdered, Paperclip, Quote, Redo2, Strikethrough, Table as TableIcon, Underline as UnderlineIcon, Undo2 } from 'lucide-react';
+import { makePatch, type SaveResult, type SharedNoteView } from '../core/sharing';
+import { noteExtensions, pickFiles, Sep, TB } from './Editor';
+import { insertFiles } from './fileNodes';
+import { remoteFileSource } from './fileSource';
+import { TableBar } from './TableBar';
+import type { FileScope } from '../core/fileApi';
+import { fileApi, openLive } from '../db/server';
+import { useDialogs } from './dialogs';
+import { relTime } from './view';
+import { HistoryDialog } from './HistoryDialog';
+
+const SAVE_DELAY = 800;
+const REFRESH = 60_000;
+
+type Status = 'saved' | 'saving' | 'error';
+
+export function RemoteNoteEditor({
+  note: initial, editable, save, reload, header, files, history,
+}: {
+  /** 노트 기록을 볼 수 있으면 (로그인해서 공유받은 노트) */
+  history?: { owner: string; guid: string };
+  note: SharedNoteView;
+  /** 첨부를 읽고 올릴 곳 (공유받은 노트 / 링크) */
+  files: FileScope;
+  editable: boolean;
+  save(patch: Record<string, unknown>, expectedUsn: number): Promise<SaveResult>;
+  reload(): Promise<SharedNoteView | null>;
+  header?: ReactNode;
+}) {
+  const { toast } = useDialogs();
+  const [note, setNote] = useState(initial);
+  const [title, setTitle] = useState(initial.title);
+  const [status, setStatus] = useState<Status>('saved');
+  const usn = useRef(initial.usn);
+  const pending = useRef<{ title?: string; content?: unknown }>({});
+  const timer = useRef<number | undefined>(undefined);
+  const busy = useRef(false);
+  const failed = useRef(false);
+
+  const [source] = useState(() => remoteFileSource(fileApi, files, editable));
+  const [showHistory, setShowHistory] = useState(false);
+  const onFileError = (m: string) => toast(m);
+
+  const editor = useEditor({
+    extensions: noteExtensions(editable ? '내용을 입력하세요.' : '', { source, onError: onFileError }),
+    content: initial.content as object,
+    editable,
+    shouldRerenderOnTransaction: true,
+    editorProps: { attributes: { class: 'sn-prose', 'aria-label': '노트 본문' } },
+    onUpdate: ({ editor: ed }) => schedule({ content: ed.getJSON() }),
+  });
+
+  // 타이머 콜백은 첫 렌더의 클로저로 불리므로 에디터는 ref로 본다
+  const edRef = useRef(editor);
+  edRef.current = editor;
+
+  const apply = (n: SharedNoteView) => {
+    const editor = edRef.current;
+    usn.current = n.usn;
+    setNote(n);
+    setTitle(n.title);
+    if (editor && JSON.stringify(editor.getJSON()) !== JSON.stringify(n.content)) editor.commands.setContent(n.content as object, { emitUpdate: false });
+  };
+
+  const flush = async () => {
+    clearTimeout(timer.current);
+    if (busy.current) { timer.current = window.setTimeout(flush, 200); return; }
+    const change = pending.current;
+    if (change.title === undefined && change.content === undefined) return;
+    pending.current = {};
+    busy.current = true;
+    try {
+      const r = await save(makePatch(change), usn.current);
+      failed.current = false;
+      if (r.ok) {
+        usn.current = r.usn;
+        setStatus(Object.keys(pending.current).length ? 'saving' : 'saved');
+      } else {
+        apply(r.note);
+        setStatus('saved');
+        toast('다른 사람이 먼저 고쳐서 최신 내용으로 바꿨습니다.', {
+          label: '내 변경 다시 적용',
+          run: () => {
+            if (change.title !== undefined) setTitle(change.title);
+            if (change.content !== undefined) edRef.current?.commands.setContent(change.content as object, { emitUpdate: false });
+            schedule(change);
+          },
+        });
+      }
+    } catch (e) {
+      pending.current = { ...change, ...pending.current };
+      setStatus('error');
+      // 권한이 없어졌거나 노트·링크가 사라졌으면 다시 시도하지 않는다
+      const code = (e as { code?: string }).code;
+      if (code !== '42501' && code !== 'P0002' && code !== 'P0001') timer.current = window.setTimeout(flush, 5000);
+      if (!failed.current) toast(`저장하지 못했습니다: ${e instanceof Error ? e.message : String(e)}`);
+      failed.current = true;
+    } finally {
+      busy.current = false;
+    }
+  };
+
+  const schedule = (change: { title?: string; content?: unknown }) => {
+    pending.current = { ...pending.current, ...change };
+    setStatus('saving');
+    clearTimeout(timer.current);
+    timer.current = window.setTimeout(flush, SAVE_DELAY);
+  };
+
+  // 떠날 때 저장
+  useEffect(() => {
+    const onHide = () => void flush();
+    window.addEventListener('beforeunload', onHide);
+    return () => {
+      window.removeEventListener('beforeunload', onHide);
+      void flush();
+    };
+  }, []);
+
+  // 다른 사람이 고친 내용 받아 오기: 서버 알림을 받으면 바로, 알림이 끊겼을 때를 대비해 1분마다도
+  const pull = async () => {
+    if (busy.current || Object.keys(pending.current).length) return;
+    try {
+      const n = await reload();
+      if (n && n.usn !== usn.current && !Object.keys(pending.current).length) apply(n);
+    } catch {
+      /* 다음에 다시 */
+    }
+  };
+  const pullRef = useRef(pull);
+  pullRef.current = pull;
+  useEffect(() => {
+    const t = setInterval(() => { if (!document.hidden) void pullRef.current(); }, REFRESH);
+    const path = files.kind === 'shared'
+      ? `/api/notes/${encodeURIComponent(files.owner)}/${encodeURIComponent(files.guid)}/events`
+      : files.kind === 'public' ? `/api/public/${encodeURIComponent(files.token)}/events` : null;
+    const stop = path
+      ? openLive(path, (d) => {
+          if (typeof d.usn === 'number' && d.usn !== usn.current) void pullRef.current();
+        })
+      : () => {};
+    return () => {
+      clearInterval(t);
+      stop();
+    };
+  }, [editor]);
+
+  return (
+    <div className="flex min-w-0 flex-1 flex-col">
+      {header}
+      {editor && editable && (
+        <div className="flex h-10 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-line px-3" role="toolbar" aria-label="서식">
+          <TB label="실행 취소" onClick={() => editor.chain().focus().undo().run()}><Undo2 size={16} /></TB>
+          <TB label="다시 실행" onClick={() => editor.chain().focus().redo().run()}><Redo2 size={16} /></TB>
+          <Sep />
+          <TB label="굵게 (⌘B)" active={editor.isActive('bold')} onClick={() => editor.chain().focus().toggleBold().run()}><Bold size={16} /></TB>
+          <TB label="기울임 (⌘I)" active={editor.isActive('italic')} onClick={() => editor.chain().focus().toggleItalic().run()}><Italic size={16} /></TB>
+          <TB label="밑줄 (⌘U)" active={editor.isActive('underline')} onClick={() => editor.chain().focus().toggleUnderline().run()}><UnderlineIcon size={16} /></TB>
+          <TB label="취소선" active={editor.isActive('strike')} onClick={() => editor.chain().focus().toggleStrike().run()}><Strikethrough size={16} /></TB>
+          <Sep />
+          <TB label="글머리 목록" active={editor.isActive('bulletList')} onClick={() => editor.chain().focus().toggleBulletList().run()}><List size={16} /></TB>
+          <TB label="번호 목록" active={editor.isActive('orderedList')} onClick={() => editor.chain().focus().toggleOrderedList().run()}><ListOrdered size={16} /></TB>
+          <TB label="체크리스트" active={editor.isActive('taskList')} onClick={() => editor.chain().focus().toggleTaskList().run()}><CheckSquare size={16} /></TB>
+          <Sep />
+          <TB label="인용" active={editor.isActive('blockquote')} onClick={() => editor.chain().focus().toggleBlockquote().run()}><Quote size={16} /></TB>
+          <TB label="코드 블록" active={editor.isActive('codeBlock')} onClick={() => editor.chain().focus().toggleCodeBlock().run()}><Code size={16} /></TB>
+          <Sep />
+          <TB label="표 넣기" active={editor.isActive('table')} onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}><TableIcon size={16} /></TB>
+          <TB label="이미지·파일 첨부" onClick={() => pickFiles((fs) => void insertFiles(editor, fs, source, onFileError))}><Paperclip size={16} /></TB>
+        </div>
+      )}
+      {editor && editable && editor.isActive('table') && <TableBar editor={editor} />}
+      <div className="relative flex-1 overflow-y-auto">
+        <div className="mx-auto max-w-[840px] px-[86px] pb-24 pt-6 max-lg:px-6">
+          <div className="mb-1 text-[13px] text-ink-2">
+            {relTime(note.updated)} 수정{note.lastEditedBy ? ` · ${note.lastEditedBy}` : ''}
+          </div>
+          <textarea
+            value={title}
+            readOnly={!editable}
+            rows={1}
+            placeholder="제목"
+            aria-label="노트 제목"
+            onChange={(e) => {
+              const v = e.target.value.replace(/\n/g, '');
+              setTitle(v);
+              schedule({ title: v });
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                editor?.view.focus();
+                editor?.commands.setTextSelection(1);
+              }
+            }}
+            className="mb-2 w-full resize-none bg-transparent py-2 text-[30px] font-semibold leading-10 text-ink outline-none placeholder:text-ink-3"
+          />
+          <EditorContent editor={editor} />
+        </div>
+      </div>
+      {editor && editable && (
+        <BubbleMenu editor={editor} className="flex items-center gap-0.5 rounded-lg bg-editor p-0.5 shadow-pop ring-1 ring-line">
+          <TB label="굵게" active={editor.isActive('bold')} onClick={() => editor.chain().focus().toggleBold().run()}><Bold size={15} /></TB>
+          <TB label="기울임" active={editor.isActive('italic')} onClick={() => editor.chain().focus().toggleItalic().run()}><Italic size={15} /></TB>
+          <TB label="취소선" active={editor.isActive('strike')} onClick={() => editor.chain().focus().toggleStrike().run()}><Strikethrough size={15} /></TB>
+          <TB label="인라인 코드" active={editor.isActive('code')} onClick={() => editor.chain().focus().toggleCode().run()}><Code size={15} /></TB>
+        </BubbleMenu>
+      )}
+      <footer className="flex h-10 shrink-0 items-center justify-end gap-3 border-t border-line px-4 text-[13px] text-ink-3">
+        {history && (
+          <button onClick={() => { void flush(); setShowHistory(true); }} className="mr-auto flex items-center gap-1.5 rounded-md px-2 py-1 text-ink-2 hover:bg-surface">
+            <History size={14} /> 노트 기록
+          </button>
+        )}
+        <span role="status">{!editable ? '보기 전용' : status === 'saving' ? '저장 중…' : status === 'error' ? '저장 실패 · 다시 시도합니다' : '저장됨'}</span>
+      </footer>
+      {showHistory && history && (
+        <HistoryDialog
+          owner={history.owner}
+          guid={history.guid}
+          source={source}
+          canRestore={editable}
+          onClose={() => setShowHistory(false)}
+          onRestore={(v) => {
+            setTitle(v.title);
+            edRef.current?.commands.setContent((v.content ?? { type: 'doc', content: [] }) as object, { emitUpdate: false });
+            schedule({ title: v.title, content: v.content });
+          }}
+        />
+      )}
+    </div>
+  );
+}
