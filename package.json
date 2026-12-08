@@ -12,7 +12,8 @@
     "test:server": "NOTE_SERVER_TEST=1 vitest run --no-file-parallelism src/core/server.int.test.ts",
     "server": "cd server && python3 -m uvicorn --factory app.main:get_app --reload --port 8000",
     "desktop": "tauri dev",
-    "desktop:build": "tauri build"
+    "desktop:build": "tauri build",
+    "tauri": "tauri"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",
