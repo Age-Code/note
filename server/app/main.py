@@ -9,7 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 
-from . import auth, db, mailer, sharing, sync
+from . import auth, db, files, live, mailer, nbshare, sharing, sync, versions
 from .config import Settings, load
 
 log = logging.getLogger("note")
@@ -32,11 +32,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/health")
     def health():
-        return {"app": "note", "ok": True, "signup": s.allow_signup, "mail": mailer.configured(s)}
+        return {"app": "note", "ok": True, "signup": s.allow_signup, "mail": mailer.configured(s), "maxFileMb": s.max_file_mb}
 
     app.include_router(auth.router)
     app.include_router(sync.router)
     app.include_router(sharing.router)
+    app.include_router(nbshare.router)
+    app.include_router(versions.router)
+    app.include_router(files.router)
+    app.include_router(live.router)
 
     @app.api_route("/api/{rest:path}", methods=["GET", "POST", "PUT", "DELETE", "PATCH"])
     def _unknown_api(rest: str):

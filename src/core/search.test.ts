@@ -59,4 +59,29 @@ describe('검색 문법', () => {
     expect(m('todo:true')).toBe(false);
     expect(m('todo:*')).toBe(true);
   });
+  it('resource: 와 파일 이름', () => {
+    const resources = [{ hash: '0'.repeat(32), mime: 'image/png', size: 1, fileName: '영수증.png' }, { hash: '1'.repeat(32), mime: 'application/pdf', size: 1, fileName: 'a.pdf' }];
+    expect(m('resource:image/*', { resources })).toBe(true);
+    expect(m('resource:application/pdf', { resources })).toBe(true);
+    expect(m('resource:audio/*', { resources })).toBe(false);
+    expect(m('-resource:image/*', { resources })).toBe(false);
+    expect(m('resource:image/*')).toBe(false);
+    expect(m('영수증', { resources })).toBe(true);
+  });
+  it('괄호·OR·NOT', () => {
+    expect(m('(여행 OR 예산) 회의록')).toBe(true);
+    expect(m('(여행 OR 휴가) 회의록')).toBe(false);
+    expect(m('여행 OR 예산')).toBe(true);
+    expect(m('예산 AND 계획')).toBe(true);
+    expect(m('NOT 예산')).toBe(false);
+    expect(m('-(여행 OR 예산)')).toBe(false);
+    expect(m('-(여행 OR 휴가)')).toBe(true);
+    expect(m('notebook:업무 NOT (todo:true OR tag:완료)')).toBe(true);
+    expect(m('notebook:업무 NOT (todo:false OR tag:완료)')).toBe(false);
+    expect(m('((예산')).toBe(true); // 닫히지 않은 괄호
+    expect(m('함수() 예산')).toBe(false); // 낱말 속 괄호는 글자
+    expect(tokenize('-(a "b c") 함수()')).toEqual(['-', '(', 'a', '"b c"', ')', '함수()']);
+    expect(m('any: 여행 (휴가 OR 예산)')).toBe(true);
+    expect(parseQuery('(회의 OR -tag:x) 예산').terms.map((t) => t.value)).toEqual(['회의', 'x', '예산']);
+  });
 });

@@ -7,6 +7,7 @@ import { EMPTY_DOC, summarize } from '../core/content';
 import { assertUniqueName, normalizeNoteTitle, validateName, validateTagName, ValidationError } from '../core/validate';
 import { LIMITS } from '../core/limits';
 import { sameContent, type AnyEntity, type SyncStore } from '../core/sync';
+import { gcLocalFiles, pendingFileCount } from './files';
 
 export function createRepo(db: NoteDB = defaultDb) {
   const now = () => Date.now();
@@ -121,6 +122,7 @@ export function createRepo(db: NoteDB = defaultDb) {
       await db.notes.delete(guid);
       if (n.usn > 0) await db.expunges.put({ id: `note:${guid}`, kind: 'note', guid });
     });
+    await gcLocalFiles(db).catch(() => 0);
   }
 
   async function emptyTrash() {
@@ -282,7 +284,7 @@ export function dexieSyncStore(d: NoteDB = defaultDb): SyncStore {
 
 /** 올리지 않은 변경 수 (로그아웃 전 경고용) */
 export async function pendingChanges(d: NoteDB = defaultDb): Promise<number> {
-  let n = await d.expunges.count();
+  let n = (await d.expunges.count()) + (await pendingFileCount(d));
   for (const t of [d.notes, d.notebooks, d.tags, d.searches] as Table<AnyEntity, Guid>[]) n += await t.filter((x) => x.dirty).count();
   return n;
 }
@@ -307,7 +309,7 @@ export async function claimLocalData(userId: string, d: NoteDB = defaultDb): Pro
 
 /** 로그아웃: 이 기기의 사본을 지운다 (서버에는 남아 있음) */
 export async function clearLocalData(d: NoteDB = defaultDb) {
-  await d.transaction('rw', [d.notes, d.notebooks, d.tags, d.searches, d.meta, d.expunges], async () => {
-    await Promise.all([d.notes.clear(), d.notebooks.clear(), d.tags.clear(), d.searches.clear(), d.meta.clear(), d.expunges.clear()]);
+  await d.transaction('rw', [d.notes, d.notebooks, d.tags, d.searches, d.meta, d.expunges, d.files], async () => {
+    await Promise.all([d.notes.clear(), d.notebooks.clear(), d.tags.clear(), d.searches.clear(), d.meta.clear(), d.expunges.clear(), d.files.clear()]);
   });
 }

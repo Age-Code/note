@@ -10,7 +10,7 @@ import { DialogProvider, useDialogs } from './ui/dialogs';
 import { AuthScreen } from './ui/AuthScreen';
 import type { Account } from './ui/Account';
 import { claimLocalData, clearLocalData, pendingChanges, repo } from './db/repo';
-import { shareApi, syncServer } from './db/server';
+import { fileApi, openLive, shareApi, syncServer } from './db/server';
 import { SyncController } from './db/syncController';
 import { authMessage, confirmEmail, resendConfirm, signOut, useAuth } from './db/auth';
 import type { ListMode, SortKey, View } from './ui/view';
@@ -90,7 +90,7 @@ function Gate() {
     return () => { live = false; };
   }, [userId]);
 
-  const controller = useMemo(() => (userId ? new SyncController(syncServer) : null), [userId]);
+  const controller = useMemo(() => (userId ? new SyncController(syncServer, db, fileApi, (onData, onState) => openLive('/api/sync/events', onData, onState)) : null), [userId]);
   useEffect(() => {
     if (!controller || claimed !== userId) return;
     controller.start();
@@ -165,9 +165,23 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
   const [sharedGuids, setSharedGuids] = useState<Set<string>>(new Set());
   const [shareFor, setShareFor] = useState<{ guid: string; title: string } | null>(null);
   const refreshShared = () => shareApi.myShared().then((g) => setSharedGuids(new Set(g)), () => undefined);
+  const [sharedNbs, setSharedNbs] = useState<Set<string>>(new Set());
+  const [shareNbFor, setShareNbFor] = useState<{ guid: string; name: string } | null>(null);
+  const refreshSharedNbs = () => shareApi.mySharedNotebooks().then((g) => setSharedNbs(new Set(g)), () => undefined);
   useEffect(() => {
-    if (user) void refreshShared();
+    if (user) { void refreshShared(); void refreshSharedNbs(); }
   }, [user?.userId]);
+  const notebookShare = user
+    ? {
+        isShared: (g: string) => sharedNbs.has(g),
+        open: async (nb: { guid: string; name: string }) => {
+          await user.controller.syncNow();
+          const row = await db.notebooks.get(nb.guid);
+          if (!row || row.usn === 0) return toast('서버에 올리지 못해 공유할 수 없습니다. 인터넷 연결을 확인한 뒤 다시 시도하세요.');
+          setShareNbFor({ guid: nb.guid, name: row.name });
+        },
+      }
+    : undefined;
   const share: ShareHook | undefined = user
     ? {
         isShared: (g) => sharedGuids.has(g),
@@ -251,7 +265,7 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
       {collapsed ? (
         <SidebarRail onExpand={() => setCollapsed(false)} onNewNote={newNote} onSearch={() => { setCollapsed(false); setTimeout(() => searchRef.current?.focus()); }} />
       ) : (
-        <Sidebar ref={searchRef} view={view} setView={setView} onNewNote={newNote} theme={theme} toggleTheme={toggleTheme} account={account} query={query} setQuery={setQuery} onCollapse={() => setCollapsed(true)} />
+        <Sidebar ref={searchRef} view={view} setView={setView} onNewNote={newNote} theme={theme} toggleTheme={toggleTheme} account={account} query={query} setQuery={setQuery} onCollapse={() => setCollapsed(true)} notebookShare={notebookShare} />
       )}
       <main className="my-2 mr-2 flex min-w-0 flex-1 overflow-hidden rounded-lg bg-panel shadow-pop">
         {view.type === 'shared' && user ? (
@@ -267,6 +281,9 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
       </main>
       {shareFor && user && (
         <ShareDialog api={shareApi} owner={user.userId} guid={shareFor.guid} title={shareFor.title} onClose={() => { setShareFor(null); void refreshShared(); }} />
+      )}
+      {shareNbFor && user && (
+        <ShareDialog kind="notebook" api={shareApi} owner={user.userId} guid={shareNbFor.guid} title={shareNbFor.name} onClose={() => { setShareNbFor(null); void refreshSharedNbs(); }} />
       )}
     </div>
   );

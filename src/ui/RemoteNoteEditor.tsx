@@ -1,26 +1,36 @@
 /**
  * 서버에만 있는 노트(나와 공유된 노트, 링크로 연 노트)를 보고 고치는 에디터.
  * 고치면 0.8초 뒤 USN을 붙여 저장한다. 다른 사람이 먼저 고쳤으면 서버본으로 바꾸고 '내 변경 다시 적용'을 띄운다.
- * 고치는 중이 아니면 15초마다 서버본을 다시 읽는다.
+ * 고치는 중이 아니면, 서버가 바뀌었다고 알려 올 때(실시간) 또는 1분마다 서버본을 다시 읽는다.
  */
 import { useEditor, EditorContent } from '@tiptap/react';
 import { BubbleMenu } from '@tiptap/react/menus';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Bold, CheckSquare, Code, Italic, List, ListOrdered, Quote, Redo2, Strikethrough, Underline as UnderlineIcon, Undo2 } from 'lucide-react';
+import { Bold, CheckSquare, History, Code, Italic, List, ListOrdered, Paperclip, Quote, Redo2, Strikethrough, Table as TableIcon, Underline as UnderlineIcon, Undo2 } from 'lucide-react';
 import { makePatch, type SaveResult, type SharedNoteView } from '../core/sharing';
-import { noteExtensions, Sep, TB } from './Editor';
+import { noteExtensions, pickFiles, Sep, TB } from './Editor';
+import { insertFiles } from './fileNodes';
+import { remoteFileSource } from './fileSource';
+import { TableBar } from './TableBar';
+import type { FileScope } from '../core/fileApi';
+import { fileApi, openLive } from '../db/server';
 import { useDialogs } from './dialogs';
 import { relTime } from './view';
+import { HistoryDialog } from './HistoryDialog';
 
 const SAVE_DELAY = 800;
-const REFRESH = 15_000;
+const REFRESH = 60_000;
 
 type Status = 'saved' | 'saving' | 'error';
 
 export function RemoteNoteEditor({
-  note: initial, editable, save, reload, header,
+  note: initial, editable, save, reload, header, files, history,
 }: {
+  /** 노트 기록을 볼 수 있으면 (로그인해서 공유받은 노트) */
+  history?: { owner: string; guid: string };
   note: SharedNoteView;
+  /** 첨부를 읽고 올릴 곳 (공유받은 노트 / 링크) */
+  files: FileScope;
   editable: boolean;
   save(patch: Record<string, unknown>, expectedUsn: number): Promise<SaveResult>;
   reload(): Promise<SharedNoteView | null>;
@@ -36,8 +46,12 @@ export function RemoteNoteEditor({
   const busy = useRef(false);
   const failed = useRef(false);
 
+  const [source] = useState(() => remoteFileSource(fileApi, files, editable));
+  const [showHistory, setShowHistory] = useState(false);
+  const onFileError = (m: string) => toast(m);
+
   const editor = useEditor({
-    extensions: noteExtensions(editable ? '내용을 입력하세요.' : ''),
+    extensions: noteExtensions(editable ? '내용을 입력하세요.' : '', { source, onError: onFileError }),
     content: initial.content as object,
     editable,
     shouldRerenderOnTransaction: true,
@@ -112,18 +126,32 @@ export function RemoteNoteEditor({
     };
   }, []);
 
-  // 다른 사람이 고친 내용 받아 오기
+  // 다른 사람이 고친 내용 받아 오기: 서버 알림을 받으면 바로, 알림이 끊겼을 때를 대비해 1분마다도
+  const pull = async () => {
+    if (busy.current || Object.keys(pending.current).length) return;
+    try {
+      const n = await reload();
+      if (n && n.usn !== usn.current && !Object.keys(pending.current).length) apply(n);
+    } catch {
+      /* 다음에 다시 */
+    }
+  };
+  const pullRef = useRef(pull);
+  pullRef.current = pull;
   useEffect(() => {
-    const t = setInterval(async () => {
-      if (busy.current || Object.keys(pending.current).length || document.hidden) return;
-      try {
-        const n = await reload();
-        if (n && n.usn !== usn.current && !Object.keys(pending.current).length) apply(n);
-      } catch {
-        /* 다음 주기에 다시 */
-      }
-    }, REFRESH);
-    return () => clearInterval(t);
+    const t = setInterval(() => { if (!document.hidden) void pullRef.current(); }, REFRESH);
+    const path = files.kind === 'shared'
+      ? `/api/notes/${encodeURIComponent(files.owner)}/${encodeURIComponent(files.guid)}/events`
+      : files.kind === 'public' ? `/api/public/${encodeURIComponent(files.token)}/events` : null;
+    const stop = path
+      ? openLive(path, (d) => {
+          if (typeof d.usn === 'number' && d.usn !== usn.current) void pullRef.current();
+        })
+      : () => {};
+    return () => {
+      clearInterval(t);
+      stop();
+    };
   }, [editor]);
 
   return (
@@ -145,8 +173,12 @@ export function RemoteNoteEditor({
           <Sep />
           <TB label="인용" active={editor.isActive('blockquote')} onClick={() => editor.chain().focus().toggleBlockquote().run()}><Quote size={16} /></TB>
           <TB label="코드 블록" active={editor.isActive('codeBlock')} onClick={() => editor.chain().focus().toggleCodeBlock().run()}><Code size={16} /></TB>
+          <Sep />
+          <TB label="표 넣기" active={editor.isActive('table')} onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}><TableIcon size={16} /></TB>
+          <TB label="이미지·파일 첨부" onClick={() => pickFiles((fs) => void insertFiles(editor, fs, source, onFileError))}><Paperclip size={16} /></TB>
         </div>
       )}
+      {editor && editable && editor.isActive('table') && <TableBar editor={editor} />}
       <div className="relative flex-1 overflow-y-auto">
         <div className="mx-auto max-w-[840px] px-[86px] pb-24 pt-6 max-lg:px-6">
           <div className="mb-1 text-[13px] text-ink-2">
@@ -183,9 +215,28 @@ export function RemoteNoteEditor({
           <TB label="인라인 코드" active={editor.isActive('code')} onClick={() => editor.chain().focus().toggleCode().run()}><Code size={15} /></TB>
         </BubbleMenu>
       )}
-      <footer className="flex h-10 shrink-0 items-center justify-end border-t border-line px-4 text-[13px] text-ink-3" role="status">
-        {!editable ? '보기 전용' : status === 'saving' ? '저장 중…' : status === 'error' ? '저장 실패 · 다시 시도합니다' : '저장됨'}
+      <footer className="flex h-10 shrink-0 items-center justify-end gap-3 border-t border-line px-4 text-[13px] text-ink-3">
+        {history && (
+          <button onClick={() => { void flush(); setShowHistory(true); }} className="mr-auto flex items-center gap-1.5 rounded-md px-2 py-1 text-ink-2 hover:bg-surface">
+            <History size={14} /> 노트 기록
+          </button>
+        )}
+        <span role="status">{!editable ? '보기 전용' : status === 'saving' ? '저장 중…' : status === 'error' ? '저장 실패 · 다시 시도합니다' : '저장됨'}</span>
       </footer>
+      {showHistory && history && (
+        <HistoryDialog
+          owner={history.owner}
+          guid={history.guid}
+          source={source}
+          canRestore={editable}
+          onClose={() => setShowHistory(false)}
+          onRestore={(v) => {
+            setTitle(v.title);
+            edRef.current?.commands.setContent((v.content ?? { type: 'doc', content: [] }) as object, { emitUpdate: false });
+            schedule({ title: v.title, content: v.content });
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -1,0 +1,230 @@
+"""첨부 파일(이미지·파일) 저장 — 구현 명세 ① Resource.
+
+파일 내용은 MD5(16진 32자)로 이름을 붙여 서버 디스크에 둔다: <files_dir>/<user_id>/<hash 앞 2자>/<hash>
+노트 본문(JSON)에는 그 해시만 들어 있어서, 같은 파일은 한 번만 저장되고 노트 동기화와 따로 오간다.
+
+POST /api/files/missing                    {hashes} 중 서버에 없는 것 (올리기 전에 확인)
+PUT  /api/files/{hash}                     올리기 (본문 = 파일 내용, content-type = 형식). MD5가 맞아야 받는다
+GET  /api/files/{hash}                     내려받기 (내 파일)
+GET|PUT /api/notes/{owner}/{guid}/files/{hash}   공유받은 노트의 첨부 (그 노트에 든 것만 / 편집 권한이 있어야 올림)
+GET|PUT /api/public/{token}/files/{hash}         링크로 연 노트의 첨부
+
+받은 파일은 화면에서 fetch로만 읽지만, 혹시 주소로 바로 열려도 스크립트가 돌지 않게 sandbox CSP와 nosniff를 붙인다.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import os
+import re
+import shutil
+import sqlite3
+import tempfile
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
+
+from . import db, history
+from .config import Settings
+from .deps import User, conn, current_user, lenient_user, settings
+from .security import now_ms
+from .sharing import LINK_GONE, is_active, note_row, require
+from .sync import check_guid
+
+log = logging.getLogger("note.files")
+router = APIRouter(prefix="/api")
+
+HASH_RE = re.compile(r"^[0-9a-f]{32}$")
+MIME_RE = re.compile(r"^[a-z0-9][a-z0-9!#$&^_.+-]{0,126}/[a-z0-9][a-z0-9!#$&^_.+-]{0,126}$")
+# 본문 JSON 안의 첨부 해시 ("hash":"…")
+REF_RE = re.compile(r'"hash":"([0-9a-f]{32})"')
+# 올린 지 이만큼 안 된 파일은 어느 노트에도 없어도 지우지 않는다 (파일을 먼저 올리고 노트를 나중에 올리므로)
+GC_GRACE_MS = 3_600_000
+CHUNK = 1 << 16
+
+
+def check_hash(h: str) -> str:
+    h = h.lower()
+    if not HASH_RE.match(h):
+        raise HTTPException(422, "파일 해시 형식이 올바르지 않습니다.")
+    return h
+
+
+def files_root(s: Settings) -> Path:
+    return s.files_dir if s.files_dir is not None else s.database.parent / "files"
+
+
+def blob_path(s: Settings, user_id: str, h: str) -> Path:
+    return files_root(s) / user_id / h[:2] / h
+
+
+def clean_mime(m: str | None) -> str:
+    m = (m or "").split(";")[0].strip().lower()
+    return m if MIME_RE.match(m) else "application/octet-stream"
+
+
+async def store(request: Request, s: Settings, c: sqlite3.Connection, user_id: str, h: str) -> dict:
+    """요청 본문을 받아 MD5를 확인하고 저장한다. 이미 있으면 받기만 하고 버린다."""
+    h = check_hash(h)
+    limit = s.max_file_mb * 1024 * 1024
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > limit:
+        raise HTTPException(413, f"파일 하나는 {s.max_file_mb} MB까지 올릴 수 있습니다.")
+    dest = blob_path(s, user_id, h)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    md5 = hashlib.md5()
+    size = 0
+    fd, tmp = tempfile.mkstemp(dir=dest.parent, prefix=".up-")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > limit:
+                    raise HTTPException(413, f"파일 하나는 {s.max_file_mb} MB까지 올릴 수 있습니다.")
+                md5.update(chunk)
+                f.write(chunk)
+        if md5.hexdigest() != h:
+            raise HTTPException(422, "파일 내용이 해시와 맞지 않습니다. 다시 올려 주세요.")
+        if s.user_quota_mb:
+            used = c.execute("select coalesce(sum(size), 0) from files where user_id = ? and hash <> ?", (user_id, h)).fetchone()[0]
+            if used + size > s.user_quota_mb * 1024 * 1024:
+                raise HTTPException(507, f"저장 공간({s.user_quota_mb} MB)을 다 썼습니다. 필요 없는 첨부가 든 노트를 영구 삭제하세요.")
+        os.replace(tmp, dest)
+        tmp = ""
+        mime = clean_mime(request.headers.get("content-type"))
+        with db.write(c):
+            c.execute(
+                "insert into files (user_id, hash, size, mime, created_at) values (?, ?, ?, ?, ?) on conflict (user_id, hash) do nothing",
+                (user_id, h, size, mime, now_ms()),
+            )
+    finally:
+        if tmp:
+            Path(tmp).unlink(missing_ok=True)
+    return {"ok": True, "hash": h, "size": size}
+
+
+def send(s: Settings, c: sqlite3.Connection, user_id: str, h: str) -> FileResponse:
+    h = check_hash(h)
+    row = c.execute("select mime from files where user_id = ? and hash = ?", (user_id, h)).fetchone()
+    p = blob_path(s, user_id, h)
+    if row is None or not p.is_file():
+        raise HTTPException(404, "파일이 서버에 없습니다.")
+    return FileResponse(
+        p,
+        media_type=row["mime"],
+        headers={
+            "cache-control": "private, max-age=31536000, immutable",
+            "x-content-type-options": "nosniff",
+            "content-security-policy": "sandbox; default-src 'none'",
+            "content-disposition": "attachment",
+        },
+    )
+
+
+def referenced_in(data: str) -> set[str]:
+    return set(REF_RE.findall(data))
+
+
+def gc_user(c: sqlite3.Connection, s: Settings, user_id: str, only: set[str] | None = None, grace_ms: int = GC_GRACE_MS) -> int:
+    """어느 노트(휴지통 포함)에도 없는 파일을 지운다. only가 있으면 그 해시만 살핀다. 지운 개수를 돌려준다."""
+    with db.write(c):
+        if only is not None and not only:
+            return 0
+        refs: set[str] = set()
+        for (data,) in c.execute("select data from sync_entities where user_id = ? and kind = 'note'", (user_id,)):
+            refs |= referenced_in(data)
+        for data in history.version_refs(c, user_id):  # 이전 버전에 든 첨부도 남긴다
+            refs |= referenced_in(data)
+        cutoff = now_ms() - grace_ms
+        rows = c.execute("select hash from files where user_id = ? and created_at < ?", (user_id, cutoff)).fetchall()
+        gone = [r["hash"] for r in rows if r["hash"] not in refs and (only is None or r["hash"] in only)]
+        for h in gone:
+            c.execute("delete from files where user_id = ? and hash = ?", (user_id, h))
+    for h in gone:
+        blob_path(s, user_id, h).unlink(missing_ok=True)
+    return len(gone)
+
+
+def remove_user_files(s: Settings, user_id: str) -> None:
+    shutil.rmtree(files_root(s) / user_id, ignore_errors=True)
+
+
+# ───── 내 파일 ─────
+
+
+class MissingIn(BaseModel):
+    hashes: list[str]
+
+
+@router.post("/files/missing")
+def missing(body: MissingIn, user: User = Depends(current_user), c: sqlite3.Connection = Depends(conn), s: Settings = Depends(settings)):
+    if len(body.hashes) > 1000:
+        raise HTTPException(422, "한 번에 1,000개까지 물어볼 수 있습니다.")
+    hs = sorted({check_hash(h) for h in body.hashes})
+    have = {r[0] for r in c.execute(f"select hash from files where user_id = ? and hash in ({','.join('?' * len(hs))})", (user.id, *hs))} if hs else set()
+    return {"missing": [h for h in hs if h not in have or not blob_path(s, user.id, h).is_file()]}
+
+
+@router.put("/files/{h}")
+async def upload(h: str, request: Request, user: User = Depends(current_user), c: sqlite3.Connection = Depends(conn), s: Settings = Depends(settings)):
+    return await store(request, s, c, user.id, h)
+
+
+@router.get("/files/{h}")
+def download(h: str, user: User = Depends(current_user), c: sqlite3.Connection = Depends(conn), s: Settings = Depends(settings)):
+    return send(s, c, user.id, h)
+
+
+# ───── 공유받은 노트 ─────
+
+
+def shared_note_has(c: sqlite3.Connection, owner: str, guid: str, h: str) -> None:
+    row = note_row(c, owner, guid)
+    if row is None or h not in referenced_in(row["data"]):
+        raise HTTPException(404, "이 노트에 없는 파일입니다.")
+
+
+@router.get("/notes/{owner}/{guid}/files/{h}")
+def shared_download(owner: str, guid: str, h: str, user: User = Depends(current_user), c: sqlite3.Connection = Depends(conn), s: Settings = Depends(settings)):
+    owner, guid, h = check_guid(owner), check_guid(guid), check_hash(h)
+    require(c, owner, guid, user, ("owner", "full", "modify", "read"))
+    shared_note_has(c, owner, guid, h)
+    return send(s, c, owner, h)
+
+
+@router.put("/notes/{owner}/{guid}/files/{h}")
+async def shared_upload(owner: str, guid: str, h: str, request: Request, user: User = Depends(current_user), c: sqlite3.Connection = Depends(conn), s: Settings = Depends(settings)):
+    owner, guid = check_guid(owner), check_guid(guid)
+    require(c, owner, guid, user, ("owner", "full", "modify"))
+    # 노트 주인의 저장 공간에 둔다. 본문에 넣지 않으면 한 시간 뒤 정리 대상이 된다.
+    return await store(request, s, c, owner, h)
+
+
+# ───── 링크 방문자 ─────
+
+
+def link_of(c: sqlite3.Connection, token: str) -> sqlite3.Row:
+    link = c.execute("select owner_id, note_guid, permission from note_links where token = ?", (token,)).fetchone()
+    row = link and note_row(c, link["owner_id"], link["note_guid"])
+    if not row or not is_active(json.loads(row["data"])):
+        raise HTTPException(404, LINK_GONE)
+    return link
+
+
+@router.get("/public/{token}/files/{h}")
+def public_download(token: str, h: str, c: sqlite3.Connection = Depends(conn), s: Settings = Depends(settings)):
+    h = check_hash(h)
+    link = link_of(c, token)
+    shared_note_has(c, link["owner_id"], link["note_guid"], h)
+    return send(s, c, link["owner_id"], h)
+
+
+@router.put("/public/{token}/files/{h}")
+async def public_upload(token: str, h: str, request: Request, _: User | None = Depends(lenient_user), c: sqlite3.Connection = Depends(conn), s: Settings = Depends(settings)):
+    link = link_of(c, token)
+    if link["permission"] != "edit":
+        raise HTTPException(403, "보기만 할 수 있는 링크입니다.")
+    return await store(request, s, c, link["owner_id"], h)

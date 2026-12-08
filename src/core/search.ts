@@ -2,10 +2,13 @@
  * 검색 문법 — 구현 명세 ③ §3.
  * 지원: 단어(AND), "구절", 접두어*, -제외, any:(OR), intitle:, notebook:, stack:, tag:, -tag:, tag:*,
  *       created:, updated: (YYYYMMDD 또는 day-N / week-N / month-N / year-N), todo:true|false|*
- * 아직 안 함: AND/OR/NOT 괄호식, resource:, source:, contains:, encryption: (다음 단계)
+ *       resource:image/* · resource:application/pdf (첨부 형식), 파일 이름도 단어로 찾는다
+ *       ( ) 묶기, OR, NOT / - (낱말·괄호 앞)
+ * 아직 안 함: source:, contains:, encryption:
  * 한국어는 형태소 분석 없이 대소문자 무시 부분 일치로 찾는다(추정: 개인 노트 규모에서는 충분).
  */
 import type { Note } from './types';
+import { mimeMatches } from './files';
 
 export type Term =
   | { kind: 'word'; value: string; negate: boolean }
@@ -14,22 +17,45 @@ export type Term =
   | { kind: 'stack'; value: string; negate: boolean }
   | { kind: 'tag'; value: string; negate: boolean }
   | { kind: 'created' | 'updated'; value: string; negate: boolean }
-  | { kind: 'todo'; value: 'true' | 'false' | '*'; negate: boolean };
+  | { kind: 'todo'; value: 'true' | 'false' | '*'; negate: boolean }
+  | { kind: 'resource'; value: string; negate: boolean };
+
+export type Expr =
+  | { op: 'term'; term: Term }
+  | { op: 'and' | 'or'; items: Expr[] }
+  | { op: 'not'; item: Expr };
 
 export interface ParsedQuery {
   any: boolean;
+  /** 모든 낱말 조건 (강조 표시 등에 쓴다) */
   terms: Term[];
+  /** 괄호·AND·OR·NOT을 반영한 식 */
+  root: Expr;
 }
 
-/** 공백으로 나누되 따옴표 안 공백은 유지한다. modifier:"두 단어" 도 하나로 본다. */
+/**
+ * 공백으로 나누되 따옴표 안 공백은 유지한다. modifier:"두 단어" 도 하나로 본다.
+ * 낱말 맨 앞의 ( 와 짝이 맞는 ) 는 따로 떼어 괄호로 쓴다. -( 는 '-' 와 '(' 두 개가 된다.
+ */
 export function tokenize(q: string): string[] {
   const out: string[] = [];
   let cur = '';
   let inQuote = false;
+  let depth = 0;
   for (const ch of q) {
     if (ch === '"') {
       inQuote = !inQuote;
       cur += ch;
+    } else if (!inQuote && ch === '(' && (cur === '' || cur === '-')) {
+      if (cur) out.push(cur);
+      out.push('(');
+      cur = '';
+      depth++;
+    } else if (!inQuote && ch === ')' && depth > 0) {
+      if (cur) out.push(cur);
+      out.push(')');
+      cur = '';
+      depth--;
     } else if (/\s/.test(ch) && !inQuote) {
       if (cur) out.push(cur);
       cur = '';
@@ -41,38 +67,93 @@ export function tokenize(q: string): string[] {
 
 const unquote = (s: string) => s.replace(/^"(.*)"$/s, '$1').replace(/"/g, '');
 
-const MODIFIERS = ['intitle', 'notebook', 'stack', 'tag', 'created', 'updated', 'todo'] as const;
+const MODIFIERS = ['intitle', 'notebook', 'stack', 'tag', 'created', 'updated', 'todo', 'resource'] as const;
 
+function parseTerm(tok: string): Term | null {
+  let negate = false;
+  if (tok.startsWith('-') && tok.length > 1) {
+    negate = true;
+    tok = tok.slice(1);
+  }
+  const m = /^([a-z]+):(.*)$/i.exec(tok);
+  const mod = m?.[1].toLowerCase();
+  if (m && mod && (MODIFIERS as readonly string[]).includes(mod)) {
+    const value = unquote(m[2]);
+    if (mod === 'todo') {
+      const v = value.toLowerCase();
+      return { kind: 'todo', value: v === 'false' ? 'false' : v === 'true' ? 'true' : '*', negate };
+    }
+    return value ? ({ kind: mod as Exclude<Term['kind'], 'word' | 'todo'>, value, negate } as Term) : null;
+  }
+  const value = unquote(tok);
+  return value ? { kind: 'word', value, negate } : null;
+}
+
+/**
+ * 문법: 낱말을 나란히 쓰면 AND, 대문자 OR 은 또는, NOT 이나 - 는 제외, ( ) 로 묶기.
+ * 예) (회의 OR 미팅) -tag:완료,  notebook:업무 NOT (todo:true OR tag:보관)
+ * 맨 앞의 any: 는 맨 바깥 단계를 OR로 바꾼다(명세 ③ §3). 닫히지 않은 괄호는 끝에서 닫은 것으로 본다.
+ */
 export function parseQuery(q: string): ParsedQuery {
   const tokens = tokenize(q.trim());
   let any = false;
-  const terms: Term[] = [];
-  for (let tok of tokens) {
-    if (tok.toLowerCase() === 'any:') {
-      any = true;
-      continue;
-    }
-    let negate = false;
-    if (tok.startsWith('-') && tok.length > 1) {
-      negate = true;
-      tok = tok.slice(1);
-    }
-    const m = /^([a-z]+):(.*)$/i.exec(tok);
-    const mod = m?.[1].toLowerCase();
-    if (m && mod && (MODIFIERS as readonly string[]).includes(mod)) {
-      const value = unquote(m[2]);
-      if (mod === 'todo') {
-        const v = value.toLowerCase();
-        terms.push({ kind: 'todo', value: v === 'false' ? 'false' : v === 'true' ? 'true' : '*', negate });
-      } else if (value) {
-        terms.push({ kind: mod as Exclude<Term['kind'], 'word' | 'todo'>, value, negate } as Term);
-      }
-      continue;
-    }
-    const value = unquote(tok);
-    if (value) terms.push({ kind: 'word', value, negate });
+  const rest: string[] = [];
+  for (const t of tokens) {
+    if (t.toLowerCase() === 'any:') any = true;
+    else rest.push(t);
   }
-  return { any, terms };
+  const terms: Term[] = [];
+  let i = 0;
+  const peek = () => rest[i];
+
+  const parseOr = (top: boolean): Expr => {
+    const items: Expr[] = [parseAnd(top)];
+    while (peek() === 'OR') {
+      i++;
+      items.push(parseAnd(top));
+    }
+    const nonEmpty = items.filter((x) => !(x.op !== 'term' && x.op !== 'not' && x.items.length === 0));
+    return nonEmpty.length === 1 ? nonEmpty[0] : { op: 'or', items: nonEmpty };
+  };
+  const parseAnd = (top: boolean): Expr => {
+    const items: Expr[] = [];
+    while (i < rest.length && peek() !== ')' && peek() !== 'OR') {
+      if (peek() === 'AND') {
+        i++;
+        continue;
+      }
+      const u = parseUnary();
+      if (u) items.push(u);
+    }
+    if (items.length === 1) return items[0];
+    return { op: top && any ? 'or' : 'and', items };
+  };
+  const parseUnary = (): Expr | null => {
+    const t = rest[i++];
+    if (t === 'NOT' || t === '-') {
+      if (i >= rest.length || peek() === ')' || peek() === 'OR') return null;
+      const inner = parseUnary();
+      return inner && { op: 'not', item: inner };
+    }
+    if (t === '(') {
+      const e = parseOr(false);
+      if (peek() === ')') i++;
+      return e;
+    }
+    if (t === ')') return null;
+    const term = parseTerm(t);
+    if (!term) return null;
+    terms.push(term);
+    return { op: 'term', term };
+  };
+
+  const items: Expr[] = [];
+  while (i < rest.length) {
+    items.push(parseOr(true));
+    if (peek() === ')') i++; // 짝 없는 닫는 괄호는 무시
+  }
+  const root: Expr = items.length === 1 ? items[0] : { op: any ? 'or' : 'and', items };
+  return { any, terms, root };
 }
 
 export interface SearchContext {
@@ -127,7 +208,7 @@ export function resolveDate(value: string, now: number): number | null {
 function termMatches(term: Term, note: Note, ctx: SearchContext): boolean {
   switch (term.kind) {
     case 'word':
-      return textMatches(note.title, term.value) || textMatches(note.contentText, term.value);
+      return textMatches(note.title, term.value) || textMatches(note.contentText, term.value) || (note.resources ?? []).some((r) => textMatches(r.fileName, term.value));
     case 'intitle':
       return textMatches(note.title, term.value);
     case 'notebook':
@@ -145,6 +226,8 @@ function termMatches(term: Term, note: Note, ctx: SearchContext): boolean {
       if (t == null) return true; // 해석 못 하는 값은 조건에서 뺀다
       return (term.kind === 'created' ? note.created : note.updated) >= t;
     }
+    case 'resource':
+      return (note.resources ?? []).some((r) => mimeMatches(r.mime, term.value));
     case 'todo':
       if (term.value === '*') return note.hasTodo;
       if (term.value === 'false') return note.hasUncheckedTodo;
@@ -152,8 +235,19 @@ function termMatches(term: Term, note: Note, ctx: SearchContext): boolean {
   }
 }
 
+function evalExpr(e: Expr, note: Note, ctx: SearchContext): boolean {
+  switch (e.op) {
+    case 'term':
+      return termMatches(e.term, note, ctx) !== e.term.negate;
+    case 'not':
+      return !evalExpr(e.item, note, ctx);
+    case 'and':
+      return e.items.every((x) => evalExpr(x, note, ctx));
+    case 'or':
+      return e.items.length === 0 || e.items.some((x) => evalExpr(x, note, ctx));
+  }
+}
+
 export function matchNote(q: ParsedQuery, note: Note, ctx: SearchContext): boolean {
-  if (q.terms.length === 0) return true;
-  const results = q.terms.map((t) => termMatches(t, note, ctx) !== t.negate);
-  return q.any ? results.some(Boolean) : results.every(Boolean);
+  return evalExpr(q.root, note, ctx);
 }

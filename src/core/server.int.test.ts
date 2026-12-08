@@ -8,9 +8,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ApiError, createHttp, type Http } from './api';
+import { ApiError, createBinHttp, createHttp, type Http } from './api';
+import { FileApi } from './fileApi';
+import { listen } from './live';
+import { md5Bytes } from './files';
 import { HttpSyncServer } from './httpServer';
 import { makePatch, ShareApi } from './sharing';
+import { HistoryApi } from './history';
 import { runSync } from './sync';
 import { MemorySyncStore } from './memoryStore';
 import type { Note, Notebook } from './types';
@@ -54,7 +58,7 @@ describe.skipIf(!enabled)('자체 서버 (FastAPI + SQLite)', () => {
     await store.addLocal('notebook', nb(nbg));
     await store.addLocal('note', note(guid, title, nbg));
     await runSync(store, owner.sync);
-    return { owner, store, guid };
+    return { owner, store, guid, nbg };
   };
 
   beforeAll(async () => {
@@ -63,7 +67,7 @@ describe.skipIf(!enabled)('자체 서버 (FastAPI + SQLite)', () => {
     base = `http://127.0.0.1:${port}`;
     proc = spawn(process.env.NOTE_PYTHON ?? 'python3', ['-m', 'uvicorn', '--factory', 'app.main:get_app', '--port', String(port), '--log-level', 'warning'], {
       cwd: fileURLToPath(new URL('../../server/', import.meta.url)),
-      env: { ...process.env, NOTE_DB: join(dir, 'note.db'), NOTE_MAIL_OUTBOX: outbox(), NOTE_RATE_LIMIT: 'off', NOTE_AUTO_CONFIRM_EMAIL: 'false' },
+      env: { ...process.env, NOTE_DB: join(dir, 'note.db'), NOTE_MAIL_OUTBOX: outbox(), NOTE_RATE_LIMIT: 'off', NOTE_AUTO_CONFIRM_EMAIL: 'false', NOTE_VERSION_MINUTES: '0' },
       stdio: ['ignore', 'ignore', 'pipe'],
     });
     let log = '';
@@ -340,5 +344,114 @@ describe.skipIf(!enabled)('자체 서버 (FastAPI + SQLite)', () => {
     await owner.sync.expunge('note', guid);
     expect(await owner.api.myShared()).toEqual([]);
     await expect(bob.api.get(owner.id, guid)).rejects.toThrow(/권한/);
+  });
+  it('첨부: 올리고 받기, 공유받은 사람·링크 방문자는 그 노트에 든 것만', async () => {
+    const owner = await newUser();
+    const files = new FileApi(owner.http, createBinHttp({ baseUrl: base, token: () => owner.token }));
+    const pic = new TextEncoder().encode('그림 내용');
+    const h = md5Bytes(pic);
+    expect(await files.missing([h])).toEqual([h]);
+    await files.put(h, pic, 'image/png');
+    expect(await files.missing([h])).toEqual([]);
+    const got = await files.get(h);
+    expect(new TextDecoder().decode(got!.data)).toBe('그림 내용');
+    expect(got!.mime).toBe('image/png');
+    await expect(files.put(md5Bytes(new Uint8Array([1])), pic, 'image/png')).rejects.toThrow(/해시/);
+
+    const store = new MemorySyncStore();
+    const nbg = uuid(), guid = uuid();
+    await store.addLocal('notebook', nb(nbg));
+    await store.addLocal('note', { ...note(guid, '그림 노트', nbg), content: { type: 'doc', content: [{ type: 'image', attrs: { hash: h, mime: 'image/png' } }] } });
+    await runSync(store, owner.sync);
+
+    const bob = await newUser();
+    const bobFiles = new FileApi(bob.http, createBinHttp({ baseUrl: base, token: () => bob.token }));
+    const scope = { kind: 'shared', owner: owner.id, guid } as const;
+    await expect(bobFiles.get(h, scope)).rejects.toThrow(/권한/);
+    expect(await bobFiles.get(h)).toBeNull(); // 밥의 공간에는 없음
+    await owner.api.invite(owner.id, guid, bob.email, 'read');
+    expect((await bobFiles.get(h, scope))!.data.byteLength).toBe(pic.byteLength);
+    const token = (await owner.api.setLink(owner.id, guid, 'view'))!;
+    const anon = new FileApi(anonHttp(), createBinHttp({ baseUrl: base }));
+    expect((await anon.get(h, { kind: 'public', token }))!.data.byteLength).toBe(pic.byteLength);
+    expect(await anon.get(md5Bytes(new Uint8Array([9])), { kind: 'public', token })).toBeNull();
+  });
+  it('노트북 공유: 안의 노트를 같은 권한으로 열고, 편집 권한이면 새 노트를 만든다', async () => {
+    const { owner, store, guid, nbg } = await ownerWithNote('노트북 안 노트');
+    const bob = await newUser();
+    await expect(bob.api.notebook(owner.id, nbg)).rejects.toMatchObject({ status: 403 });
+    await owner.api.notebookInvite(owner.id, nbg, bob.email, 'read');
+    expect(await owner.api.mySharedNotebooks()).toEqual([nbg]);
+    expect((await owner.api.notebookInfo(owner.id, nbg)).people).toEqual([{ email: bob.email.toLowerCase(), permission: 'read' }]);
+    expect(await bob.api.notebooksWithMe()).toMatchObject([{ owner: owner.id, guid: nbg, permission: 'read' }]);
+    const v = await bob.api.notebook(owner.id, nbg);
+    expect(v.notes.map((n) => n.guid)).toEqual([guid]);
+    const got = await bob.api.get(owner.id, guid);
+    expect(got.permission).toBe('read');
+    await expect(bob.api.save(owner.id, guid, makePatch({ title: 'x' }), got.note.usn)).rejects.toMatchObject({ status: 403 });
+    await expect(bob.api.createInNotebook(owner.id, nbg, uuid())).rejects.toMatchObject({ status: 403 });
+
+    await owner.api.notebookInvite(owner.id, nbg, bob.email, 'modify');
+    const fresh = uuid();
+    await bob.api.createInNotebook(owner.id, nbg, fresh);
+    const opened = await bob.api.get(owner.id, fresh);
+    expect((await bob.api.save(owner.id, fresh, makePatch({ title: '밥의 새 노트', content: doc('함께 쓰기') }), opened.note.usn)).ok).toBe(true);
+    // 소유자 기기는 평소 동기화로 받는다 (클라이언트 검사도 통과해야 한다)
+    await runSync(store, owner.sync);
+    const n = (await store.get('note', fresh)) as Note;
+    expect(n).toMatchObject({ title: '밥의 새 노트', notebookGuid: nbg, contentText: '함께 쓰기', active: true });
+    // 스스로 나가면 더 못 연다
+    await bob.api.notebookRemove(owner.id, nbg, bob.email);
+    expect(await bob.api.notebooksWithMe()).toEqual([]);
+    await expect(bob.api.get(owner.id, fresh)).rejects.toMatchObject({ status: 403 });
+  });
+
+  it('노트 기록: 고치면 이전 버전이 남고, 그 내용으로 되돌리면 동기화된다', async () => {
+    const { owner, store, guid } = await ownerWithNote('기록 노트');
+    const hist = new HistoryApi(owner.http);
+    store.edit('note', guid, { title: '고친 제목', content: doc('새 본문'), contentText: '새 본문' });
+    await runSync(store, owner.sync);
+    const list = await hist.list(owner.id, guid);
+    expect(list).toHaveLength(1);
+    expect(list[0].title).toBe('기록 노트');
+    const v = await hist.get(owner.id, guid, list[0].id);
+    expect(v.content).toEqual(doc('기록 노트'));
+    // 되돌리기 = 그 내용으로 평소처럼 저장
+    store.edit('note', guid, { title: v.title, content: v.content });
+    await runSync(store, owner.sync);
+    expect((await hist.list(owner.id, guid)).map((x) => x.title)).toEqual(['고친 제목', '기록 노트']);
+    // 공유받은 사람도 볼 수 있다
+    const bob = await newUser();
+    await expect(new HistoryApi(bob.http).list(owner.id, guid)).rejects.toMatchObject({ status: 403 });
+    await owner.api.invite(owner.id, guid, bob.email, 'read');
+    expect(await new HistoryApi(bob.http).list(owner.id, guid)).toHaveLength(2);
+  });
+
+  it('실시간 알림: 내 계정 USN, 공유받은 노트 USN, 권한이 없으면 끝남', async () => {
+    const { owner, store, guid } = await ownerWithNote('실시간');
+    const got: Record<string, unknown>[] = [];
+    const stop = listen({ url: `${base}/api/sync/events`, token: () => owner.token, onData: (d) => got.push(d) });
+    const until = async (f: () => boolean) => { for (let i = 0; i < 60 && !f(); i++) await new Promise((r) => setTimeout(r, 100)); expect(f()).toBe(true); };
+    await until(() => got.length > 0);
+    const first = got[0].updateCount as number;
+    store.edit('note', guid, { title: '바뀜' });
+    await runSync(store, owner.sync);
+    await until(() => got.some((d) => (d.updateCount as number) > first));
+    stop();
+
+    const bob = await newUser();
+    const denied: Record<string, unknown>[] = [];
+    listen({ url: `${base}/api/notes/${owner.id}/${guid}/events`, token: () => bob.token, onData: (d) => denied.push(d) });
+    await until(() => denied.length > 0);
+    expect(denied[0]).toMatchObject({ gone: true, status: 403 });
+
+    await owner.api.invite(owner.id, guid, bob.email, 'modify');
+    const seen: Record<string, unknown>[] = [];
+    const stop2 = listen({ url: `${base}/api/notes/${owner.id}/${guid}/events`, token: () => bob.token, onData: (d) => seen.push(d) });
+    await until(() => seen.length > 0);
+    const u0 = seen[0].usn as number;
+    await owner.api.save(owner.id, guid, makePatch({ title: '주인이 고침' }), u0);
+    await until(() => seen.some((d) => (d.usn as number) > u0));
+    stop2();
   });
 });

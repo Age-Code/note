@@ -1,5 +1,6 @@
 /** 에디터 JSON → 검색용 평문·체크리스트 요약 */
 import { md5Hex } from './id';
+import { collectResources, type ResourceRef } from './files';
 
 interface PMNode {
   type?: string;
@@ -19,6 +20,8 @@ export interface ContentSummary {
   hasUncheckedTodo: boolean;
   todoDone: number;
   todoTotal: number;
+  /** 본문에 든 첨부(이미지·파일) */
+  resources: ResourceRef[];
 }
 
 export function summarize(doc: unknown): ContentSummary {
@@ -45,6 +48,7 @@ export function summarize(doc: unknown): ContentSummary {
     hasUncheckedTodo: unchecked > 0,
     todoDone: checked,
     todoTotal: checked + unchecked,
+    resources: collectResources(doc),
   };
 }
 

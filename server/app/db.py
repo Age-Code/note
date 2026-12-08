@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 4
 
 SCHEMA = """
 create table if not exists users (
@@ -85,6 +85,42 @@ create table if not exists note_links (
   permission text not null check (permission in ('view', 'edit')),
   created_at integer not null,
   unique (owner_id, note_guid)
+);
+
+-- 노트북 공유: 노트북 안의 모든 노트(나중에 넣은 것 포함)를 같은 권한으로
+create table if not exists notebook_shares (
+  owner_id text not null references users (id) on delete cascade,
+  notebook_guid text not null,
+  email text not null,
+  permission text not null check (permission in ('read', 'modify', 'full')),
+  invited_by text,
+  created_at integer not null,
+  primary key (owner_id, notebook_guid, email)
+);
+create index if not exists notebook_shares_email on notebook_shares (email);
+
+-- 노트 기록: 고치기 전 내용을 남긴다 (history.py). data는 그 시점 노트 JSON 전체
+create table if not exists note_versions (
+  id integer primary key autoincrement,
+  user_id text not null references users (id) on delete cascade,
+  note_guid text not null,
+  usn integer not null,
+  saved_at integer not null,
+  updated integer,
+  title text not null,
+  content_length integer not null,
+  data text not null
+);
+create index if not exists note_versions_note on note_versions (user_id, note_guid, saved_at);
+
+-- 첨부 파일 (내용은 디스크 files/<user>/<hash 앞 2자>/<hash>, 여기는 목록만)
+create table if not exists files (
+  user_id text not null references users (id) on delete cascade,
+  hash text not null,
+  size integer not null,
+  mime text not null,
+  created_at integer not null,
+  primary key (user_id, hash)
 );
 """
 

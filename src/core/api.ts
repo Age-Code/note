@@ -57,3 +57,50 @@ export function createHttp(o: HttpOptions): Http {
 }
 
 export const seg = (s: string) => encodeURIComponent(s);
+
+/** 파일(바이트) 주고받기 — 첨부용. JSON이 아니라서 따로 둔다. */
+export interface BinHttp {
+  put(path: string, data: ArrayBuffer | Uint8Array, mime: string): Promise<void>;
+  /** 없으면(404) null */
+  get(path: string): Promise<{ data: ArrayBuffer; mime: string } | null>;
+}
+
+export function createBinHttp(o: HttpOptions): BinHttp {
+  const f = o.fetch ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
+  const call = async (method: 'GET' | 'PUT', path: string, body?: ArrayBuffer | Uint8Array, mime?: string) => {
+    const token = o.token?.() ?? null;
+    const headers: Record<string, string> = {};
+    if (mime) headers['content-type'] = mime;
+    if (token) headers.authorization = `Bearer ${token}`;
+    let res: Response;
+    try {
+      res = await f(`${o.baseUrl}${path}`, { method, headers, body: body as BodyInit | undefined, signal: AbortSignal.timeout(o.timeoutMs ?? 120_000) });
+    } catch {
+      throw new ApiError('서버에 연결하지 못했습니다. 인터넷 연결을 확인하세요.', 0);
+    }
+    return { res, token };
+  };
+  const fail = async (res: Response, token: string | null) => {
+    if (res.status === 401 && token) o.onUnauthorized?.();
+    let detail: string | null = null;
+    try {
+      const j = (await res.json()) as { detail?: unknown };
+      if (typeof j.detail === 'string') detail = j.detail;
+    } catch {
+      /* 본문 없음 */
+    }
+    throw new ApiError(detail ?? `서버 오류 (${res.status})`, res.status);
+  };
+  return {
+    async put(path, data, mime) {
+      const { res, token } = await call('PUT', path, data, mime || 'application/octet-stream');
+      if (!res.ok) await fail(res, token);
+    },
+    async get(path) {
+      const { res, token } = await call('GET', path);
+      if (res.status === 404) return null;
+      if (!res.ok) await fail(res, token);
+      return { data: await res.arrayBuffer(), mime: res.headers.get('content-type') ?? 'application/octet-stream' };
+    },
+  };
+}

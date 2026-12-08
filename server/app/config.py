@@ -31,6 +31,16 @@ class Settings:
     )
     # 로그인·메일 요청 횟수 제한 (테스트에서만 끈다)
     rate_limit: bool = field(default_factory=lambda: _bool("NOTE_RATE_LIMIT", True))
+    # 첨부 파일을 둘 폴더. 비우면 DB 파일 옆의 files/ (Docker에서는 /data/files)
+    files_dir: Path | None = field(default_factory=lambda: Path(p) if (p := os.environ.get("NOTE_FILES_DIR")) else None)
+    # 첨부 파일 하나의 최대 크기(MB). 화면의 한도(25 MB)와 맞춘다.
+    max_file_mb: int = field(default_factory=lambda: int(os.environ.get("NOTE_MAX_FILE_MB", "25")))
+    # 계정 하나가 쓸 수 있는 첨부 용량(MB). 0이면 제한 없음(디스크가 허락하는 만큼).
+    user_quota_mb: int = field(default_factory=lambda: int(os.environ.get("NOTE_USER_QUOTA_MB", "0")))
+    # 노트 기록: 같은 노트는 이 간격(분)마다 한 번만 이전 버전을 남긴다. 0이면 고칠 때마다.
+    version_minutes: int = field(default_factory=lambda: int(os.environ.get("NOTE_VERSION_MINUTES", "10")))
+    # 노트 하나에 남길 이전 버전 수. 0이면 노트 기록을 끈다.
+    version_keep: int = field(default_factory=lambda: int(os.environ.get("NOTE_VERSION_KEEP", "50")))
     # 로그인 유지 기간(일). 쓸 때마다 연장된다.
     session_days: int = field(default_factory=lambda: int(os.environ.get("NOTE_SESSION_DAYS", "60")))
 

@@ -1,0 +1,270 @@
+/**
+ * 본문 속 첨부: 이미지(image)와 파일 카드(attachment). 노드에는 해시와 이름·형식·크기만 두고
+ * 내용은 FileSource에서 읽는다. 붙여넣기·끌어 놓기로 파일을 넣는 것도 여기서 처리한다.
+ */
+import { Extension, Node, mergeAttributes, type Editor } from '@tiptap/core';
+import { NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from '@tiptap/react';
+import { Plugin, PluginKey } from '@tiptap/pm/state';
+import { useEffect, useState } from 'react';
+import { Download, ExternalLink, File as FileIcon, FileText, ImageOff, Loader2 } from 'lucide-react';
+import { ATTACHMENT_NODE, IMAGE_NODE, checkFileSize, cleanFileName, formatSize, guessMime, isImageMime } from '../core/files';
+import type { FileSource } from './fileSource';
+
+export interface FileNodeOptions {
+  source: FileSource | null;
+  /** 넣다가 실패했을 때 알림 */
+  onError(message: string): void;
+}
+
+const ATTRS = {
+  hash: { default: null },
+  mime: { default: null },
+  size: { default: null },
+  fileName: { default: null },
+};
+
+const sourceOf = (p: ReactNodeViewProps) => (p.extension.options as FileNodeOptions).source;
+
+function useFileUrl(source: FileSource | null, hash: string | null, mime?: string) {
+  const [state, setState] = useState<{ url: string | null; loading: boolean }>({ url: null, loading: !!hash });
+  useEffect(() => {
+    let alive = true;
+    if (!source || !hash) {
+      setState({ url: null, loading: false });
+      return;
+    }
+    setState((s) => ({ ...s, loading: true }));
+    source.url(hash, mime).then(
+      (url) => alive && setState({ url, loading: false }),
+      () => alive && setState({ url: null, loading: false }),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [source, hash, mime]);
+  return state;
+}
+
+function ImageView(props: ReactNodeViewProps) {
+  const a = props.node.attrs as { hash: string | null; src: string | null; mime: string | null; fileName: string | null; width: number | null; height: number | null; alt: string | null };
+  const ext = a.src && /^https?:\/\//i.test(a.src) ? a.src : null;
+  const { url, loading } = useFileUrl(ext ? null : sourceOf(props), a.hash, a.mime ?? undefined);
+  const src = ext ?? url;
+  const ratio = a.width && a.height ? `${a.width} / ${a.height}` : undefined;
+  return (
+    <NodeViewWrapper className={`sn-image ${props.selected ? 'is-selected' : ''}`} data-drag-handle="">
+      {src ? (
+        <img src={src} alt={a.alt ?? a.fileName ?? ''} width={a.width ?? undefined} height={a.height ?? undefined} draggable={false} />
+      ) : (
+        <div className="sn-image-missing" style={{ aspectRatio: ratio, maxWidth: a.width ? `${a.width}px` : undefined }}>
+          {loading ? <Loader2 size={18} className="animate-spin" /> : <ImageOff size={18} />}
+          <span>{loading ? '이미지를 불러오는 중…' : '이미지를 불러오지 못했습니다 (오프라인이거나 아직 올라가지 않음)'}</span>
+        </div>
+      )}
+    </NodeViewWrapper>
+  );
+}
+
+/** 새 창에서 열어도 되는 형식 (그 밖은 내려받기만) */
+const OPENABLE = /^(application\/pdf|image\/(png|jpeg|gif|webp|bmp|avif)|text\/plain|audio\/|video\/)/;
+
+function AttachmentView(props: ReactNodeViewProps) {
+  const a = props.node.attrs as { hash: string | null; mime: string | null; size: number | null; fileName: string | null };
+  const source = sourceOf(props);
+  const [busy, setBusy] = useState(false);
+  const name = a.fileName || '파일';
+  const mime = a.mime || 'application/octet-stream';
+  const get = async () => {
+    if (!source || !a.hash) return null;
+    setBusy(true);
+    try {
+      return await source.url(a.hash, mime);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const fail = () => (props.extension.options as FileNodeOptions).onError('파일을 불러오지 못했습니다. 인터넷 연결을 확인하세요.');
+  const download = async () => {
+    const url = await get().catch(() => null);
+    if (!url) return fail();
+    const el = Object.assign(document.createElement('a'), { href: url, download: name });
+    document.body.appendChild(el);
+    el.click();
+    el.remove();
+  };
+  const open = async () => {
+    const url = await get().catch(() => null);
+    if (!url) return fail();
+    window.open(url, '_blank', 'noopener');
+  };
+  const Icon = mime.startsWith('text/') || mime === 'application/pdf' ? FileText : FileIcon;
+  return (
+    <NodeViewWrapper className={`sn-attachment ${props.selected ? 'is-selected' : ''}`} data-drag-handle="" contentEditable={false}>
+      <span className="sn-attachment-icon"><Icon size={20} /></span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[14px] font-medium text-ink">{name}</span>
+        <span className="block text-[12px] text-ink-3">{[mime.split('/')[1]?.toUpperCase().slice(0, 12), a.size != null ? formatSize(a.size) : null].filter(Boolean).join(' · ')}</span>
+      </span>
+      {busy && <Loader2 size={16} className="animate-spin text-ink-3" />}
+      {OPENABLE.test(mime) && (
+        <button type="button" title="새 창에서 열기" aria-label={`${name} 열기`} onClick={open} className="sn-attachment-btn"><ExternalLink size={16} /></button>
+      )}
+      <button type="button" title="내려받기" aria-label={`${name} 내려받기`} onClick={download} className="sn-attachment-btn"><Download size={16} /></button>
+    </NodeViewWrapper>
+  );
+}
+
+export const ImageNode = Node.create<FileNodeOptions>({
+  name: IMAGE_NODE,
+  group: 'block',
+  atom: true,
+  draggable: true,
+  addOptions: () => ({ source: null, onError: () => {} }),
+  addAttributes: () => ({ ...ATTRS, width: { default: null }, height: { default: null }, src: { default: null }, alt: { default: null } }),
+  parseHTML: () => [
+    {
+      tag: 'img',
+      getAttrs: (el) => {
+        const e = el as HTMLElement;
+        const hash = e.getAttribute('data-hash');
+        const src = e.getAttribute('src');
+        if (hash && /^[0-9a-f]{32}$/.test(hash)) return { hash, mime: e.getAttribute('data-mime'), fileName: e.getAttribute('data-file-name') };
+        // 웹에서 복사한 그림은 주소만 둔다 (data:, blob: 주소는 버림)
+        if (src && /^https?:\/\//i.test(src)) return { src, alt: e.getAttribute('alt') };
+        return false;
+      },
+    },
+  ],
+  renderHTML: ({ node, HTMLAttributes }) => [
+    'img',
+    mergeAttributes(
+      { 'data-hash': node.attrs.hash, 'data-mime': node.attrs.mime, 'data-file-name': node.attrs.fileName, alt: node.attrs.alt ?? node.attrs.fileName ?? '' },
+      node.attrs.src ? { src: node.attrs.src } : {},
+      { width: HTMLAttributes.width, height: HTMLAttributes.height },
+    ),
+  ],
+  addNodeView() {
+    return ReactNodeViewRenderer(ImageView);
+  },
+});
+
+export const AttachmentNode = Node.create<FileNodeOptions>({
+  name: ATTACHMENT_NODE,
+  group: 'block',
+  atom: true,
+  draggable: true,
+  selectable: true,
+  addOptions: () => ({ source: null, onError: () => {} }),
+  addAttributes: () => ATTRS,
+  parseHTML: () => [
+    {
+      tag: 'div[data-attachment]',
+      getAttrs: (el) => {
+        const e = el as HTMLElement;
+        const hash = e.getAttribute('data-hash');
+        if (!hash || !/^[0-9a-f]{32}$/.test(hash)) return false;
+        return { hash, mime: e.getAttribute('data-mime'), fileName: e.getAttribute('data-file-name'), size: Number(e.getAttribute('data-size')) || null };
+      },
+    },
+  ],
+  renderHTML: ({ node }) => [
+    'div',
+    { 'data-attachment': '', 'data-hash': node.attrs.hash, 'data-mime': node.attrs.mime, 'data-file-name': node.attrs.fileName, 'data-size': node.attrs.size },
+    node.attrs.fileName ?? '파일',
+  ],
+  addNodeView() {
+    return ReactNodeViewRenderer(AttachmentView);
+  },
+});
+
+async function imageSize(data: ArrayBuffer, mime: string): Promise<{ width: number; height: number } | null> {
+  try {
+    const bmp = await createImageBitmap(new Blob([data], { type: mime }));
+    const r = { width: bmp.width, height: bmp.height };
+    bmp.close();
+    return r;
+  } catch {
+    // SVG 등 createImageBitmap이 못 읽는 형식
+    return new Promise((resolve) => {
+      const url = URL.createObjectURL(new Blob([data], { type: mime }));
+      const img = new Image();
+      img.onload = () => {
+        resolve(img.naturalWidth ? { width: img.naturalWidth, height: img.naturalHeight } : null);
+        URL.revokeObjectURL(url);
+      };
+      img.onerror = () => {
+        resolve(null);
+        URL.revokeObjectURL(url);
+      };
+      img.src = url;
+    });
+  }
+}
+
+/** 파일들을 저장하고 본문(pos, 없으면 커서 위치)에 넣는다. 넣은 개수를 돌려준다. */
+export async function insertFiles(editor: Editor, files: File[], source: FileSource | null, onError: (m: string) => void, pos?: number): Promise<number> {
+  if (!source?.add) {
+    onError('여기에는 파일을 넣을 수 없습니다.');
+    return 0;
+  }
+  const nodes: { type: string; attrs: Record<string, unknown> }[] = [];
+  for (const f of files) {
+    const tooBig = checkFileSize(f.size);
+    if (tooBig) {
+      onError(`${f.name}: ${tooBig}`);
+      continue;
+    }
+    try {
+      const data = await f.arrayBuffer();
+      const fileName = cleanFileName(f.name);
+      const mime = guessMime(fileName, f.type);
+      const hash = await source.add(data, mime);
+      if (isImageMime(mime)) {
+        const dim = await imageSize(data, mime);
+        nodes.push({ type: IMAGE_NODE, attrs: { hash, mime, size: data.byteLength, fileName, width: dim?.width ?? null, height: dim?.height ?? null } });
+      } else {
+        nodes.push({ type: ATTACHMENT_NODE, attrs: { hash, mime, size: data.byteLength, fileName } });
+      }
+    } catch (e) {
+      onError(`${f.name}을(를) 넣지 못했습니다: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  if (!nodes.length || editor.isDestroyed) return 0;
+  const chain = editor.chain().focus();
+  if (pos != null) chain.insertContentAt(pos, nodes);
+  else chain.insertContent(nodes);
+  chain.run();
+  return nodes.length;
+}
+
+/** 파일 붙여넣기·끌어 놓기 */
+export const FileDrop = Extension.create<FileNodeOptions>({
+  name: 'fileDrop',
+  addOptions: () => ({ source: null, onError: () => {} }),
+  addProseMirrorPlugins() {
+    const { editor } = this;
+    const opts = this.options;
+    return [
+      new Plugin({
+        key: new PluginKey('fileDrop'),
+        props: {
+          handlePaste: (_view, event) => {
+            const files = [...(event.clipboardData?.files ?? [])];
+            if (!files.length || !editor.isEditable) return false;
+            void insertFiles(editor, files, opts.source, opts.onError);
+            return true;
+          },
+          handleDrop: (view, event, _slice, moved) => {
+            if (moved || !editor.isEditable) return false;
+            const files = [...((event as DragEvent).dataTransfer?.files ?? [])];
+            if (!files.length) return false;
+            const at = view.posAtCoords({ left: (event as DragEvent).clientX, top: (event as DragEvent).clientY });
+            event.preventDefault();
+            void insertFiles(editor, files, opts.source, opts.onError, at?.pos);
+            return true;
+          },
+        },
+      }),
+    ];
+  },
+});

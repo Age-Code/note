@@ -5,7 +5,12 @@ export interface SlashItem {
   label: string;
   section: string;
   keywords: string;
-  run(e: Editor): void;
+  run(e: Editor, ctx: SlashContext): void;
+}
+
+export interface SlashContext {
+  /** 파일 고르기 창 (accept: 'image/*' 등) */
+  pickFiles(accept?: string): void;
 }
 
 const today = () => {
@@ -28,6 +33,9 @@ export const SLASH_ITEMS: SlashItem[] = [
   { id: 'p', section: '글 스타일', label: '본문', keywords: 'normal text paragraph 본문', run: (e) => e.chain().focus().setParagraph().run() },
   { id: 'ul', section: '목록', label: '글머리 목록', keywords: 'bullet list ul 목록', run: (e) => e.chain().focus().toggleBulletList().run() },
   { id: 'ol', section: '목록', label: '번호 목록', keywords: 'numbered list ol 번호', run: (e) => e.chain().focus().toggleOrderedList().run() },
+  { id: 'table', section: '고급', label: '표', keywords: 'table grid 표 테이블', run: (e) => e.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
+  { id: 'image', section: '첨부', label: '이미지', keywords: 'image picture photo 이미지 사진 그림', run: (_e, c) => c.pickFiles('image/*') },
+  { id: 'file', section: '첨부', label: '파일 첨부', keywords: 'file attachment pdf 파일 첨부', run: (_e, c) => c.pickFiles() },
   { id: 'code', section: '고급', label: '코드 블록', keywords: 'code block 코드', run: (e) => e.chain().focus().toggleCodeBlock().run() },
   { id: 'date', section: '자동 입력', label: '현재 날짜', keywords: 'date today 날짜 오늘', run: (e) => e.chain().focus().insertContent(today()).run() },
   { id: 'time', section: '자동 입력', label: '현재 시각', keywords: 'time now 시각 시간', run: (e) => e.chain().focus().insertContent(nowTime()).run() },

@@ -3,8 +3,11 @@
  * 실패하면 30초부터 최대 5분까지 간격을 늘려 다시 시도한다.
  */
 import { runSync, type SyncReport, type SyncServer } from '../core/sync';
+import type { Table } from 'dexie';
 import { db as defaultDb, type NoteDB } from './db';
 import { dexieSyncStore, pendingChanges } from './repo';
+import { gcLocalFiles, uploadPendingFiles } from './files';
+import type { FileApi } from '../core/fileApi';
 
 export type SyncPhase = 'idle' | 'syncing' | 'offline' | 'error';
 export interface SyncStatus {
@@ -17,6 +20,7 @@ export interface SyncStatus {
 
 const EDIT_DELAY = 2000;
 const POLL = 30_000;
+const SLOW_POLL = 5 * 60_000;
 const MAX_BACKOFF = 5 * 60_000;
 
 export class SyncController {
@@ -30,7 +34,19 @@ export class SyncController {
   private stopped = true;
   private cleanups: (() => void)[] = [];
 
-  constructor(private server: SyncServer, private d: NoteDB = defaultDb) {}
+  /** 실시간 알림 연결 중인지 */
+  live = false;
+  private stopLive: (() => void) | null = null;
+
+  /**
+   * live: 서버 알림 스트림을 여는 함수(멈추는 함수를 돌려줌). 알림의 updateCount가 이 기기가 받은 USN보다 크면 바로 동기화한다.
+   */
+  constructor(
+    private server: SyncServer,
+    private d: NoteDB = defaultDb,
+    private files: FileApi | null = null,
+    private openLive: ((onData: (d: Record<string, unknown>) => void, onState: (c: boolean) => void) => () => void) | null = null,
+  ) {}
 
   subscribe(fn: (s: SyncStatus) => void) {
     this.listeners.add(fn);
@@ -48,7 +64,7 @@ export class SyncController {
     this.stopped = false;
     // 로컬 쓰기를 감지해 잠시 뒤 올린다.
     const onWrite = () => this.schedule(EDIT_DELAY);
-    for (const t of [this.d.notes, this.d.notebooks, this.d.tags, this.d.searches, this.d.expunges]) {
+    for (const t of [this.d.notes, this.d.notebooks, this.d.tags, this.d.searches, this.d.expunges, this.d.files] as Table<any, any>[]) {
       t.hook('creating', onWrite);
       t.hook('updating', onWrite);
       t.hook('deleting', onWrite);
@@ -71,12 +87,34 @@ export class SyncController {
       window.removeEventListener('focus', now);
       document.removeEventListener('visibilitychange', visible);
     });
-    this.poll = setInterval(() => this.schedule(0), POLL);
+    this.poll = setInterval(() => { if (!this.live) this.schedule(0); }, POLL);
+    // 실시간 알림이 붙어 있으면 30초 폴링은 쉬고, 5분마다 한 번만 확인한다
+    const slow = setInterval(() => this.schedule(0), SLOW_POLL);
+    this.cleanups.push(() => clearInterval(slow));
+    if (this.openLive) {
+      this.stopLive = this.openLive(
+        (data) => void this.onLive(data),
+        (c) => { this.live = c; if (c) this.schedule(0); },
+      );
+    }
     this.schedule(0);
+  }
+
+  private async onLive(data: Record<string, unknown>) {
+    const n = typeof data.updateCount === 'number' ? data.updateCount : null;
+    if (n == null || this.stopped) return;
+    const mine = ((await this.d.meta.get('lastUsn'))?.value as number | undefined) ?? 0;
+    if (n > mine) {
+      if (this.running) this.again = true;
+      else this.schedule(0);
+    }
   }
 
   stop() {
     this.stopped = true;
+    this.stopLive?.();
+    this.stopLive = null;
+    this.live = false;
     if (this.timer) clearTimeout(this.timer);
     if (this.poll) clearInterval(this.poll);
     this.timer = this.poll = null;
@@ -105,7 +143,12 @@ export class SyncController {
     this.running = (async () => {
       this.set({ phase: 'syncing' });
       try {
+        // 첨부를 먼저 올려야 노트를 받은 다른 기기가 바로 그림을 받을 수 있다
+        if (this.files) await uploadPendingFiles(this.files, this.d);
         const report = await runSync(dexieSyncStore(this.d), this.server);
+        // 받는 동안 새로 들어온 노트에 든 파일(이 기기에서 넣었던 것)도 올린다
+        if (this.files) await uploadPendingFiles(this.files, this.d);
+        await gcLocalFiles(this.d).catch(() => 0);
         this.failures = 0;
         this.set({ phase: 'idle', lastSync: Date.now(), error: null, lastReport: report, pending: await pendingChanges(this.d) });
       } catch (e) {
