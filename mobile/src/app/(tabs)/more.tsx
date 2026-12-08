@@ -3,13 +3,13 @@ import { useMemo } from 'react';
 import { ScrollView, View } from 'react-native';
 import { router } from 'expo-router';
 import Constants from 'expo-constants';
-import { Book, Cloud, FileText, Info, LogIn, LogOut, Moon, RefreshCw, Search, Server, Star, Tag as TagIcon, Trash2 } from 'lucide-react-native';
+import { Book, Cloud, FileText, Info, LayoutTemplate, Sun, LogIn, LogOut, Moon, RefreshCw, Search, Server, Star, Tag as TagIcon, Trash2 } from 'lucide-react-native';
 import { getServerUrl, getSession, signOut, sync, useSyncStatus } from '../../lib/server';
-import { get, getSetting, getShortcuts, pendingChanges, setSetting, toggleShortcut, trashedNotes, useVersion } from '../../lib/store';
+import { get, getSetting, getShortcuts, openDailyNote, pendingChanges, setSetting, toggleShortcut, trashedNotes, useVersion } from '../../lib/store';
 import { useTheme, type ThemePref } from '../../lib/theme';
 import { relDate } from '../../lib/format';
 import { Header, ListRow, Section, openNote } from '../../ui/kit';
-import { confirm, sheet } from '../../ui/dialogs';
+import { confirm, safe, sheet, toast } from '../../ui/dialogs';
 
 const THEME_LABEL: Record<ThemePref, string> = { system: '기기 설정 따르기', light: '밝게', dark: '어둡게' };
 
@@ -44,6 +44,8 @@ export default function MoreTab() {
     <View style={{ flex: 1, backgroundColor: t.app }}>
       <Header title="더보기" />
       <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
+        <ListRow icon={<Sun size={18} color={t.accent} />} label="오늘 노트" onPress={() => { const r = safe(() => openDailyNote()); if (r) { if (r.created) toast('오늘 노트를 만들었습니다.'); openNote(r.note.guid); } }} />
+        <ListRow icon={<LayoutTemplate size={18} color={t.ink2} />} label="템플릿으로 새 노트" onPress={() => router.push('/templates')} />
         {shortcuts.length ? <Section title="바로가기" /> : null}
         {shortcuts.map((sc) => {
           const remove = () => toggleShortcut(sc);

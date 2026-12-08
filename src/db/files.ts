@@ -23,11 +23,15 @@ export async function storeFile(data: ArrayBuffer, mime: string, uploaded: 0 | 1
 
 export const getLocalFile = (hash: string, d: NoteDB = defaultDb): Promise<FileRow | undefined> => d.files.get(hash);
 
-/** 노트(휴지통 포함) 본문에 들어 있는 파일 해시 */
+/** 노트(휴지통 포함)·템플릿 본문에 들어 있는 파일 해시 */
 export async function referencedHashes(d: NoteDB = defaultDb): Promise<Set<string>> {
   const out = new Set<string>();
   await d.notes.each((n) => {
     for (const r of n.resources ?? collectResources(n.content)) out.add(r.hash);
+  });
+  // 템플릿에 든 그림·파일도 남기고 올린다
+  await d.templates.each((t) => {
+    for (const r of collectResources(t.content)) out.add(r.hash);
   });
   return out;
 }

@@ -1,0 +1,98 @@
+/**
+ * 홈 대시보드 위젯 배치 (명세 ③ §4 홈 대시보드, 00 '홈 대시보드(위젯)').
+ * 배치는 공용 설정(pref 'home')으로 동기화한다. 화면과 무관한 순수 함수.
+ */
+import { newGuid } from './id';
+
+export type WidgetType = 'notes' | 'scratch' | 'daily' | 'pinned' | 'tasks' | 'calendar' | 'shortcuts' | 'tags' | 'notebooks' | 'captured' | 'filtered';
+
+export interface Widget {
+  id: string;
+  type: WidgetType;
+  /** 두 칸 너비 */
+  wide?: boolean;
+  /** pinned: 고정한 노트 */
+  noteGuid?: string | null;
+  /** filtered: 검색 조건과 제목 */
+  query?: string;
+  name?: string;
+}
+
+export interface HomeLayout {
+  widgets: Widget[];
+}
+
+export const WIDGET_INFO: Record<WidgetType, { label: string; description: string; multiple?: boolean }> = {
+  notes: { label: '노트', description: '최근 고친 노트·최근 만든 노트' },
+  scratch: { label: '스크래치 패드', description: '바로 적는 메모, 노트로 바꾸기' },
+  daily: { label: '오늘 노트', description: '날마다 하나씩 만드는 데일리 노트' },
+  pinned: { label: '고정 노트', description: '노트 하나를 늘 보이게', multiple: true },
+  tasks: { label: '내 작업', description: '마감이 가까운 작업' },
+  calendar: { label: '캘린더', description: '오늘부터 7일 일정과 마감' },
+  shortcuts: { label: '바로가기', description: '즐겨찾기한 노트·노트북·태그·검색' },
+  tags: { label: '태그', description: '태그 목록, 누르면 그 노트' },
+  notebooks: { label: '노트북', description: '최근에 쓴 노트북' },
+  captured: { label: '최근 첨부', description: '최근 넣은 이미지·파일' },
+  filtered: { label: '필터한 노트', description: '검색 조건에 맞는 노트', multiple: true },
+};
+
+export const WIDGET_ORDER: WidgetType[] = ['notes', 'scratch', 'daily', 'pinned', 'tasks', 'calendar', 'shortcuts', 'tags', 'notebooks', 'captured', 'filtered'];
+
+const w = (type: WidgetType, extra: Partial<Widget> = {}): Widget => ({ id: `w-${type}`, type, ...extra });
+/** 처음 배치 (명세의 무료 기본 위젯 노트·스크래치 패드·최근 첨부에 이 앱의 작업·캘린더·오늘 노트를 더함) */
+export const DEFAULT_LAYOUT: HomeLayout = { widgets: [w('notes', { wide: true }), w('scratch'), w('daily'), w('tasks'), w('calendar'), w('captured')] };
+
+/** 저장된 값이 깨졌거나 모르는 위젯이 있어도 화면이 멈추지 않게 */
+export function normalizeLayout(v: unknown): HomeLayout {
+  const list = (v && typeof v === 'object' && Array.isArray((v as HomeLayout).widgets) ? (v as HomeLayout).widgets : null) ?? DEFAULT_LAYOUT.widgets;
+  const seen = new Set<string>();
+  const widgets: Widget[] = [];
+  for (const x of list) {
+    if (!x || typeof x !== 'object' || !(x.type in WIDGET_INFO) || !x.id || seen.has(x.id)) continue;
+    if (!WIDGET_INFO[x.type].multiple && widgets.some((y) => y.type === x.type)) continue;
+    seen.add(x.id);
+    widgets.push({ ...x });
+  }
+  return { widgets };
+}
+
+export function canAdd(layout: HomeLayout, type: WidgetType): boolean {
+  return !!WIDGET_INFO[type].multiple || !layout.widgets.some((x) => x.type === type);
+}
+
+export function addWidget(layout: HomeLayout, type: WidgetType): HomeLayout {
+  if (!canAdd(layout, type)) return layout;
+  const id = WIDGET_INFO[type].multiple ? `w-${type}-${newGuid().slice(0, 8)}` : `w-${type}`;
+  const extra: Partial<Widget> = type === 'filtered' ? { query: 'todo:false', name: '할 일이 남은 노트' } : {};
+  return { widgets: [...layout.widgets, { id, type, ...extra }] };
+}
+
+export const removeWidget = (layout: HomeLayout, id: string): HomeLayout => ({ widgets: layout.widgets.filter((x) => x.id !== id) });
+
+export function moveWidget(layout: HomeLayout, id: string, delta: number): HomeLayout {
+  const i = layout.widgets.findIndex((x) => x.id === id);
+  const j = i + delta;
+  if (i < 0 || j < 0 || j >= layout.widgets.length) return layout;
+  const widgets = [...layout.widgets];
+  [widgets[i], widgets[j]] = [widgets[j], widgets[i]];
+  return { widgets };
+}
+
+export const patchWidget = (layout: HomeLayout, id: string, patch: Partial<Widget>): HomeLayout => ({
+  widgets: layout.widgets.map((x) => (x.id === id ? { ...x, ...patch, id: x.id, type: x.type } : x)),
+});
+
+/** 시각에 맞는 인사 */
+export function greeting(now = new Date()): string {
+  const h = now.getHours();
+  if (h < 5) return '늦은 밤이에요';
+  if (h < 12) return '좋은 아침이에요';
+  if (h < 18) return '좋은 오후예요';
+  return '좋은 저녁이에요';
+}
+
+/** 스크래치 패드 글 → 노트 본문 (줄마다 문단) */
+export function scratchToDoc(text: string): unknown {
+  const lines = text.replace(/\r/g, '').split('\n');
+  return { type: 'doc', content: lines.map((l) => (l ? { type: 'paragraph', content: [{ type: 'text', text: l }] } : { type: 'paragraph' })) };
+}

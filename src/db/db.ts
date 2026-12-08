@@ -1,5 +1,5 @@
 import Dexie, { type Table } from 'dexie';
-import type { CalEvent, EntityKind, Guid, Note, Notebook, SavedSearch, Tag, Task } from '../core/types';
+import type { CalEvent, EntityKind, Guid, Note, Notebook, NoteTemplate, Pref, SavedSearch, Tag, Task } from '../core/types';
 
 export interface MetaRow {
   key: string;
@@ -31,6 +31,8 @@ export class NoteDB extends Dexie {
   files!: Table<FileRow, string>;
   tasks!: Table<Task, Guid>;
   events!: Table<CalEvent, Guid>;
+  templates!: Table<NoteTemplate, Guid>;
+  prefs!: Table<Pref, Guid>;
 
   constructor(name = 'note') {
     super(name);
@@ -44,6 +46,7 @@ export class NoteDB extends Dexie {
     });
     this.version(2).stores({ files: 'hash, uploaded, created' });
     this.version(3).stores({ tasks: 'guid, noteGuid, due, completed', events: 'guid, start, noteGuid' });
+    this.version(4).stores({ templates: 'guid, name, updated', prefs: 'guid, key' });
   }
 }
 
@@ -63,5 +66,9 @@ export function tableOf(d: NoteDB, kind: EntityKind): Table<any, Guid> {
       return d.tasks;
     case 'event':
       return d.events;
+    case 'template':
+      return d.templates;
+    case 'pref':
+      return d.prefs;
   }
 }

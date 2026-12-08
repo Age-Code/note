@@ -35,7 +35,7 @@ def test_task_event_sync_only_to_new_clients(client):
 
 def test_migrates_old_kind_check(tmp_path):
     path = tmp_path / "old.db"
-    old = db.SCHEMA.replace(", 'task', 'event')", ")")
+    old = db.SCHEMA.replace(", 'task', 'event', 'template', 'pref')", ")")
     c = sqlite3.connect(path)
     c.executescript(old)
     c.execute("insert into users (id, email, password_hash, created_at) values ('u', 'u@x', 'x', 0)")

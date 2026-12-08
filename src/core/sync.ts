@@ -6,7 +6,7 @@
  *
  * 1단계에서는 MemorySyncServer로 프로토콜을 검증하고, 자체 서버(server/, HttpSyncServer)도 같은 인터페이스로 붙인다.
  */
-import type { CalEvent, EntityKind, Guid, Note, Notebook, SavedSearch, Tag, Task } from './types';
+import type { CalEvent, EntityKind, Guid, Note, Notebook, NoteTemplate, Pref, SavedSearch, Tag, Task } from './types';
 import { newGuid } from './id';
 
 export type EntityOf<K extends EntityKind> = K extends 'note'
@@ -19,12 +19,16 @@ export type EntityOf<K extends EntityKind> = K extends 'note'
         ? Task
         : K extends 'event'
           ? CalEvent
-          : SavedSearch;
+          : K extends 'template'
+            ? NoteTemplate
+            : K extends 'pref'
+              ? Pref
+              : SavedSearch;
 
-export type AnyEntity = Note | Notebook | Tag | SavedSearch | Task | CalEvent;
+export type AnyEntity = Note | Notebook | Tag | SavedSearch | Task | CalEvent | NoteTemplate | Pref;
 
-/** 동기화 종류 판: 2 = 작업(task)·일정(event) 추가 */
-export const KINDS_VERSION = 2;
+/** 동기화 종류 판: 2 = 작업(task)·일정(event), 3 = 템플릿(template)·공용 설정(pref) */
+export const KINDS_VERSION = 3;
 
 export interface SyncState {
   currentTime: number;
@@ -138,7 +142,7 @@ export async function runSync(store: SyncStore, server: SyncServer, maxEntries =
   }
 
   // 3) 올리기 — 노트북·태그를 먼저 올려야 노트가 가리킬 대상이 서버에 있다.
-  const order: EntityKind[] = ['notebook', 'tag', 'search', 'note', 'task', 'event'];
+  const order: EntityKind[] = ['notebook', 'tag', 'search', 'note', 'task', 'event', 'template', 'pref'];
   const dirty = (await store.dirty()).sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
   for (const { kind, entity } of dirty) {
     const res = await server.upload(kind, { ...entity, dirty: false }, entity.usn);

@@ -28,6 +28,8 @@ import { HistoryDialog } from './HistoryDialog';
 import { NoteTasks } from './planner/NoteTasks';
 import { ReminderButton } from './planner/ReminderButton';
 import { nextHour, usePlanner } from './planner/Planner';
+import { TemplatePicker } from './templates/TemplatePicker';
+import { LayoutTemplate } from 'lucide-react';
 
 /** 내 노트의 첨부: 이 기기 → (로그인했으면) 서버 */
 export const myFiles = localFileSource(() => (getSession() ? fileApi : null));
@@ -98,6 +100,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
   const [title, setTitle] = useState(note.title);
   const readOnly = !note.active;
   const [history, setHistory] = useState(false);
+  const [tplPick, setTplPick] = useState<null | 'apply' | 'save'>(null);
 
   const timers = useRef<{ content?: number; title?: number }>({});
   const pending = useRef<{ content?: unknown; title?: string }>({});
@@ -257,7 +260,14 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
             items={[
               ...(desktop?.openInNewTab ? [{ label: '새 탭에서 열기', onSelect: () => { flush(); desktop.openInNewTab!(note.guid); } }] : []),
               ...(desktop?.openInWindow ? [{ label: '새 창에서 열기', onSelect: () => { void flush(); desktop.openInWindow!(note.guid); } }] : []),
-              { label: '복제', separatorBefore: !!desktop, onSelect: () => { flush(); safe(() => repo.duplicateNote(note.guid)); } },
+              { label: '템플릿으로 저장', separatorBefore: !!desktop, onSelect: async () => {
+                await flush();
+                const name = await prompt({ title: '템플릿으로 저장', label: '템플릿 이름', initial: title || '' });
+                if (name == null) return;
+                const t = await safe(() => repo.saveNoteAsTemplate(note.guid, name));
+                if (t) toast(`'${t.name}' 템플릿을 저장했습니다. 사이드바 '템플릿'에서 고칠 수 있습니다.`);
+              } },
+              { label: '복제', onSelect: () => { flush(); safe(() => repo.duplicateNote(note.guid)); } },
               { label: isShortcut ? '바로가기에서 빼기' : '바로가기에 추가', onSelect: () => safe(() => repo.toggleShortcut({ kind: 'note', id: note.guid })) },
               { label: 'Markdown으로 내보내기', onSelect: () => { flush(); download(`${(title || '제목 없음').replace(/[\\/:*?"<>|]/g, '_')}.md`, toMarkdown(title, editor?.getJSON() ?? note.content)); } },
               { label: 'ENEX로 내보내기', onSelect: async () => { await flush(); await safe(() => exportNotesToEnex([note.guid], title || '제목 없음')); } },
@@ -336,6 +346,12 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
             }}
             className="mb-2 w-full resize-none bg-transparent py-2 text-[30px] font-semibold leading-10 text-ink outline-none placeholder:text-ink-3"
           />
+          {!readOnly && !title.trim() && note.contentLength === 0 && !note.resources?.length && (
+            <div className="mb-2 flex items-center gap-2 text-[13px] text-ink-3">
+              <span>빈 노트입니다.</span>
+              <button onClick={() => setTplPick('apply')} className="flex items-center gap-1 rounded-full border border-line px-2.5 py-0.5 text-ink-2 hover:bg-surface hover:text-ink"><LayoutTemplate size={13} /> 템플릿 사용</button>
+            </div>
+          )}
           <NoteTasks noteGuid={note.guid} readOnly={readOnly} focusKey={taskFocus} />
           <EditorContent editor={editor} />
         </div>
@@ -389,6 +405,20 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
         </div>
         <span className="shrink-0 text-[13px] text-ink-3">{note.contentLength.toLocaleString('ko-KR')}자 · {readOnly ? '휴지통' : save === 'saving' ? '저장 중…' : '저장됨'}</span>
       </footer>
+      {tplPick === 'apply' && (
+        <TemplatePicker
+          heading="이 노트에 템플릿 채우기"
+          onClose={() => setTplPick(null)}
+          onPick={async (id) => {
+            setTplPick(null);
+            const t = await repo.filledTemplate(id);
+            if (!t || !editor) return;
+            if (!title.trim() && t.title) { setTitle(t.title); schedule('title', t.title); }
+            editor.commands.setContent(t.content as object, { emitUpdate: true });
+            editor.commands.focus('end');
+          }}
+        />
+      )}
       {history && getSession() && (
         <HistoryDialog
           owner={getSession()!.user.id}

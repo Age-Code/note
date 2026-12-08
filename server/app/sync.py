@@ -22,7 +22,7 @@ from .security import now_ms
 
 router = APIRouter(prefix="/api/sync")
 
-KINDS = ("note", "notebook", "tag", "search", "task", "event")
+KINDS = ("note", "notebook", "tag", "search", "task", "event", "template", "pref")
 # kinds를 보내지 않는 예전 앱은 작업·일정을 모르므로 보내지 않는다 (받으면 저장할 곳이 없어 멈춘다)
 LEGACY_KINDS = ("note", "notebook", "tag", "search")
 MAX_ENTITY_BYTES = 12 * 1024 * 1024

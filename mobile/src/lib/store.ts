@@ -5,7 +5,8 @@
  * 데이터는 메모리에 두고 바뀔 때마다 kv(SQLite)에 바로 쓴다. 화면은 version이 바뀌면 다시 그린다.
  */
 import { useSyncExternalStore } from 'react';
-import type { CalEvent, EntityKind, Guid, Note, Notebook, SavedSearch, Shortcut, Tag, Task } from '@core/types';
+import type { CalEvent, EntityKind, Guid, Note, Notebook, NoteTemplate, Pref, SavedSearch, Shortcut, Tag, Task } from '@core/types';
+import { DAILY_SOURCE, PREF_GUIDS, builtinById, dailySettings, dayStart, findDaily, instantiate, isBuiltin, makePref, type PrefKey } from '@core/templates';
 import { completionPatch, makeEvent, makeTask, normalizeEvent, normalizeTask } from '@core/tasks';
 import { newGuid } from '@core/id';
 import { EMPTY_DOC, summarize } from '@core/content';
@@ -16,7 +17,7 @@ import { sameContent, type AnyEntity, type SyncStore } from '@core/sync';
 import { kv } from './kv';
 import { blobs } from './blobs';
 
-type Row<K extends EntityKind> = K extends 'note' ? Note : K extends 'notebook' ? Notebook : K extends 'tag' ? Tag : K extends 'task' ? Task : K extends 'event' ? CalEvent : SavedSearch;
+type Row<K extends EntityKind> = K extends 'note' ? Note : K extends 'notebook' ? Notebook : K extends 'tag' ? Tag : K extends 'task' ? Task : K extends 'event' ? CalEvent : K extends 'template' ? NoteTemplate : K extends 'pref' ? Pref : SavedSearch;
 export interface FileMeta {
   hash: string;
   mime: string;
@@ -25,7 +26,7 @@ export interface FileMeta {
   created: number;
 }
 
-const KINDS: EntityKind[] = ['notebook', 'tag', 'search', 'note', 'task', 'event'];
+const KINDS: EntityKind[] = ['notebook', 'tag', 'search', 'note', 'task', 'event', 'template', 'pref'];
 const data = {
   note: new Map<Guid, Note>(),
   notebook: new Map<Guid, Notebook>(),
@@ -33,6 +34,8 @@ const data = {
   search: new Map<Guid, SavedSearch>(),
   task: new Map<Guid, Task>(),
   event: new Map<Guid, CalEvent>(),
+  template: new Map<Guid, NoteTemplate>(),
+  pref: new Map<Guid, Pref>(),
 };
 const meta = new Map<string, unknown>();
 const expunges = new Map<string, { kind: EntityKind; guid: Guid }>();
@@ -451,6 +454,7 @@ export function markFileUploaded(hash: string) {
 export function referencedHashes(): Set<string> {
   const out = new Set<string>();
   for (const n of all('note')) for (const r of n.resources ?? collectResources(n.content)) out.add(r.hash);
+  for (const t of all('template')) for (const r of collectResources(t.content)) out.add(r.hash);
   return out;
 }
 
@@ -471,6 +475,37 @@ export function gcFiles(graceMs = 3_600_000) {
       kv.del('file', f.hash);
     }
   }
+}
+
+// ── 템플릿·데일리 노트 (웹 repo와 같은 규칙, src/core/templates) ──
+function templateSource(id: string): { title: string; content: unknown } | undefined {
+  if (id === 'blank') return { title: '', content: EMPTY_DOC };
+  return isBuiltin(id) ? builtinById(id) : get('template', id);
+}
+export function createNoteFromTemplate(id: string, notebookGuid?: Guid): Note {
+  const src = templateSource(id);
+  if (!src) throw new ValidationError('템플릿을 찾을 수 없습니다.');
+  const { title, content } = instantiate(src);
+  return createNote(notebookGuid, { title: normalizeNoteTitle(title), content });
+}
+export const getPref = <T>(key: PrefKey) => get('pref', PREF_GUIDS[key])?.value as T | undefined;
+export function setPref(key: PrefKey, value: unknown) {
+  const cur = get('pref', PREF_GUIDS[key]);
+  put('pref', cur ? { ...cur, value, updated: now(), dirty: true } : makePref(key, value, now()));
+  changed();
+}
+/** 오늘(또는 그날) 데일리 노트: 있으면 그것, 없으면 설정의 템플릿·노트북으로 만든다 */
+export function openDailyNote(at = new Date()): { note: Note; created: boolean } {
+  const day = dayStart(at);
+  const found = findDaily(activeNotes().filter((n) => n.attributes.source === DAILY_SOURCE), day);
+  if (found) return { note: found, created: false };
+  const cfg = dailySettings(get('pref', PREF_GUIDS.daily));
+  const src = templateSource(cfg.templateId) ?? builtinById('builtin:daily')!;
+  const when = new Date(day);
+  when.setHours(new Date().getHours(), new Date().getMinutes());
+  const { title, content } = instantiate(src, when);
+  const nb = cfg.notebookGuid && get('notebook', cfg.notebookGuid) ? cfg.notebookGuid : undefined;
+  return { note: createNote(nb, { title: normalizeNoteTitle(title), content, attributes: { source: DAILY_SOURCE, subjectDate: day } }), created: true };
 }
 
 // ── 동기화 ──────────────────────────────────────────

@@ -132,6 +132,34 @@ export interface CalEvent extends SyncFields {
   updated: Timestamp;
 }
 
-export type EntityKind = 'note' | 'notebook' | 'tag' | 'search' | 'task' | 'event';
+/**
+ * 템플릿(명세 00 '정리 체계' 템플릿, ③ 사이드바 Templates): 새 노트의 제목·본문 틀.
+ * 노트와 따로 동기화하고 노트북·태그·검색에는 들어가지 않는다.
+ * 제목·본문의 {{날짜}}·{{요일}}·{{시각}}은 노트를 만들 때 그날 값으로 바뀐다.
+ */
+export interface NoteTemplate extends SyncFields {
+  guid: Guid;
+  /** 템플릿 이름 (목록에 보이는 이름) */
+  name: string;
+  /** 이 템플릿으로 만든 노트의 제목 */
+  title: string;
+  content: unknown;
+  contentText: string;
+  created: Timestamp;
+  updated: Timestamp;
+}
+
+/**
+ * 여러 기기에서 같이 쓰는 설정 한 묶음 (홈 위젯 배치, 스크래치 패드, 데일리 노트 설정).
+ * key마다 guid가 정해져 있어 기기마다 따로 만들어도 같은 객체가 된다(PREF_GUIDS).
+ */
+export interface Pref extends SyncFields {
+  guid: Guid;
+  key: string;
+  value: unknown;
+  updated: Timestamp;
+}
+
+export type EntityKind = 'note' | 'notebook' | 'tag' | 'search' | 'task' | 'event' | 'template' | 'pref';
 /** 동기화하는 모든 종류 (서버에 kinds로 알린다) */
-export const ENTITY_KINDS: EntityKind[] = ['note', 'notebook', 'tag', 'search', 'task', 'event'];
+export const ENTITY_KINDS: EntityKind[] = ['note', 'notebook', 'tag', 'search', 'task', 'event', 'template', 'pref'];

@@ -36,7 +36,7 @@ describe('데스크톱 탭', () => {
     const one = initialTabs();
     const after = closeTab(one, one.active);
     expect(after.tabs).toHaveLength(1);
-    expect(after.tabs[0].view).toEqual({ type: 'all' });
+    expect(after.tabs[0].view).toEqual({ type: 'home' });
     expect(s.tabs).toHaveLength(1);
   });
 
@@ -81,7 +81,7 @@ describe('데스크톱 탭', () => {
 
   it('저장값 복원: 이상한 값은 버리고 기본 탭', () => {
     expect(parseTabs(null).tabs).toHaveLength(1);
-    expect(parseTabs({ tabs: [{ id: 1 }] }).tabs[0].view).toEqual({ type: 'all' });
+    expect(parseTabs({ tabs: [{ id: 1 }] }).tabs[0].view).toEqual({ type: 'home' });
     const s = three();
     const back = parseTabs(JSON.parse(JSON.stringify({ ...s, active: 'nope' })));
     expect(ids(back)).toEqual(ids(s));

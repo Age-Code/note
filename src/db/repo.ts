@@ -1,7 +1,8 @@
 /** 로컬 저장소 조작. 모든 쓰기는 dirty=true로 표시해 다음 동기화에서 올라간다. */
 import type { Table } from 'dexie';
 import { db as defaultDb, tableOf, type NoteDB } from './db';
-import type { CalEvent, Guid, Note, Notebook, SavedSearch, Shortcut, Tag, Task } from '../core/types';
+import type { CalEvent, Guid, Note, Notebook, NoteTemplate, Pref, SavedSearch, Shortcut, Tag, Task } from '../core/types';
+import { DAILY_SOURCE, builtinById, dailySettings, dayStart, findDaily, instantiate, isBuiltin, makePref, templateFromNote, type DailySettings, type PrefKey, PREF_GUIDS } from '../core/templates';
 import { completionPatch, dateLabel, makeEvent, makeTask, normalizeEvent, normalizeTask, timeLabel } from '../core/tasks';
 import { newGuid } from '../core/id';
 import { EMPTY_DOC, summarize } from '../core/content';
@@ -327,7 +328,106 @@ export function createRepo(db: NoteDB = defaultDb) {
     await db.notes.update(guid, { attributes: rest, updated: now(), dirty: true });
   }
 
+  // ── 템플릿 ──
+  /** 기본 갤러리 id 또는 내 템플릿 guid → 제목·본문 틀 */
+  async function templateSource(id: string): Promise<{ title: string; content: unknown } | undefined> {
+    if (id === 'blank') return { title: '', content: EMPTY_DOC };
+    if (isBuiltin(id)) return builtinById(id);
+    return db.templates.get(id);
+  }
+  /** 템플릿을 오늘 값으로 채운 제목·본문 (열려 있는 에디터에 넣을 때) */
+  async function filledTemplate(id: string): Promise<{ title: string; content: unknown } | undefined> {
+    const src = await templateSource(id);
+    return src && instantiate(src);
+  }
+  /** 템플릿으로 새 노트 */
+  async function createNoteFromTemplate(id: string, notebookGuid?: Guid, at = new Date()): Promise<Note> {
+    const src = await templateSource(id);
+    if (!src) throw new ValidationError('템플릿을 찾을 수 없습니다.');
+    const { title, content } = instantiate(src, at);
+    return createNote(notebookGuid, { title, content });
+  }
+  /** 이미 있는 (빈) 노트에 템플릿을 채운다 */
+  async function applyTemplateToNote(noteGuid: Guid, id: string) {
+    const src = await templateSource(id);
+    const n = await db.notes.get(noteGuid);
+    if (!src || !n) return;
+    const { title, content } = instantiate(src);
+    await db.notes.update(noteGuid, { title: n.title.trim() ? n.title : normalizeNoteTitle(title), content, ...summarize(content), updated: now(), dirty: true });
+  }
+  async function saveNoteAsTemplate(noteGuid: Guid, name: string): Promise<NoteTemplate | undefined> {
+    const n = await db.notes.get(noteGuid);
+    if (!n) return;
+    const tpl = templateFromNote(n, newGuid(), validateName(name || n.title || '이름 없는 템플릿', '템플릿'), now());
+    await db.templates.add(tpl);
+    return tpl;
+  }
+  /** 기본 갤러리 템플릿을 내 템플릿으로 복사 (고쳐 쓰려고) */
+  async function copyBuiltinTemplate(id: string): Promise<NoteTemplate | undefined> {
+    const b = builtinById(id);
+    if (!b) return;
+    const tpl = templateFromNote({ title: b.title, content: b.content }, newGuid(), `${b.name} (내 템플릿)`, now());
+    await db.templates.add(tpl);
+    return tpl;
+  }
+  async function createTemplate(name = '새 템플릿'): Promise<NoteTemplate> {
+    const tpl = templateFromNote({ title: '', content: EMPTY_DOC }, newGuid(), name, now());
+    await db.templates.add(tpl);
+    return tpl;
+  }
+  async function updateTemplate(guid: Guid, patch: Partial<Pick<NoteTemplate, 'name' | 'title' | 'content'>>) {
+    const cur = await db.templates.get(guid);
+    if (!cur) return;
+    const next: Partial<NoteTemplate> = { ...patch, updated: now(), dirty: true };
+    if (patch.name !== undefined) next.name = validateName(patch.name, '템플릿');
+    if (patch.title !== undefined) next.title = patch.title.replace(/\n/g, '').slice(0, 255);
+    if (patch.content !== undefined) next.contentText = summarize(patch.content).contentText;
+    await db.templates.update(guid, next);
+  }
+  async function deleteTemplate(guid: Guid) {
+    const tpl = await db.templates.get(guid);
+    if (!tpl) return;
+    await db.transaction('rw', db.templates, db.expunges, async () => {
+      await db.templates.delete(guid);
+      if (tpl.usn > 0) await db.expunges.put({ id: `template:${guid}`, kind: 'template', guid });
+    });
+    await gcLocalFiles(db).catch(() => 0);
+  }
+
+  // ── 공용 설정 (홈·스크래치 패드·데일리 노트) ──
+  async function getPref<T>(key: PrefKey): Promise<T | undefined> {
+    return (await db.prefs.get(PREF_GUIDS[key]))?.value as T | undefined;
+  }
+  async function setPref(key: PrefKey, value: unknown) {
+    const cur = await db.prefs.get(PREF_GUIDS[key]);
+    const next: Pref = cur ? { ...cur, value, updated: now(), dirty: true } : makePref(key, value, now());
+    await db.prefs.put(next);
+  }
+
+  // ── 데일리 노트 ──
+  async function getDailySettings(): Promise<DailySettings> {
+    return dailySettings(await db.prefs.get(PREF_GUIDS.daily));
+  }
+  /** 그날의 데일리 노트를 찾고, 없으면 설정의 템플릿·노트북으로 만든다 */
+  async function openDailyNote(at = new Date()): Promise<{ note: Note; created: boolean }> {
+    const day = dayStart(at);
+    const found = findDaily(await db.notes.filter((n) => n.active && n.attributes.source === DAILY_SOURCE).toArray(), day);
+    if (found) return { note: found, created: false };
+    const cfg = await getDailySettings();
+    const nb = cfg.notebookGuid && (await db.notebooks.get(cfg.notebookGuid)) ? cfg.notebookGuid : undefined;
+    const src = (await templateSource(cfg.templateId)) ?? builtinById('builtin:daily')!;
+    // 지난 날짜의 노트를 만들 때도 그날 값으로 채운다 (시각은 지금)
+    const when = new Date(day);
+    const nowD = new Date();
+    when.setHours(nowD.getHours(), nowD.getMinutes());
+    const { title, content } = instantiate(src, when);
+    const note = await createNote(nb, { title: normalizeNoteTitle(title), content, attributes: { source: DAILY_SOURCE, subjectDate: day } });
+    return { note, created: true };
+  }
+
   return {
+    filledTemplate, createNoteFromTemplate, applyTemplateToNote, saveNoteAsTemplate, copyBuiltinTemplate, createTemplate, updateTemplate, deleteTemplate,
+    getPref, setPref, getDailySettings, openDailyNote,
     createTask, updateTask, setTaskDone, deleteTask, createEvent, updateEvent, deleteEvent, createNoteForEvent,
     setNoteReminder, setNoteReminderDone, clearNoteReminder,
     reconcileDefaults, ensureDefaultNotebook, createNotebook, renameNotebook, setNotebookStack, setDefaultNotebook, deleteNotebook,
@@ -352,7 +452,7 @@ export function dexieSyncStore(d: NoteDB = defaultDb): SyncStore {
     async setSyncMark(usn, time) { await d.meta.bulkPut([{ key: 'lastUsn', value: usn }, { key: 'lastSync', value: time }]); },
     async get(kind, guid) { return tableOf(d, kind).get(guid); },
     async dirty() {
-      const kinds = ['notebook', 'tag', 'search', 'note', 'task', 'event'] as const;
+      const kinds = ['notebook', 'tag', 'search', 'note', 'task', 'event', 'template', 'pref'] as const;
       const out: { kind: (typeof kinds)[number]; entity: AnyEntity }[] = [];
       for (const k of kinds) for (const e of await tableOf(d, k).filter((x: AnyEntity) => x.dirty).toArray()) out.push({ kind: k, entity: e });
       return out;
@@ -377,7 +477,7 @@ export function dexieSyncStore(d: NoteDB = defaultDb): SyncStore {
 /** 올리지 않은 변경 수 (로그아웃 전 경고용) */
 export async function pendingChanges(d: NoteDB = defaultDb): Promise<number> {
   let n = (await d.expunges.count()) + (await pendingFileCount(d));
-  for (const t of [d.notes, d.notebooks, d.tags, d.searches, d.tasks, d.events] as Table<AnyEntity, Guid>[]) n += await t.filter((x) => x.dirty).count();
+  for (const t of [d.notes, d.notebooks, d.tags, d.searches, d.tasks, d.events, d.templates, d.prefs] as Table<AnyEntity, Guid>[]) n += await t.filter((x) => x.dirty).count();
   return n;
 }
 
@@ -401,7 +501,7 @@ export async function claimLocalData(userId: string, d: NoteDB = defaultDb): Pro
 
 /** 로그아웃: 이 기기의 사본을 지운다 (서버에는 남아 있음) */
 export async function clearLocalData(d: NoteDB = defaultDb) {
-  await d.transaction('rw', [d.notes, d.notebooks, d.tags, d.searches, d.meta, d.expunges, d.files, d.tasks, d.events], async () => {
-    await Promise.all([d.notes.clear(), d.notebooks.clear(), d.tags.clear(), d.searches.clear(), d.meta.clear(), d.expunges.clear(), d.files.clear(), d.tasks.clear(), d.events.clear()]);
+  await d.transaction('rw', [d.notes, d.notebooks, d.tags, d.searches, d.meta, d.expunges, d.files, d.tasks, d.events, d.templates, d.prefs], async () => {
+    await Promise.all([d.notes.clear(), d.notebooks.clear(), d.tags.clear(), d.searches.clear(), d.meta.clear(), d.expunges.clear(), d.files.clear(), d.tasks.clear(), d.events.clear(), d.templates.clear(), d.prefs.clear()]);
   });
 }

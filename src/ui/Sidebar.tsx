@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { keyLabel } from '../desktop/platform';
 import { useState, type ReactNode, forwardRef } from 'react';
-import { ArrowDownUp, BookOpen, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, FileText, Hash, Layers, Moon, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, Star, Sun, Trash2, Users, X } from 'lucide-react';
+import { ArrowDownUp, BookOpen, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, FileText, Hash, House, Layers, LayoutTemplate, Moon, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, Star, Sun, Trash2, Users, X } from 'lucide-react';
 import { db } from '../db/db';
 import { repo } from '../db/repo';
 import type { Notebook, Shortcut, Tag } from '../core/types';
@@ -17,6 +17,10 @@ interface Props {
   onNewNote(): void;
   onNewTask(): void;
   onNewEvent(): void;
+  /** 템플릿 골라 새 노트 */
+  onNewFromTemplate(): void;
+  /** 오늘 노트(데일리 노트) 열기 */
+  onDaily(): void;
   theme: 'dark' | 'light';
   toggleTheme(): void;
   query: string;
@@ -29,7 +33,7 @@ interface Props {
   onSettings?(): void;
 }
 
-export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ view, setView, onNewNote, onNewTask, onNewEvent, theme, toggleTheme, query, setQuery, onCollapse, account, notebookShare, onSettings }, searchRef) {
+export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ view, setView, onNewNote, onNewTask, onNewEvent, onNewFromTemplate, onDaily, theme, toggleTheme, query, setQuery, onCollapse, account, notebookShare, onSettings }, searchRef) {
   const notebooks = useLiveQuery(() => db.notebooks.orderBy('name').toArray(), []) ?? [];
   const tags = useLiveQuery(() => db.tags.orderBy('name').toArray(), []) ?? [];
   const searches = useLiveQuery(() => db.searches.orderBy('name').toArray(), []) ?? [];
@@ -42,6 +46,7 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
   }, []);
   const shortcuts = useLiveQuery(() => repo.getShortcuts(), []) ?? [];
   const openTasks = useLiveQuery(() => db.tasks.filter((t) => !t.completed).count(), []) ?? 0;
+  const templateCount = useLiveQuery(() => db.templates.count(), []) ?? 0;
   const notes = useLiveQuery(() => db.notes.filter((n) => n.active).toArray(), []) ?? [];
   const { prompt, confirm, toast } = useDialogs();
   const safe = useSafe();
@@ -184,13 +189,16 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
         <div className="pr-1 [&>div>button]:text-on-primary [&>div>button:hover]:bg-black/10">
           <Menu label="새로 만들기" align="left" trigger={<ChevronDown size={16} />} items={[
             { label: '새 노트', onSelect: onNewNote },
-            { label: '새 작업', onSelect: onNewTask },
+            { label: '템플릿으로 새 노트…', onSelect: onNewFromTemplate },
+            { label: '오늘 노트', onSelect: onDaily },
+            { label: '새 작업', onSelect: onNewTask, separatorBefore: true },
             { label: '새 일정', onSelect: onNewEvent },
           ]} />
         </div>
       </div>
 
       <nav className="flex flex-col gap-px">
+        <NavItem icon={<House size={16} />} label="홈" active={isActive({ type: 'home' })} onClick={() => setView({ type: 'home' })} />
         {shortcuts.length > 0 && (
           <Group title="바로가기" icon={<Star size={14} />}>
             {shortcuts.map((s, i) => {
@@ -202,6 +210,7 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
         <NavItem icon={<FileText size={16} />} label="노트" count={counts?.active} active={isActive({ type: 'all' })} onClick={() => setView({ type: 'all' })} />
         <NavItem icon={<CheckCircle2 size={16} />} label="작업" count={openTasks || undefined} active={isActive({ type: 'tasks' })} onClick={() => setView({ type: 'tasks' })} />
         <NavItem icon={<CalendarDays size={16} />} label="캘린더" active={isActive({ type: 'calendar' })} onClick={() => setView({ type: 'calendar' })} />
+        <NavItem icon={<LayoutTemplate size={16} />} label="템플릿" count={templateCount || undefined} active={isActive({ type: 'templates' })} onClick={() => setView({ type: 'templates' })} />
 
         <Group
           title="노트북"
@@ -266,7 +275,8 @@ export function SidebarRail({ onExpand, onNewNote, onSearch, setView }: { onExpa
       <button onClick={onExpand} title={`사이드바 펼치기 (${keyLabel('⌥⌘S', 'Ctrl+Alt+S')})`} aria-label="사이드바 펼치기" className="flex h-9 w-9 items-center justify-center rounded-lg text-ink-2 hover:bg-surface"><PanelLeftOpen size={17} /></button>
       <button onClick={onSearch} title="검색" aria-label="검색" className="flex h-9 w-9 items-center justify-center rounded-lg text-ink-2 hover:bg-surface"><Search size={17} /></button>
       <button onClick={onNewNote} title="새 노트" aria-label="새 노트" className="flex h-9 w-9 items-center justify-center rounded-full bg-primary text-on-primary"><Plus size={18} strokeWidth={2.5} /></button>
-      <button onClick={() => setView({ type: 'all' })} title="노트" aria-label="노트" className="mt-2 flex h-9 w-9 items-center justify-center rounded-lg text-ink-2 hover:bg-surface"><FileText size={17} /></button>
+      <button onClick={() => setView({ type: 'home' })} title="홈" aria-label="홈" className="mt-2 flex h-9 w-9 items-center justify-center rounded-lg text-ink-2 hover:bg-surface"><House size={17} /></button>
+      <button onClick={() => setView({ type: 'all' })} title="노트" aria-label="노트" className="flex h-9 w-9 items-center justify-center rounded-lg text-ink-2 hover:bg-surface"><FileText size={17} /></button>
       <button onClick={() => setView({ type: 'tasks' })} title="작업" aria-label="작업" className="flex h-9 w-9 items-center justify-center rounded-lg text-ink-2 hover:bg-surface"><CheckCircle2 size={17} /></button>
       <button onClick={() => setView({ type: 'calendar' })} title="캘린더" aria-label="캘린더" className="flex h-9 w-9 items-center justify-center rounded-lg text-ink-2 hover:bg-surface"><CalendarDays size={17} /></button>
     </aside>

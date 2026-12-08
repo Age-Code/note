@@ -6,7 +6,7 @@ import { Empty, NoteEditor, type ShareHook } from './ui/Editor';
 import { PublicNotePage, SharedPane } from './ui/SharedNotes';
 import { ShareDialog } from './ui/ShareDialog';
 import { db } from './db/db';
-import { DialogProvider, useDialogs } from './ui/dialogs';
+import { DialogProvider, useDialogs, useSafe } from './ui/dialogs';
 import { AuthScreen } from './ui/AuthScreen';
 import type { Account } from './ui/Account';
 import { claimLocalData, clearLocalData, pendingChanges, repo } from './db/repo';
@@ -22,6 +22,10 @@ import { PlannerProvider, usePlanner, type PlannerCtx } from './ui/planner/Plann
 import { TasksPane } from './ui/planner/TasksPane';
 import { CalendarPane } from './ui/planner/CalendarPane';
 import { useAlerts } from './ui/planner/alerts';
+import { HomePane } from './ui/home/HomePane';
+import { TemplatesPane } from './ui/templates/TemplatesPane';
+import { TemplatePicker } from './ui/templates/TemplatePicker';
+import { PREF_GUIDS, dailySettings, dayStart } from './core/templates';
 import type { Alert } from './core/tasks';
 import { DesktopSettings, ServerSetup, globalShortcutsOn, serverChosen } from './desktop/Settings';
 import { desktopServer } from './db/server';
@@ -32,6 +36,8 @@ import {
 } from './desktop/tabs';
 
 type Theme = 'dark' | 'light';
+/** 노트 목록·에디터 대신 자기 화면을 그리는 보기 */
+const NOTELESS = new Set<View['type']>(['shared', 'tasks', 'calendar', 'home', 'templates']);
 const load = <T,>(k: string, d: T): T => {
   try {
     const v = localStorage.getItem(`sn.${k}`);
@@ -213,6 +219,7 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
   const searchRef = useRef<HTMLInputElement>(null);
   const { notes } = useVisibleNotes(view, sort);
   const { toast } = useDialogs();
+  const safeRun = useSafe();
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   // 데스크톱: 전역 단축키 등록 (다른 앱이 쓰는 것은 알림)
@@ -263,6 +270,21 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
     repo.ensureDefaultNotebook();
   }, []);
 
+  // 데일리 노트 자동 생성: 로그인했으면 이번 실행의 첫 동기화가 끝난 뒤(다른 기기에서 만든 오늘 노트를 먼저 받도록),
+  // 아니면 바로. 앱을 켜 둔 채 날이 바뀌면 다음 동기화 때 그날 것을 만든다.
+  const autoDaily = useRef(0);
+  useEffect(() => {
+    const run = async () => {
+      const day = dayStart(Date.now());
+      if (autoDaily.current === day) return;
+      if (!dailySettings(await db.prefs.get(PREF_GUIDS.daily)).autoCreate) return;
+      autoDaily.current = day;
+      await repo.openDailyNote().catch(() => { autoDaily.current = 0; });
+    };
+    if (user) return user.controller.subscribe((s) => { if (s.lastSync && s.phase === 'idle') void run(); });
+    void run();
+  }, [user?.userId]);
+
   const [freshGuid, setFreshGuid] = useState<string | null>(null);
   // 새 노트의 제목 자동 포커스는 처음 열 때 한 번만 (다시 열릴 때 검색창 포커스를 뺏지 않게)
   useEffect(() => {
@@ -273,7 +295,7 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
   // (데스크톱에서 + 로 연 빈 탭은 검색부터 하도록 비워 둔다)
   const blankTab = useRef<string | null>(null);
   useEffect(() => {
-    if (!selected && notes[0] && view.type !== 'shared' && view.type !== 'tasks' && view.type !== 'calendar' && blankTab.current !== tabs.active) setSelected(notes[0].guid);
+    if (!selected && notes[0] && !NOTELESS.has(view.type) && blankTab.current !== tabs.active) setSelected(notes[0].guid);
   }, [notes, selected, view.type, tabs.active]);
 
   // 입력하면서 바로 검색 (250ms 지연), 지우면 원래 목록으로
@@ -305,6 +327,22 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
     if (view.type !== 'notebook' && view.type !== 'all') setViewRaw({ type: 'all' });
     setFreshGuid(n.guid);
     setSelected(n.guid);
+  };
+
+  // 템플릿: 고르기 창(새 노트 / 빈 노트에 채우기)
+  const [picker, setPicker] = useState(false);
+  const newFromTemplate = async (id: string) => {
+    const nbGuid = view.type === 'notebook' ? view.guid : undefined;
+    const n = await safeRun(() => repo.createNoteFromTemplate(id, nbGuid));
+    if (!n) return;
+    setTabs((s) => updateActive(s, { view: view.type === 'notebook' ? view : { type: 'all' }, selected: n.guid }));
+    setQuery('');
+  };
+  const openDaily = async () => {
+    const r = await safeRun(() => repo.openDailyNote());
+    if (!r) return;
+    openNote(r.note.guid);
+    if (r.created) toast('오늘 노트를 만들었습니다.');
   };
 
   const focusSearch = () => {
@@ -372,6 +410,11 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
       } else if ((e.metaKey || e.ctrlKey) && e.altKey && e.code === 'KeyS') {
         e.preventDefault();
         setCollapsed((c) => !c);
+      } else if ((e.metaKey || e.ctrlKey) && e.altKey && /^Digit[12359]$/.test(e.code)) {
+        // 명세 00 사이드바 단축키: ⌥⌘1 홈 · 2 노트 · 3 작업 · 5 캘린더 · 9 템플릿
+        e.preventDefault();
+        const to: Record<string, View> = { Digit1: { type: 'home' }, Digit2: { type: 'all' }, Digit3: { type: 'tasks' }, Digit5: { type: 'calendar' }, Digit9: { type: 'templates' } };
+        setView(to[e.code]);
       } else if (e.altKey && e.code === 'KeyN') {
         e.preventDefault();
         newNote();
@@ -418,7 +461,7 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
       {collapsed ? (
         <SidebarRail setView={setView} onExpand={() => setCollapsed(false)} onNewNote={newNote} onSearch={() => { setCollapsed(false); setTimeout(() => searchRef.current?.focus()); }} />
       ) : (
-        <Sidebar ref={searchRef} view={view} setView={setView} onNewNote={newNote} onNewTask={() => planner.current?.newTask()} onNewEvent={() => planner.current?.newEvent()} theme={theme} toggleTheme={toggleTheme} account={account} query={query} setQuery={setQuery} onCollapse={() => setCollapsed(true)} notebookShare={notebookShare} onSettings={isDesktop ? () => setSettingsOpen(true) : undefined} />
+        <Sidebar ref={searchRef} view={view} setView={setView} onNewNote={newNote} onNewTask={() => planner.current?.newTask()} onNewEvent={() => planner.current?.newEvent()} onNewFromTemplate={() => setPicker(true)} onDaily={() => void openDaily()} theme={theme} toggleTheme={toggleTheme} account={account} query={query} setQuery={setQuery} onCollapse={() => setCollapsed(true)} notebookShare={notebookShare} onSettings={isDesktop ? () => setSettingsOpen(true) : undefined} />
       )}
       <main className="my-2 mr-2 flex min-w-0 flex-1 overflow-hidden rounded-lg bg-panel shadow-pop">
         {view.type === 'shared' && user ? (
@@ -427,6 +470,10 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
           <TasksPane />
         ) : view.type === 'calendar' ? (
           <CalendarPane />
+        ) : view.type === 'home' ? (
+          <HomePane actions={{ openNote, setView, newNote: () => void newNote(), openDaily: () => void openDaily(), newFromTemplate: () => setPicker(true) }} />
+        ) : view.type === 'templates' ? (
+          <TemplatesPane onUse={(id) => void newFromTemplate(id)} />
         ) : (
           <>
             <NoteList view={view} selected={selected} onSelect={setSelected} onOpenInNewTab={isDesktop ? openNoteInNewTab : undefined} sort={sort} setSort={setSort} mode={mode} setMode={setMode} onNewNote={newNote} />
@@ -438,6 +485,9 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
       </main>
     </div>
       {settingsOpen && <DesktopSettings onClose={() => setSettingsOpen(false)} />}
+      {picker && (
+        <TemplatePicker onClose={() => setPicker(false)} onPick={(id) => { setPicker(false); void newFromTemplate(id); }} />
+      )}
       {shareFor && user && (
         <ShareDialog api={shareApi} owner={user.userId} guid={shareFor.guid} title={shareFor.title} onClose={() => { setShareFor(null); void refreshShared(); }} />
       )}

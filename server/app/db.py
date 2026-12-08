@@ -5,12 +5,14 @@
 """
 from __future__ import annotations
 
+import re
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
+ALL_KINDS = ("note", "notebook", "tag", "search", "task", "event", "template", "pref")
 
 SCHEMA = """
 create table if not exists users (
@@ -49,7 +51,7 @@ create table if not exists sync_accounts (
 
 create table if not exists sync_entities (
   user_id text not null references users (id) on delete cascade,
-  kind text not null check (kind in ('note', 'notebook', 'tag', 'search', 'task', 'event')),
+  kind text not null check (kind in ('note', 'notebook', 'tag', 'search', 'task', 'event', 'template', 'pref')),
   guid text not null,
   usn integer not null,
   data text not null,
@@ -59,7 +61,7 @@ create index if not exists sync_entities_user_usn on sync_entities (user_id, usn
 
 create table if not exists sync_expunged (
   user_id text not null references users (id) on delete cascade,
-  kind text not null check (kind in ('note', 'notebook', 'tag', 'search', 'task', 'event')),
+  kind text not null check (kind in ('note', 'notebook', 'tag', 'search', 'task', 'event', 'template', 'pref')),
   guid text not null,
   usn integer not null,
   primary key (user_id, kind, guid)
@@ -155,12 +157,12 @@ _KIND_TABLES = {
 
 
 def migrate(conn: sqlite3.Connection) -> None:
-    """예전 판 DB를 지금 스키마로. v5: 작업(task)·일정(event) 종류 추가"""
+    """예전 판 DB를 지금 스키마로. v5: 작업(task)·일정(event), v6: 템플릿(template)·공용 설정(pref) 종류 추가"""
     for table, (cols, index) in _KIND_TABLES.items():
         row = conn.execute("select sql from sqlite_master where type = 'table' and name = ?", (table,)).fetchone()
-        if row is None or "'event'" in row[0]:
+        if row is None or "'pref'" in row[0]:
             continue
-        new_sql = row[0].replace("'search')", "'search', 'task', 'event')")
+        new_sql = re.sub(r"kind in \([^)]*\)", "kind in (" + ", ".join(f"'{k}'" for k in ALL_KINDS) + ")", row[0])
         conn.execute("begin immediate")
         try:
             conn.execute(f"alter table {table} rename to {table}_old")

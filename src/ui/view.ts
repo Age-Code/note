@@ -9,7 +9,9 @@ export type View =
   | { type: 'shared' }
   | { type: 'search'; query: string; savedGuid?: Guid }
   | { type: 'tasks' }
-  | { type: 'calendar' };
+  | { type: 'calendar' }
+  | { type: 'home' }
+  | { type: 'templates' };
 
 export type SortKey = 'updated' | 'created' | 'title';
 export type ListMode = 'snippets' | 'cards';

@@ -1,5 +1,5 @@
 import type { EntityKind, Guid } from './types';
-import { sameContent, type AnyEntity, type SyncStore } from './sync';
+import { KINDS_VERSION, sameContent, type AnyEntity, type SyncStore } from './sync';
 
 /** 테스트용 로컬 저장소 */
 export class MemorySyncStore implements SyncStore {
@@ -10,7 +10,7 @@ export class MemorySyncStore implements SyncStore {
 
   async getLastUsn() { return this.lastUsn; }
   async getLastSyncTime() { return this.lastSync; }
-  kindsVersion = 2;
+  kindsVersion = KINDS_VERSION;
   async getKindsVersion() { return this.kindsVersion; }
   async setKindsVersion(v: number) { this.kindsVersion = v; }
   async setSyncMark(usn: number, time: number) { this.lastUsn = usn; this.lastSync = time; }
