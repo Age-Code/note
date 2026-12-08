@@ -1,0 +1,353 @@
+import { useEditor, EditorContent, type Editor as TEditor } from '@tiptap/react';
+import { BubbleMenu } from '@tiptap/react/menus';
+import StarterKit from '@tiptap/starter-kit';
+import Placeholder from '@tiptap/extension-placeholder';
+import TaskList from '@tiptap/extension-task-list';
+import TaskItem from '@tiptap/extension-task-item';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  BookOpen, Bold, CheckSquare, ChevronDown, ChevronRight, Code, Heading, Italic, Link as LinkIcon, List, ListOrdered, Minus, Quote, Redo2, Strikethrough, Tag as TagIcon, Underline as UnderlineIcon, Undo2, X,
+} from 'lucide-react';
+import { db } from '../db/db';
+import { repo } from '../db/repo';
+import type { Note } from '../core/types';
+import { useDialogs, useSafe } from './dialogs';
+import { Menu } from './Menu';
+import { filterSlash, slashQuery, type SlashItem } from './slash';
+import { relTime } from './view';
+import { toMarkdown } from '../core/markdown';
+
+function download(name: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/markdown;charset=utf-8' }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: name });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function NoteEditor({ guid, focusTitle, onClosed }: { guid: string; focusTitle: boolean; onClosed(): void }) {
+  const note = useLiveQuery(() => db.notes.get(guid), [guid]);
+  // useLiveQuery는 guid가 바뀐 직후 이전 노트를 잠깐 돌려준다 — 그 값으로 에디터를 만들면 내용이 섞인다.
+  if (note === undefined || note.guid !== guid) return <Empty />;
+  return <EditorInner key={guid} note={note} focusTitle={focusTitle} onClosed={onClosed} />;
+}
+
+export function Empty({ onNewNote }: { onNewNote?: () => void }) {
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-4 text-[14px] text-ink-3">
+      <img src="/logo.svg" alt="" className="h-12 w-12 opacity-80" />
+      <span>노트를 고르거나 새 노트를 만드세요</span>
+      {onNewNote && <button onClick={onNewNote} className="h-9 rounded-full border border-line px-4 text-[13px] font-medium text-ink hover:bg-surface">새 노트 (⌥N)</button>}
+    </div>
+  );
+}
+
+type SaveState = 'saved' | 'saving';
+
+function EditorInner({ note, focusTitle, onClosed }: { note: Note; focusTitle: boolean; onClosed(): void }) {
+  const notebooks = useLiveQuery(() => db.notebooks.orderBy('name').toArray(), []) ?? [];
+  const tags = useLiveQuery(() => db.tags.toArray(), []) ?? [];
+  const shortcuts = useLiveQuery(() => repo.getShortcuts(), []) ?? [];
+  const { prompt, confirm, toast } = useDialogs();
+  const safe = useSafe();
+  const [save, setSave] = useState<SaveState>('saved');
+  const [title, setTitle] = useState(note.title);
+  const readOnly = !note.active;
+
+  const timers = useRef<{ content?: number; title?: number }>({});
+  const pending = useRef<{ content?: unknown; title?: string }>({});
+  const flush = () => {
+    const p = pending.current;
+    pending.current = {};
+    clearTimeout(timers.current.content);
+    clearTimeout(timers.current.title);
+    const jobs: Promise<unknown>[] = [];
+    if (p.content !== undefined) jobs.push(repo.updateNoteContent(note.guid, p.content));
+    if (p.title !== undefined) jobs.push(repo.updateNoteTitle(note.guid, p.title));
+    if (jobs.length) Promise.all(jobs).then(() => setSave('saved'), (e) => toast(String(e?.message ?? e)));
+  };
+  useEffect(() => () => flush(), []); // 노트를 떠날 때 저장
+  useEffect(() => {
+    const onHide = () => flush();
+    window.addEventListener('beforeunload', onHide);
+    return () => window.removeEventListener('beforeunload', onHide);
+  }, []);
+
+  const schedule = (kind: 'content' | 'title', value: unknown) => {
+    setSave('saving');
+    (pending.current as Record<string, unknown>)[kind] = value;
+    clearTimeout(timers.current[kind]);
+    timers.current[kind] = window.setTimeout(flush, 400);
+  };
+
+  // 슬래시 메뉴 상태
+  const [slash, setSlash] = useState<{ query: string; top: number; left: number } | null>(null);
+  const [slashIdx, setSlashIdx] = useState(0);
+  const slashRef = useRef({ slash, slashIdx, items: [] as SlashItem[] });
+  const items = useMemo(() => (slash ? filterSlash(slash.query) : []), [slash]);
+  slashRef.current = { slash, slashIdx, items };
+
+  const runSlash = (ed: TEditor, item: SlashItem) => {
+    const q = slashQuery(ed);
+    if (q) ed.chain().focus().deleteRange({ from: q.from, to: q.to }).run();
+    item.run(ed);
+    setSlash(null);
+  };
+
+  const editor = useEditor({
+    extensions: [
+      StarterKit.configure({ link: { openOnClick: false, autolink: true } }),
+      TaskList,
+      TaskItem.configure({ nested: true }),
+      Placeholder.configure({ placeholder: '내용을 입력하세요. / 를 누르면 요소를 넣을 수 있습니다.' }),
+    ],
+    content: note.content as object,
+    shouldRerenderOnTransaction: true,
+    editable: !readOnly,
+    editorProps: {
+      attributes: { class: 'sn-prose', 'aria-label': '노트 본문' },
+      handleKeyDown: (_view, ev) => {
+        const s = slashRef.current;
+        if (!s.slash || !s.items.length) return false;
+        if (ev.key === 'ArrowDown') { setSlashIdx((i) => (i + 1) % s.items.length); return true; }
+        if (ev.key === 'ArrowUp') { setSlashIdx((i) => (i - 1 + s.items.length) % s.items.length); return true; }
+        if (ev.key === 'Enter') { runSlash(editorRef.current!, s.items[s.slashIdx]); return true; }
+        if (ev.key === 'Escape') { setSlash(null); return true; }
+        return false;
+      },
+    },
+    onUpdate: ({ editor: ed }) => schedule('content', ed.getJSON()),
+    onTransaction: ({ editor: ed }) => {
+      const q = slashQuery(ed);
+      if (!q) { if (slashRef.current.slash) setSlash(null); return; }
+      const c = ed.view.coordsAtPos(q.from);
+      const host = hostRef.current!.getBoundingClientRect();
+      if (!slashRef.current.slash || slashRef.current.slash.query !== q.query) setSlashIdx(0);
+      setSlash({ query: q.query, top: c.bottom - host.top + hostRef.current!.scrollTop + 6, left: c.left - host.left });
+    },
+  });
+  const editorRef = useRef<TEditor | null>(null);
+  editorRef.current = editor;
+  const hostRef = useRef<HTMLDivElement>(null);
+
+  const nb = notebooks.find((n) => n.guid === note.notebookGuid);
+  const isShortcut = shortcuts.some((s) => s.kind === 'note' && s.id === note.guid);
+
+  const trash = async () => {
+    flush();
+    await repo.trashNote(note.guid);
+    toast(`'${note.title || '제목 없음'}'을(를) 휴지통으로 옮겼습니다`, { label: '실행 취소', run: () => repo.restoreNote(note.guid) });
+    onClosed();
+  };
+
+  const setLink = async () => {
+    if (!editor) return;
+    const prev = editor.getAttributes('link').href as string | undefined;
+    const url = await prompt({ title: '링크', label: 'URL (비우면 링크 제거)', initial: prev ?? 'https://' });
+    if (url == null) return;
+    if (!url.trim() || url.trim() === 'https://') editor.chain().focus().unsetLink().run();
+    else if (/^(https?:|mailto:|tel:)/i.test(url.trim())) editor.chain().focus().extendMarkRange('link').setLink({ href: url.trim() }).run();
+    else toast('http, https, mailto, tel 링크만 쓸 수 있습니다.');
+  };
+
+  return (
+    <div className="flex min-w-0 flex-1 flex-col">
+      {/* 헤더: 경로 · 저장 상태 · ··· */}
+      <header className="flex h-[52px] shrink-0 items-center gap-2 border-b border-line px-4">
+        <div className="flex min-w-0 flex-1 items-center gap-1 text-[13px] text-ink-2">
+          {readOnly ? (
+            <span className="truncate">{nb?.stack ? `${nb.stack} › ` : ''}{nb?.name ?? '노트북 없음'}</span>
+          ) : (
+            <Menu
+              label="노트북 바꾸기"
+              align="left"
+              trigger={<span className="flex max-w-[260px] items-center gap-1 truncate px-1 text-[13px]"><BookOpen size={14} className="shrink-0" />{nb?.stack ? `${nb.stack} › ` : ''}{nb?.name ?? '노트북 없음'}<ChevronDown size={13} className="shrink-0" /></span>}
+              items={notebooks.map((n) => ({ label: (n.guid === note.notebookGuid ? '✓ ' : '   ') + (n.stack ? `${n.stack} › ` : '') + n.name, onSelect: () => safe(() => repo.moveNote(note.guid, n.guid)) }))}
+            />
+          )}
+          <ChevronRight size={13} className="shrink-0" />
+          <span className="truncate">{title || '제목 없음'}</span>
+        </div>
+        {readOnly ? (
+          <>
+            <button onClick={() => safe(() => repo.restoreNote(note.guid))} className="h-8 rounded-full bg-accent px-3.5 text-[13px] font-semibold text-white">복원</button>
+            <button
+              onClick={async () => {
+                if (await confirm({ title: '영구 삭제', body: '이 노트를 영구 삭제합니다. 되돌릴 수 없습니다.', confirmText: '영구 삭제', danger: true })) {
+                  await safe(() => repo.expungeNote(note.guid));
+                  onClosed();
+                }
+              }}
+              className="h-8 rounded-full px-3 text-[13px] font-medium text-danger hover:bg-surface"
+            >
+              영구 삭제
+            </button>
+          </>
+        ) : (
+          <Menu
+            items={[
+              { label: '복제', onSelect: () => { flush(); safe(() => repo.duplicateNote(note.guid)); } },
+              { label: isShortcut ? '바로가기에서 빼기' : '바로가기에 추가', onSelect: () => safe(() => repo.toggleShortcut({ kind: 'note', id: note.guid })) },
+              { label: 'Markdown으로 내보내기', onSelect: () => { flush(); download(`${(title || '제목 없음').replace(/[\\/:*?"<>|]/g, '_')}.md`, toMarkdown(title, editor?.getJSON() ?? note.content)); } },
+              { label: '노트 정보', onSelect: () => toast(`만든 날짜 ${new Date(note.created).toLocaleString('ko-KR')} · 수정 ${new Date(note.updated).toLocaleString('ko-KR')} · ${note.contentLength}자`) },
+              { label: '휴지통으로 이동', danger: true, separatorBefore: true, onSelect: trash },
+            ]}
+          />
+        )}
+      </header>
+
+      {readOnly && <div className="bg-surface px-6 py-2 text-[13px] text-ink-2">휴지통에 있는 노트입니다. 복원하면 다시 고칠 수 있습니다.</div>}
+
+      {/* 상단 서식 툴바 (명세 ④, 1단계 축소판) */}
+      {editor && !readOnly && (
+        <div className="flex h-10 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-line px-3" role="toolbar" aria-label="서식">
+          <TB label="실행 취소" onClick={() => editor.chain().focus().undo().run()}><Undo2 size={16} /></TB>
+          <TB label="다시 실행" onClick={() => editor.chain().focus().redo().run()}><Redo2 size={16} /></TB>
+          <Sep />
+          <Menu label="글 스타일" align="left" trigger={<span className="flex items-center gap-1 px-1.5 text-[13px]"><Heading size={15} /> Aa</span>}
+            items={[
+              { label: '본문', onSelect: () => editor.chain().focus().setParagraph().run() },
+              { label: '큰 제목', onSelect: () => editor.chain().focus().toggleHeading({ level: 1 }).run() },
+              { label: '중간 제목', onSelect: () => editor.chain().focus().toggleHeading({ level: 2 }).run() },
+              { label: '작은 제목', onSelect: () => editor.chain().focus().toggleHeading({ level: 3 }).run() },
+            ]} />
+          <Sep />
+          <TB label="굵게 (⌘B)" active={editor.isActive('bold')} onClick={() => editor.chain().focus().toggleBold().run()}><Bold size={16} /></TB>
+          <TB label="기울임 (⌘I)" active={editor.isActive('italic')} onClick={() => editor.chain().focus().toggleItalic().run()}><Italic size={16} /></TB>
+          <TB label="밑줄 (⌘U)" active={editor.isActive('underline')} onClick={() => editor.chain().focus().toggleUnderline().run()}><UnderlineIcon size={16} /></TB>
+          <TB label="취소선" active={editor.isActive('strike')} onClick={() => editor.chain().focus().toggleStrike().run()}><Strikethrough size={16} /></TB>
+          <Sep />
+          <TB label="글머리 목록" active={editor.isActive('bulletList')} onClick={() => editor.chain().focus().toggleBulletList().run()}><List size={16} /></TB>
+          <TB label="번호 목록" active={editor.isActive('orderedList')} onClick={() => editor.chain().focus().toggleOrderedList().run()}><ListOrdered size={16} /></TB>
+          <TB label="체크리스트" active={editor.isActive('taskList')} onClick={() => editor.chain().focus().toggleTaskList().run()}><CheckSquare size={16} /></TB>
+          <Sep />
+          <TB label="인용" active={editor.isActive('blockquote')} onClick={() => editor.chain().focus().toggleBlockquote().run()}><Quote size={16} /></TB>
+          <TB label="코드 블록" active={editor.isActive('codeBlock')} onClick={() => editor.chain().focus().toggleCodeBlock().run()}><Code size={16} /></TB>
+          <TB label="구분선" onClick={() => editor.chain().focus().setHorizontalRule().run()}><Minus size={16} /></TB>
+          <TB label="링크" active={editor.isActive('link')} onClick={setLink}><LinkIcon size={16} /></TB>
+        </div>
+      )}
+
+      <div ref={hostRef} className="relative flex-1 overflow-y-auto">
+        <div className="mx-auto max-w-[840px] px-[86px] pb-24 pt-6 max-lg:px-8">
+          <div className="mb-1 text-[13px] text-ink-2">{relTime(note.updated)} 수정</div>
+          <textarea
+            value={title}
+            readOnly={readOnly}
+            rows={1}
+            placeholder="제목"
+            autoFocus={focusTitle}
+            aria-label="노트 제목"
+            onChange={(e) => {
+              const v = e.target.value.replace(/\n/g, '');
+              setTitle(v);
+              schedule('title', v);
+              e.target.style.height = 'auto';
+              e.target.style.height = `${e.target.scrollHeight}px`;
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                if (!editor) return;
+                editor.view.focus(); // 동기 포커스 — 다음 입력이 제목에 남지 않게
+                editor.commands.setTextSelection(1);
+              }
+            }}
+            className="mb-2 w-full resize-none bg-transparent py-2 text-[30px] font-semibold leading-10 text-ink outline-none placeholder:text-ink-3"
+          />
+          <EditorContent editor={editor} />
+        </div>
+
+        {editor && slash && items.length > 0 && (
+          <div className="absolute z-20 max-h-[320px] w-[280px] overflow-y-auto rounded-xl bg-app py-2 shadow-pop" style={{ top: slash.top, left: slash.left }} role="listbox">
+            {items.map((it, i) => (
+              <div key={it.id}>
+                {(i === 0 || items[i - 1].section !== it.section) && <div className="px-4 pb-1 pt-2 text-[12px] font-semibold text-ink-3">{it.section}</div>}
+                <button
+                  role="option"
+                  aria-selected={i === slashIdx}
+                  onMouseDown={(e) => { e.preventDefault(); runSlash(editor, it); }}
+                  onMouseEnter={() => setSlashIdx(i)}
+                  className={`mx-2 block w-[calc(100%-16px)] rounded-md px-2 py-1.5 text-left text-[14px] font-medium text-ink-menu ${i === slashIdx ? 'bg-surface' : ''}`}
+                >
+                  {it.label}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {editor && !readOnly && (
+        <BubbleMenu editor={editor} className="flex items-center gap-0.5 rounded-lg bg-editor p-0.5 shadow-pop ring-1 ring-line">
+          <TB label="굵게" active={editor.isActive('bold')} onClick={() => editor.chain().focus().toggleBold().run()}><Bold size={15} /></TB>
+          <TB label="기울임" active={editor.isActive('italic')} onClick={() => editor.chain().focus().toggleItalic().run()}><Italic size={15} /></TB>
+          <TB label="밑줄" active={editor.isActive('underline')} onClick={() => editor.chain().focus().toggleUnderline().run()}><UnderlineIcon size={15} /></TB>
+          <TB label="취소선" active={editor.isActive('strike')} onClick={() => editor.chain().focus().toggleStrike().run()}><Strikethrough size={15} /></TB>
+          <TB label="인라인 코드" active={editor.isActive('code')} onClick={() => editor.chain().focus().toggleCode().run()}><Code size={15} /></TB>
+          <TB label="링크" active={editor.isActive('link')} onClick={setLink}><LinkIcon size={15} /></TB>
+        </BubbleMenu>
+      )}
+
+      {/* 하단 바: 태그 · 저장 상태 */}
+      <footer className="flex min-h-10 shrink-0 items-center gap-2 border-t border-line px-4 py-1.5">
+        <TagIcon size={15} className="shrink-0 text-ink-2" />
+        <div className="flex flex-1 flex-wrap items-center gap-1">
+          {note.tagGuids.map((g) => {
+            const t = tags.find((x) => x.guid === g);
+            return t && (
+              <span key={g} className="flex items-center gap-1 rounded-full bg-surface py-0.5 pl-2.5 pr-1 text-[12px] text-ink">
+                {t.name}
+                {!readOnly && <button aria-label={`${t.name} 태그 떼기`} onClick={() => safe(() => repo.removeTagFromNote(note.guid, g))} className="rounded-full p-0.5 text-ink-2 hover:text-ink"><X size={12} /></button>}
+              </span>
+            );
+          })}
+          {!readOnly && <TagInput onAdd={(name) => safe(() => repo.addTagToNote(note.guid, name))} suggestions={tags.filter((t) => !note.tagGuids.includes(t.guid)).map((t) => t.name)} />}
+        </div>
+        <span className="shrink-0 text-[13px] text-ink-3">{note.contentLength.toLocaleString('ko-KR')}자 · {readOnly ? '휴지통' : save === 'saving' ? '저장 중…' : '저장됨'}</span>
+      </footer>
+    </div>
+  );
+}
+
+function TagInput({ onAdd, suggestions }: { onAdd(name: string): void; suggestions: string[] }) {
+  const [v, setV] = useState('');
+  return (
+    <>
+      <input
+        value={v}
+        list="sn-tag-suggest"
+        onChange={(e) => setV(e.target.value)}
+        onKeyDown={(e) => {
+          if ((e.key === 'Enter' || e.key === ',') && v.trim()) {
+            e.preventDefault();
+            onAdd(v.replace(/,/g, '').trim());
+            setV('');
+          }
+        }}
+        placeholder="태그 추가"
+        aria-label="태그 추가"
+        className="h-7 w-28 bg-transparent text-[13px] text-ink outline-none placeholder:text-ink-3"
+      />
+      <datalist id="sn-tag-suggest">{suggestions.map((s) => <option key={s} value={s} />)}</datalist>
+    </>
+  );
+}
+
+function TB({ label, active, onClick, children }: { label: string; active?: boolean; onClick(): void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      aria-pressed={active}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={onClick}
+      className={`flex h-7 w-8 shrink-0 items-center justify-center rounded ${active ? 'bg-surface text-accent' : 'text-ink-2 hover:bg-surface hover:text-ink'}`}
+    >
+      {children}
+    </button>
+  );
+}
+
+const Sep = () => <div className="mx-1 h-4 w-px shrink-0 bg-line" />;

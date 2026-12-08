@@ -1,0 +1,59 @@
+/** 에디터 JSON → Markdown (노트 내보내기용) */
+interface PMNode {
+  type?: string;
+  text?: string;
+  attrs?: Record<string, unknown>;
+  marks?: { type: string; attrs?: Record<string, unknown> }[];
+  content?: PMNode[];
+}
+
+function inline(nodes: PMNode[] = []): string {
+  return nodes
+    .map((n) => {
+      if (n.type === 'hardBreak') return '  \n';
+      let t = n.text ?? '';
+      for (const m of n.marks ?? []) {
+        if (m.type === 'code') t = `\`${t}\``;
+        else if (m.type === 'bold') t = `**${t}**`;
+        else if (m.type === 'italic') t = `*${t}*`;
+        else if (m.type === 'strike') t = `~~${t}~~`;
+        else if (m.type === 'link') t = `[${t}](${String(m.attrs?.href ?? '')})`;
+      }
+      return t;
+    })
+    .join('');
+}
+
+function block(n: PMNode, indent = ''): string {
+  switch (n.type) {
+    case 'paragraph':
+      return indent + inline(n.content);
+    case 'heading':
+      return `${'#'.repeat(Number(n.attrs?.level ?? 1))} ${inline(n.content)}`;
+    case 'blockquote':
+      return (n.content ?? []).map((c) => block(c)).join('\n\n').split('\n').map((l) => `> ${l}`).join('\n');
+    case 'codeBlock':
+      return '```' + String(n.attrs?.language ?? '') + '\n' + inline(n.content) + '\n```';
+    case 'horizontalRule':
+      return '---';
+    case 'bulletList':
+    case 'orderedList':
+    case 'taskList':
+      return (n.content ?? [])
+        .map((li, i) => {
+          const mark = n.type === 'orderedList' ? `${i + 1}.` : n.type === 'taskList' ? `- [${li.attrs?.checked ? 'x' : ' '}]` : '-';
+          const [first, ...rest] = li.content ?? [];
+          const head = `${indent}${mark} ${first ? block(first).trimStart() : ''}`;
+          const tail = rest.map((c) => block(c, indent + '  ')).join('\n');
+          return tail ? `${head}\n${tail}` : head;
+        })
+        .join('\n');
+    default:
+      return inline(n.content);
+  }
+}
+
+export function toMarkdown(title: string, doc: unknown): string {
+  const body = ((doc as PMNode)?.content ?? []).map((n) => block(n)).filter((s) => s.trim() !== '').join('\n\n');
+  return `# ${title || '제목 없음'}\n\n${body}\n`;
+}

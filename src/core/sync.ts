@@ -1,0 +1,193 @@
+/**
+ * USN 동기화 — 구현 명세 ① §7을 단순화한 것.
+ * 서버는 계정 단위로 USN을 1씩 올린다. 기기는 마지막으로 받은 USN 이후 변경만 받고(증분),
+ * 로컬에서 바뀐(dirty) 객체는 '기대 USN'과 함께 올린다. 서버가 먼저 바뀌었으면 서버본을 유지하고
+ * 로컬 노트는 conflictSourceNoteGuid를 단 새 노트로 남긴다(절대 덮어쓰지 않음).
+ *
+ * 1단계에서는 MemorySyncServer로 프로토콜을 검증하고, 서버(Supabase)는 같은 인터페이스로 붙인다.
+ */
+import type { EntityKind, Guid, Note, Notebook, SavedSearch, Tag } from './types';
+import { newGuid } from './id';
+
+export type EntityOf<K extends EntityKind> = K extends 'note'
+  ? Note
+  : K extends 'notebook'
+    ? Notebook
+    : K extends 'tag'
+      ? Tag
+      : SavedSearch;
+
+export type AnyEntity = Note | Notebook | Tag | SavedSearch;
+
+export interface SyncState {
+  currentTime: number;
+  fullSyncBefore: number;
+  updateCount: number;
+}
+
+export interface SyncChunk {
+  chunkHighUSN: number;
+  updateCount: number;
+  items: { kind: EntityKind; entity: AnyEntity }[];
+  expunged: { kind: EntityKind; guid: Guid; usn: number }[];
+}
+
+export type UploadResult = { ok: true; usn: number } | { ok: false; server: AnyEntity };
+
+export interface SyncServer {
+  getSyncState(): Promise<SyncState>;
+  getSyncChunk(afterUSN: number, maxEntries: number): Promise<SyncChunk>;
+  /** expectedUsn: 로컬이 알고 있던 서버 USN(새 객체면 0). 다르면 충돌. */
+  upload(kind: EntityKind, entity: AnyEntity, expectedUsn: number): Promise<UploadResult>;
+  expunge(kind: EntityKind, guid: Guid): Promise<number>;
+}
+
+export interface SyncStore {
+  getLastUsn(): Promise<number>;
+  getLastSyncTime(): Promise<number>;
+  setSyncMark(usn: number, time: number): Promise<void>;
+  get(kind: EntityKind, guid: Guid): Promise<AnyEntity | undefined>;
+  dirty(): Promise<{ kind: EntityKind; entity: AnyEntity }[]>;
+  /** 서버본으로 덮어쓰고 dirty=false */
+  putClean(kind: EntityKind, entity: AnyEntity): Promise<void>;
+  /** 새 로컬 노트 추가(dirty=true) */
+  addLocal(kind: EntityKind, entity: AnyEntity): Promise<void>;
+  remove(kind: EntityKind, guid: Guid): Promise<void>;
+  /** 로컬에서 영구 삭제해 서버에도 지워야 하는 것 */
+  pendingExpunges(): Promise<{ kind: EntityKind; guid: Guid }[]>;
+  clearExpunge(kind: EntityKind, guid: Guid): Promise<void>;
+}
+
+export interface SyncReport {
+  full: boolean;
+  received: number;
+  sent: number;
+  conflicts: number;
+}
+
+/** 충돌 시 로컬 노트를 새 노트로 복제 */
+export function conflictCopy(local: Note, now: number): Note {
+  return {
+    ...local,
+    guid: newGuid(),
+    title: `${local.title || '제목 없음'} (충돌 사본)`,
+    usn: 0,
+    dirty: true,
+    created: now,
+    updated: now,
+    attributes: { ...local.attributes, conflictSourceNoteGuid: local.guid },
+  };
+}
+
+export async function runSync(store: SyncStore, server: SyncServer, maxEntries = 100): Promise<SyncReport> {
+  const report: SyncReport = { full: false, received: 0, sent: 0, conflicts: 0 };
+  const state = await server.getSyncState();
+  const lastSync = await store.getLastSyncTime();
+  let afterUSN = await store.getLastUsn();
+  if (lastSync < state.fullSyncBefore) {
+    report.full = true;
+    afterUSN = 0;
+  }
+
+  // 1) 받기
+  while (afterUSN < state.updateCount) {
+    const chunk = await server.getSyncChunk(afterUSN, maxEntries);
+    for (const { kind, entity } of chunk.items) {
+      const local = await store.get(kind, entity.guid);
+      if (local && local.dirty && local.usn !== entity.usn) {
+        if (kind === 'note') {
+          await store.addLocal('note', conflictCopy(local as Note, state.currentTime));
+          report.conflicts++;
+        }
+        // 노트 외에는 서버본이 이긴다(이름 변경 등 가벼운 변경).
+      }
+      await store.putClean(kind, entity);
+      report.received++;
+    }
+    for (const e of chunk.expunged) await store.remove(e.kind, e.guid);
+    if (chunk.chunkHighUSN <= afterUSN) break; // 안전장치
+    afterUSN = chunk.chunkHighUSN;
+  }
+  let lastUsn = Math.max(afterUSN, state.updateCount);
+
+  // 2) 영구 삭제 올리기
+  for (const e of await store.pendingExpunges()) {
+    lastUsn = Math.max(lastUsn, await server.expunge(e.kind, e.guid));
+    await store.clearExpunge(e.kind, e.guid);
+  }
+
+  // 3) 올리기 — 노트북·태그를 먼저 올려야 노트가 가리킬 대상이 서버에 있다.
+  const order: EntityKind[] = ['notebook', 'tag', 'search', 'note'];
+  const dirty = (await store.dirty()).sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
+  for (const { kind, entity } of dirty) {
+    const res = await server.upload(kind, { ...entity, dirty: false }, entity.usn);
+    if (res.ok) {
+      await store.putClean(kind, { ...entity, usn: res.usn, dirty: false });
+      lastUsn = Math.max(lastUsn, res.usn);
+      report.sent++;
+    } else {
+      if (kind === 'note') {
+        const copy = conflictCopy(entity as Note, Date.now());
+        await store.addLocal('note', copy);
+        const up = await server.upload('note', { ...copy, dirty: false }, 0);
+        if (up.ok) {
+          await store.putClean('note', { ...copy, usn: up.usn, dirty: false });
+          lastUsn = Math.max(lastUsn, up.usn);
+        }
+        report.conflicts++;
+      }
+      await store.putClean(kind, res.server);
+      lastUsn = Math.max(lastUsn, res.server.usn);
+    }
+  }
+
+  // 받기 이후 다른 기기가 올린 변경을 건너뛰지 않도록, 올린 USN이 연속일 때만 마크를 앞당긴다.
+  const after = await server.getSyncState();
+  await store.setSyncMark(after.updateCount === lastUsn ? lastUsn : afterUSN, after.currentTime);
+  return report;
+}
+
+/** 메모리 서버: 프로토콜 검증·데모용 */
+export class MemorySyncServer implements SyncServer {
+  updateCount = 0;
+  fullSyncBefore = 0;
+  private data = new Map<string, { kind: EntityKind; entity: AnyEntity }>();
+  private expunged: { kind: EntityKind; guid: Guid; usn: number }[] = [];
+  private key = (k: EntityKind, g: Guid) => `${k}:${g}`;
+
+  async getSyncState(): Promise<SyncState> {
+    return { currentTime: Date.now(), fullSyncBefore: this.fullSyncBefore, updateCount: this.updateCount };
+  }
+
+  async getSyncChunk(afterUSN: number, maxEntries: number): Promise<SyncChunk> {
+    const all = [
+      ...[...this.data.values()].map((v) => ({ usn: v.entity.usn, item: v, ex: null })),
+      ...this.expunged.map((e) => ({ usn: e.usn, item: null, ex: e })),
+    ]
+      .filter((x) => x.usn > afterUSN)
+      .sort((a, b) => a.usn - b.usn)
+      .slice(0, maxEntries);
+    return {
+      chunkHighUSN: all.length ? all[all.length - 1].usn : afterUSN,
+      updateCount: this.updateCount,
+      items: all.filter((x) => x.item).map((x) => structuredClone(x.item!)),
+      expunged: all.filter((x) => x.ex).map((x) => x.ex!),
+    };
+  }
+
+  async upload(kind: EntityKind, entity: AnyEntity, expectedUsn: number): Promise<UploadResult> {
+    const cur = this.data.get(this.key(kind, entity.guid));
+    const curUsn = cur?.entity.usn ?? 0;
+    if (curUsn !== expectedUsn) return { ok: false, server: structuredClone(cur!.entity) };
+    const usn = ++this.updateCount;
+    this.data.set(this.key(kind, entity.guid), { kind, entity: { ...structuredClone(entity), usn, dirty: false } });
+    return { ok: true, usn };
+  }
+
+  async expunge(kind: EntityKind, guid: Guid): Promise<number> {
+    this.data.delete(this.key(kind, guid));
+    const usn = ++this.updateCount;
+    this.expunged.push({ kind, guid, usn });
+    return usn;
+  }
+}

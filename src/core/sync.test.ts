@@ -1,0 +1,92 @@
+import { describe, expect, it } from 'vitest';
+import { MemorySyncServer, runSync } from './sync';
+import { MemorySyncStore } from './memoryStore';
+import type { Note, Notebook } from './types';
+
+const nb = (guid: string): Notebook => ({ guid, name: '노트북', stack: null, isDefault: true, created: 1, updated: 1, usn: 0, dirty: true });
+const note = (guid: string, title: string, notebookGuid = 'nb1'): Note => ({
+  guid, notebookGuid, title, content: null, contentText: '', contentHash: '', contentLength: 0,
+  created: 1, updated: 1, deleted: null, active: true, tagGuids: [], attributes: {},
+  hasTodo: false, hasCheckedTodo: false, hasUncheckedTodo: false, usn: 0, dirty: true,
+});
+
+describe('USN 동기화', () => {
+  it('한 기기에서 만든 노트가 다른 기기로 내려온다', async () => {
+    const server = new MemorySyncServer();
+    const a = new MemorySyncStore();
+    const b = new MemorySyncStore();
+    await a.addLocal('notebook', nb('nb1'));
+    await a.addLocal('note', note('n1', '첫 노트'));
+    const ra = await runSync(a, server);
+    expect(ra.sent).toBe(2);
+    expect(server.updateCount).toBe(2);
+    expect(a.lastUsn).toBe(2);
+
+    const rb = await runSync(b, server);
+    expect(rb.received).toBe(2);
+    expect((await b.get('note', 'n1')) as Note).toMatchObject({ title: '첫 노트', usn: 2, dirty: false });
+  });
+
+  it('증분 동기화는 마지막 USN 이후만 받는다', async () => {
+    const server = new MemorySyncServer();
+    const a = new MemorySyncStore();
+    const b = new MemorySyncStore();
+    await a.addLocal('notebook', nb('nb1'));
+    await runSync(a, server);
+    await runSync(b, server);
+    await a.addLocal('note', note('n2', '둘째'));
+    await runSync(a, server);
+    const rb = await runSync(b, server);
+    expect(rb.received).toBe(1);
+    expect(rb.full).toBe(false);
+  });
+
+  it('같은 노트를 두 기기에서 고치면 충돌 사본을 만들고 아무것도 잃지 않는다', async () => {
+    const server = new MemorySyncServer();
+    const a = new MemorySyncStore();
+    const b = new MemorySyncStore();
+    await a.addLocal('notebook', nb('nb1'));
+    await a.addLocal('note', note('n1', '원본'));
+    await runSync(a, server);
+    await runSync(b, server);
+
+    a.edit('note', 'n1', { title: 'A가 고침' });
+    b.edit('note', 'n1', { title: 'B가 고침' });
+    await runSync(a, server);
+    const rb = await runSync(b, server);
+    expect(rb.conflicts).toBe(1);
+
+    const titles = b.all('note').map((n) => (n as Note).title).sort();
+    expect(titles).toEqual(['A가 고침', 'B가 고침 (충돌 사본)']);
+    const copy = b.all('note').find((n) => (n as Note).title.includes('충돌')) as Note;
+    expect(copy.attributes.conflictSourceNoteGuid).toBe('n1');
+
+    // A도 다음 동기화에서 사본을 받는다
+    await runSync(a, server);
+    expect(a.all('note')).toHaveLength(2);
+  });
+
+  it('영구 삭제는 다른 기기에서도 지워진다', async () => {
+    const server = new MemorySyncServer();
+    const a = new MemorySyncStore();
+    const b = new MemorySyncStore();
+    await a.addLocal('notebook', nb('nb1'));
+    await a.addLocal('note', note('n1', '지울 노트'));
+    await runSync(a, server);
+    await runSync(b, server);
+    await server.expunge('note', 'n1');
+    await runSync(b, server);
+    expect(await b.get('note', 'n1')).toBeUndefined();
+  });
+
+  it('fullSyncBefore 이후면 전체 동기화를 다시 한다', async () => {
+    const server = new MemorySyncServer();
+    const a = new MemorySyncStore();
+    await a.addLocal('notebook', nb('nb1'));
+    await runSync(a, server);
+    server.fullSyncBefore = Date.now() + 1000;
+    const r = await runSync(a, server);
+    expect(r.full).toBe(true);
+    expect(r.received).toBe(1);
+  });
+});

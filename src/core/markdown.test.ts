@@ -1,0 +1,22 @@
+import { describe, expect, it } from 'vitest';
+import { toMarkdown } from './markdown';
+
+describe('Markdown 내보내기', () => {
+  it('제목·서식·목록·체크리스트·인용·코드를 변환한다', () => {
+    const doc = {
+      type: 'doc',
+      content: [
+        { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: '할 일' }] },
+        { type: 'paragraph', content: [{ type: 'text', text: '굵게', marks: [{ type: 'bold' }] }, { type: 'text', text: ' 와 ' }, { type: 'text', text: '링크', marks: [{ type: 'link', attrs: { href: 'https://a.b' } }] }] },
+        { type: 'taskList', content: [
+          { type: 'taskItem', attrs: { checked: true }, content: [{ type: 'paragraph', content: [{ type: 'text', text: '우유' }] }] },
+          { type: 'taskItem', attrs: { checked: false }, content: [{ type: 'paragraph', content: [{ type: 'text', text: '빵' }] }] },
+        ] },
+        { type: 'orderedList', content: [{ type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: '하나' }] }] }] },
+        { type: 'blockquote', content: [{ type: 'paragraph', content: [{ type: 'text', text: '인용' }] }] },
+        { type: 'codeBlock', content: [{ type: 'text', text: 'x = 1' }] },
+      ],
+    };
+    expect(toMarkdown('장보기', doc)).toBe('# 장보기\n\n## 할 일\n\n**굵게** 와 [링크](https://a.b)\n\n- [x] 우유\n- [ ] 빵\n\n1. 하나\n\n> 인용\n\n```\nx = 1\n```\n');
+  });
+});
