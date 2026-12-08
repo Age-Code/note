@@ -8,7 +8,7 @@ import { useSyncExternalStore } from 'react';
 import { ApiError, createHttp, seg } from '@core/api';
 import { HttpSyncServer } from '@core/httpServer';
 import { runSync, type SyncReport } from '@core/sync';
-import { FileApi } from '@core/fileApi';
+import { FileApi, type FileScope } from '@core/fileApi';
 import { createBinHttp } from '@core/api';
 import { blobs } from './blobs';
 import * as store from './store';
@@ -59,7 +59,7 @@ const httpOptions = {
 };
 export const http = createHttp(httpOptions);
 const syncServer = new HttpSyncServer(http);
-const fileApi = new FileApi(http, createBinHttp(httpOptions));
+export const fileApi = new FileApi(http, createBinHttp(httpOptions));
 
 export function chooseLocalOnly() {
   store.setSetting('mode', 'local');
@@ -117,16 +117,34 @@ const authHeaders = (): Record<string, string> => {
   return t ? { authorization: `Bearer ${t}` } : {};
 };
 
-/** 이 기기에 없으면 서버(내 파일)에서 받는다. 받으면 true */
-export async function ensureFile(hash: string, mime: string): Promise<boolean> {
+/** 파일 주소 (내 파일 / 공유받은 노트의 파일) */
+const fileUrl = (hash: string, scope: FileScope) =>
+  scope.kind === 'shared' ? `${getServerUrl()}/api/notes/${seg(scope.owner)}/${seg(scope.guid)}/files/${seg(hash)}`
+  : scope.kind === 'public' ? `${getServerUrl()}/api/public/${seg(scope.token)}/files/${seg(hash)}`
+  : `${getServerUrl()}/api/files/${seg(hash)}`;
+
+/**
+ * 이 기기에 없으면 서버에서 받는다. 받으면 true.
+ * 공유받은 노트의 파일도 같은 해시 폴더에 두고, 내 노트에 쓰이지 않으면 한 시간 뒤 gcFiles가 지운다.
+ */
+export async function ensureFile(hash: string, mime: string, scope: FileScope = { kind: 'mine' }): Promise<boolean> {
   if (blobs.has(hash)) return true;
   if (!getSession() || !getServerUrl()) return false;
-  const ok = await blobs.download(`${getServerUrl()}/api/files/${seg(hash)}`, hash, authHeaders());
+  const ok = await blobs.download(fileUrl(hash, scope), hash, authHeaders());
   if (ok) {
     const bytes = blobs.readBytes(hash);
     if (bytes) store.storeFile(bytes, mime, 1);
   }
   return ok;
+}
+
+/** 파일 하나를 바로 서버에 올린다 (문서 스캔 글자 인식, 공유받은 노트에 넣은 사진) */
+export async function uploadFileNow(hash: string, scope: FileScope = { kind: 'mine' }) {
+  const meta = store.fileMeta(hash);
+  const bytes = blobs.readBytes(hash);
+  if (!meta || !bytes) throw new Error('파일을 찾지 못했습니다.');
+  await fileApi.put(hash, bytes, meta.mime, scope);
+  if (scope.kind === 'mine') store.markFileUploaded(hash);
 }
 
 async function uploadPendingFiles() {

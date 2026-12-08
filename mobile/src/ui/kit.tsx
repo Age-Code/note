@@ -10,6 +10,8 @@ import { dateLabel } from '@core/tasks';
 import { useTheme } from '../lib/theme';
 import { relDate } from '../lib/format';
 import { createNote, get, isShortcut } from '../lib/store';
+import { scanDocument } from '../lib/scan';
+import { toast } from './dialogs';
 
 export function Logo({ size = 28 }: { size?: number }) {
   return (
@@ -78,6 +80,16 @@ export function Empty({ icon, title, body }: { icon?: ReactNode; title: string; 
 
 export function openNote(guid: string) {
   router.push({ pathname: '/note/[guid]', params: { guid } });
+}
+
+/** 문서 스캔 → 만든 노트 열기 */
+export async function startScan(notebookGuid?: string) {
+  try {
+    const n = await scanDocument(notebookGuid);
+    if (n) openNote(n.guid);
+  } catch (e) {
+    toast(e instanceof Error ? e.message : String(e));
+  }
 }
 
 export function newNote(notebookGuid?: string, tagGuid?: string) {

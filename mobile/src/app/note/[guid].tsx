@@ -2,9 +2,9 @@
  * 노트 화면 (명세 ⑤ 7-3): 상단 바(‹ 뒤로 · 실행 취소 · 다시 실행 … ···), 경로 줄(노트북 · 태그),
  * 큰 제목, 본문(웹과 같은 Tiptap 편집기), 키보드 위 서식 툴바.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Bell, Book, CheckCircle2, ChevronRight, MoreHorizontal, Plus, Redo2, Undo2, X } from 'lucide-react-native';
 import { dateLabel, quickTimes, timeLabel, toDateInput, toTimeInput } from '@core/tasks';
 import { remindersChanged } from '../../lib/notify';
@@ -22,6 +22,8 @@ import type { ActiveState, InsertNode } from '../../editor/protocol';
 import { Empty, Header, IconBtn } from '../../ui/kit';
 import { Toolbar, type ToolAction } from '../../ui/Toolbar';
 import { prompt, safe, sheet, toast } from '../../ui/dialogs';
+import { openShare } from '../../ui/menus';
+import { ensureUploaded, myId, online } from '../../lib/share';
 
 export default function NoteScreen() {
   const { guid, fresh } = useLocalSearchParams<{ guid: string; fresh?: string }>();
@@ -64,6 +66,13 @@ export default function NoteScreen() {
     }
     if (!editing.current && note.title !== titleRef.current && !titleTimer.current) setTitle(note.title);
   });
+
+  // 다른 화면(노트 기록·공유)에서 돌아오면 그사이 바뀐 본문(되돌리기 등)을 다시 넣을 수 있게 한다
+  useFocusEffect(
+    useCallback(() => {
+      editing.current = false;
+    }, []),
+  );
 
   useEffect(() => {
     if (ready) editor.current?.post({ type: 'theme', theme: t.scheme });
@@ -163,6 +172,19 @@ export default function NoteScreen() {
         { label: hasReminder ? `리마인더 (${reminderLabel})` : '리마인더 추가', onPress: reminderMenu },
         { label: '작업 추가', onPress: addNoteTask },
         { label: '일정 추가', onPress: () => newEventScreen({ noteGuid: note.guid }) },
+        ...(online()
+          ? [
+              { label: '공유', onPress: () => void openShare('note', note.guid, titleRef.current) },
+              {
+                label: '노트 기록',
+                onPress: async () => {
+                  const why = await ensureUploaded('note', note.guid);
+                  if (why) return toast(why);
+                  router.push({ pathname: '/history/[guid]', params: { guid: note.guid, owner: myId() } });
+                },
+              },
+            ]
+          : []),
         { label: '노트북으로 옮기기', onPress: pickNotebook },
         { label: '태그 추가', onPress: addTag },
         { label: isShortcut('note', note.guid) ? '바로가기에서 빼기' : '바로가기에 넣기', onPress: () => safe(() => toggleShortcut({ kind: 'note', id: note.guid })) },
