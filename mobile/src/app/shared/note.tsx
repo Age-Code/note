@@ -182,6 +182,7 @@ export default function SharedNoteScreen() {
   const menu = () =>
     sheet(
       [
+        { label: '댓글', onPress: () => router.push({ pathname: '/comments/[guid]', params: { guid, owner, title } }) },
         { label: '노트 기록', onPress: async () => { await flush(); router.push({ pathname: '/history/[guid]', params: { guid, owner, shared: '1', editable: editable ? '1' : '' } }); } },
         ...(role === 'full' || role === 'owner' ? [{ label: '공유', onPress: () => router.push({ pathname: '/share/[guid]', params: { guid, owner, kind: 'note', title } }) }] : []),
         { label: '새로 고침', onPress: () => void pull() },

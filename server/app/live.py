@@ -1,7 +1,7 @@
 """실시간 반영 — 서버가 바뀐 것을 화면에 바로 알린다 (Server-Sent Events).
 
 GET /api/sync/events                    내 계정의 updateCount(USN)가 바뀌면 {"updateCount": N}
-GET /api/notes/{owner}/{guid}/events    공유받은 노트의 USN이 바뀌면 {"usn": N, "active": bool}
+GET /api/notes/{owner}/{guid}/events    공유받은(또는 내) 노트의 USN·댓글이 바뀌면 {"usn": N, "active": bool, "comments": "개수:시각"}
 GET /api/public/{token}/events          링크로 연 노트의 USN이 바뀌면 같은 모양
 
 화면은 알림을 받으면 평소처럼 동기화(또는 노트 다시 읽기)를 한다. 알림 자체에는 내용이 없다.
@@ -20,7 +20,7 @@ from typing import AsyncIterator, Callable
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
-from . import db
+from . import comments, db
 from .deps import User, conn, current_user, lenient_user
 from .sharing import LINK_GONE, access, is_active, note_row
 from .sync import check_guid
@@ -90,7 +90,7 @@ def _note_state(c: sqlite3.Connection, owner: str, guid: str) -> dict | None:
     row = note_row(c, owner, guid)
     if row is None:
         return None
-    return {"usn": row["usn"], "active": is_active(json.loads(row["data"]))}
+    return {"usn": row["usn"], "active": is_active(json.loads(row["data"])), "comments": comments.state(c, owner, guid)}
 
 
 @router.get("/notes/{owner}/{guid}/events")
