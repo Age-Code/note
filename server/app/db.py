@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 ALL_KINDS = ("note", "notebook", "tag", "search", "task", "event", "template", "pref")
 
 SCHEMA = """
@@ -159,6 +159,15 @@ create table if not exists note_comments (
   resolved_by text
 );
 create index if not exists note_comments_note on note_comments (owner_id, note_guid, created);
+
+create table if not exists cal_feeds (
+  user_id text primary key references users (id) on delete cascade,
+  token text not null unique,
+  tz text not null,
+  tasks integer not null,
+  reminders integer not null,
+  created integer not null
+);
 """
 
 
