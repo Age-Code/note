@@ -76,6 +76,20 @@ describe('ical', () => {
     expect(utc.repeatDropped).toBe(true);
   });
 
+  it('keeps Google-style weekly rules in the event time zone', () => {
+    const r = parseIcs([
+      'BEGIN:VCALENDAR',
+      'BEGIN:VEVENT', 'UID:w1', 'DTSTART;TZID=Asia/Seoul:20261207T080000', 'RRULE:FREQ=WEEKLY;BYDAY=MO', 'SUMMARY:월요 회의', 'END:VEVENT',
+      'BEGIN:VEVENT', 'UID:w2', 'DTSTART;VALUE=DATE:20261207', 'RRULE:FREQ=WEEKLY;BYDAY=MO,WE', 'SUMMARY:둘', 'END:VEVENT',
+      'END:VCALENDAR',
+    ].join('\r\n'));
+    // 서울 월요일 8시는 UTC로 일요일이지만 일정 시간대 기준으로 본다
+    expect(r.events[0].repeat).toEqual({ freq: 'weekly', interval: 1 });
+    expect(r.events[0].repeatDropped).toBe(false);
+    expect(r.events[1].repeat).toBeNull();
+    expect(r.events[1].repeatDropped).toBe(true);
+  });
+
   it('handles time zones, durations and rules', () => {
     expect(zonedToUtc(2026, 7, 1, 9, 0, 0, 'America/New_York')).toBe(Date.UTC(2026, 6, 1, 13)); // 여름시간 -4
     expect(zonedToUtc(2026, 1, 1, 9, 0, 0, 'America/New_York')).toBe(Date.UTC(2026, 0, 1, 14));
@@ -84,6 +98,17 @@ describe('ical', () => {
     expect(parseDuration('nope')).toBeNull();
     expect(parseRrule('FREQ=DAILY')).toEqual({ repeat: { freq: 'daily', interval: 1 }, dropped: false });
     expect(parseRrule('FREQ=YEARLY;COUNT=3').dropped).toBe(true);
+    // 구글식: 시작 요일·날짜와 같은 BY 값 하나는 단순 반복
+    const mon = { y: 2026, mo: 12, d: 7 }; // 2026-12-07 월요일
+    expect(parseRrule('FREQ=WEEKLY;BYDAY=MO', mon)).toEqual({ repeat: { freq: 'weekly', interval: 1 }, dropped: false });
+    expect(parseRrule('FREQ=WEEKLY;WKST=SU;INTERVAL=2;BYDAY=MO', mon)).toEqual({ repeat: { freq: 'weekly', interval: 2 }, dropped: false });
+    expect(parseRrule('FREQ=WEEKLY;BYDAY=TU', mon).dropped).toBe(true);
+    expect(parseRrule('FREQ=WEEKLY;BYDAY=MO,WE', mon).dropped).toBe(true);
+    expect(parseRrule('FREQ=MONTHLY;BYDAY=1MO', mon).dropped).toBe(true);
+    expect(parseRrule('FREQ=MONTHLY;BYMONTHDAY=7', mon).repeat).toEqual({ freq: 'monthly', interval: 1 });
+    expect(parseRrule('FREQ=MONTHLY;BYMONTHDAY=8', mon).dropped).toBe(true);
+    expect(parseRrule('FREQ=YEARLY;BYMONTH=12;BYMONTHDAY=7', mon).repeat).toEqual({ freq: 'yearly', interval: 1 });
+    expect(parseRrule('FREQ=YEARLY;BYMONTH=11', mon).dropped).toBe(true);
   });
 
   it('makes stable guids and feed urls', async () => {

@@ -56,7 +56,7 @@ export function CalendarConnect({ onClose }: { onClose(): void }) {
     const parts = [
       added ? `새 일정 ${added}개를 넣었습니다.` : '새 일정은 없습니다.',
       updated ? `이미 가져온 ${updated}개는 새 내용으로 바꿨습니다.` : '',
-      dropped ? `복잡한 반복 규칙(끝나는 날·요일 지정 등)이 있는 ${dropped}개는 첫 회만 넣었습니다.` : '',
+      dropped ? `복잡한 반복 규칙(끝나는 날·여러 요일 등)이 있는 ${dropped}개는 첫 회만 넣었습니다.` : '',
       r.skipped ? `시작 시각이 없거나 취소된 ${r.skipped}개는 건너뛰었습니다.` : '',
     ];
     setImported(`${r.name ? `'${r.name}': ` : ''}${parts.filter(Boolean).join(' ')}`);

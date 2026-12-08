@@ -138,13 +138,24 @@ export function parseDuration(v: string): number | null {
 
 const FREQ: Record<string, Repeat['freq']> = { DAILY: 'daily', WEEKLY: 'weekly', MONTHLY: 'monthly', YEARLY: 'yearly' };
 
-/** RRULE → 이 앱의 단순 반복. 끝(COUNT·UNTIL)이나 요일 지정이 있으면 표현할 수 없어 null + dropped */
-export function parseRrule(v: string): { repeat: Repeat | null; dropped: boolean } {
-  const parts = Object.fromEntries(v.split(';').map((x) => x.split('=') as [string, string]).map(([k, val]) => [k.toUpperCase(), val ?? '']));
-  const freq = FREQ[(parts.FREQ ?? '').toUpperCase()];
+const DAYS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+
+/**
+ * RRULE → 이 앱의 단순 반복(매일·매주·매월·매년 + 간격).
+ * start는 DTSTART에 적힌 날짜(그 일정의 시간대 기준 — RFC 5545가 BYDAY 등을 그 시간대로 보므로 적힌 숫자 그대로).
+ * BYDAY·BYMONTHDAY·BYMONTH가 시작 날짜와 같은 값 하나뿐이면 단순 반복과 같으므로 그대로 둔다(구글은 매주 반복에 BYDAY=MO처럼 늘 붙인다).
+ * 끝(COUNT·UNTIL)이나 여러 요일 등은 표현할 수 없어 null + dropped.
+ */
+export function parseRrule(v: string, start?: { y: number; mo: number; d: number }): { repeat: Repeat | null; dropped: boolean } {
+  const parts = Object.fromEntries(v.split(';').map((x) => x.split('=') as [string, string]).map(([k, val]) => [k.toUpperCase(), (val ?? '').toUpperCase()]));
+  const freq = FREQ[parts.FREQ ?? ''];
   if (!freq) return { repeat: null, dropped: true };
-  const extra = Object.keys(parts).filter((k) => k !== 'FREQ' && k !== 'INTERVAL' && k !== 'WKST');
-  // 매주 + 시작 요일과 같은 BYDAY 하나는 그대로 표현된다
+  const same: Record<string, (val: string) => boolean> = {
+    BYDAY: (val) => freq === 'weekly' && !!start && val === DAYS[new Date(Date.UTC(start.y, start.mo - 1, start.d)).getUTCDay()],
+    BYMONTHDAY: (val) => (freq === 'monthly' || freq === 'yearly') && !!start && /^\d+$/.test(val) && +val === start.d,
+    BYMONTH: (val) => freq === 'yearly' && !!start && /^\d+$/.test(val) && +val === start.mo,
+  };
+  const extra = Object.keys(parts).filter((k) => k !== 'FREQ' && k !== 'INTERVAL' && k !== 'WKST' && !same[k]?.(parts[k]));
   if (extra.length) return { repeat: null, dropped: true };
   const n = Math.max(1, Math.min(99, parseInt(parts.INTERVAL ?? '1', 10) || 1));
   return { repeat: { freq, interval: n }, dropped: false };
@@ -210,7 +221,8 @@ function toEvent(props: Prop[]): IcsEvent | null {
     if (end <= start.at) end = new Date(new Date(start.at).setDate(new Date(start.at).getDate() + 1)).getTime();
   } else if (end < start.at) end = start.at;
   const rr = get('RRULE');
-  const { repeat, dropped } = rr ? parseRrule(rr.value) : { repeat: null, dropped: false };
+  const dm = ds.value.trim().match(/^(\d{4})(\d{2})(\d{2})/);
+  const { repeat, dropped } = rr ? parseRrule(rr.value, dm ? { y: +dm[1], mo: +dm[2], d: +dm[3] } : undefined) : { repeat: null, dropped: false };
   const uid = get('UID')?.value.trim() || `${start.at}-${get('SUMMARY')?.value ?? ''}`;
   return {
     uid,
