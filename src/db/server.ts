@@ -5,6 +5,7 @@
 import { AiApi } from '../core/ai';
 import { ApiError, createBinHttp, createHttp, type HttpOptions } from '../core/api';
 import { CommentApi } from '../core/comments';
+import { CalFeedApi } from '../core/ical';
 import { FileApi } from '../core/fileApi';
 import { listen } from '../core/live';
 import { HttpSyncServer } from '../core/httpServer';
@@ -104,6 +105,7 @@ export const syncServer = new HttpSyncServer(http);
 export const shareApi = new ShareApi(http);
 export const historyApi = new HistoryApi(http);
 export const commentApi = new CommentApi(http);
+export const calFeedApi = new CalFeedApi(http);
 export const fileApi = new FileApi(http, createBinHttp(httpOptions));
 /** AI는 답이 길게 걸릴 수 있어 3분까지 기다린다 */
 export const aiApi = new AiApi(createHttp({ ...httpOptions, timeoutMs: 180_000 }));

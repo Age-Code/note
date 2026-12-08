@@ -3,7 +3,7 @@ import { useMemo } from 'react';
 import { ScrollView, View } from 'react-native';
 import { router } from 'expo-router';
 import Constants from 'expo-constants';
-import { Book, Cloud, FileText, Info, LayoutTemplate, ScanLine, Sun, Users, LogIn, LogOut, Moon, RefreshCw, Search, Server, Star, Tag as TagIcon, Trash2 } from 'lucide-react-native';
+import { Book, CalendarSync, Cloud, FileText, Info, LayoutTemplate, ScanLine, Sun, Users, LogIn, LogOut, Moon, RefreshCw, Search, Server, Star, Tag as TagIcon, Trash2 } from 'lucide-react-native';
 import { getServerUrl, getSession, signOut, sync, useSyncStatus } from '../../lib/server';
 import { get, getSetting, getShortcuts, openDailyNote, pendingChanges, setSetting, toggleShortcut, trashedNotes, useVersion } from '../../lib/store';
 import { useTheme, type ThemePref } from '../../lib/theme';
@@ -48,6 +48,7 @@ export default function MoreTab() {
         <ListRow icon={<LayoutTemplate size={18} color={t.ink2} />} label="템플릿으로 새 노트" onPress={() => router.push('/templates')} />
         <ListRow icon={<ScanLine size={18} color={t.ink2} />} label="문서 스캔" detail="여러 장 → 노트 한 개" onPress={() => void startScan()} />
         {session ? <ListRow icon={<Users size={18} color={t.ink2} />} label="나와 공유됨" onPress={() => router.push('/shared')} /> : null}
+        {session ? <ListRow icon={<CalendarSync size={18} color={t.ink2} />} label="다른 캘린더와 연결" detail="구글·애플 캘린더" onPress={() => router.push('/calendar-feed')} /> : null}
         {shortcuts.length ? <Section title="바로가기" /> : null}
         {shortcuts.map((sc) => {
           const remove = () => toggleShortcut(sc);
