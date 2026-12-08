@@ -169,6 +169,8 @@ export interface SearchContext {
   tasksOf?(noteGuid: string): { open: number; done: number };
   /** 노트에 연결된 일정이 있는지 (contains:calendarEvent) */
   hasEvent?(noteGuid: string): boolean;
+  /** 첨부에서 뽑은 글 (사진·PDF 글자 인식, 녹음 받아쓰기 — AI). 있으면 단어 검색에 포함한다 */
+  attachmentText?(hash: string): string | undefined;
 }
 
 /** 접두어* 를 지원하는 대소문자 무시 비교 */
@@ -216,7 +218,11 @@ export function resolveDate(value: string, now: number): number | null {
 function termMatches(term: Term, note: Note, ctx: SearchContext): boolean {
   switch (term.kind) {
     case 'word':
-      return textMatches(note.title, term.value) || textMatches(note.contentText, term.value) || (note.resources ?? []).some((r) => textMatches(r.fileName, term.value));
+      return (
+        textMatches(note.title, term.value) ||
+        textMatches(note.contentText, term.value) ||
+        (note.resources ?? []).some((r) => textMatches(r.fileName, term.value) || textMatches(ctx.attachmentText?.(r.hash) ?? '', term.value))
+      );
     case 'intitle':
       return textMatches(note.title, term.value);
     case 'notebook':

@@ -1,6 +1,7 @@
 import { matchNote, parseQuery, type SearchContext } from '@core/search';
 import type { Note } from '@core/types';
 import { activeNotes, all, get } from './store';
+import { aiTexts } from './ai';
 
 export function searchNotes(query: string): Note[] {
   const q = parseQuery(query);
@@ -15,6 +16,7 @@ export function searchNotes(query: string): Note[] {
       return c;
     },
     hasEvent: (g) => all('event').some((e) => e.noteGuid === g),
+    attachmentText: (h) => aiTexts().text(h),
   };
   return activeNotes().filter((n) => matchNote(q, n, ctx));
 }

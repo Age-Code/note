@@ -9,7 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 
-from . import auth, db, files, live, mailer, nbshare, sharing, sync, versions
+from . import ai, auth, db, files, live, mailer, nbshare, sharing, sync, versions
 from .config import Settings, load
 
 log = logging.getLogger("note")
@@ -32,7 +32,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/health")
     def health():
-        return {"app": "note", "ok": True, "signup": s.allow_signup, "mail": mailer.configured(s), "maxFileMb": s.max_file_mb}
+        return {"app": "note", "ok": True, "signup": s.allow_signup, "mail": mailer.configured(s), "maxFileMb": s.max_file_mb, "ai": ai.enabled(s)}
 
     app.include_router(auth.router)
     app.include_router(sync.router)
@@ -41,6 +41,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(versions.router)
     app.include_router(files.router)
     app.include_router(live.router)
+    app.include_router(ai.router)
 
     @app.api_route("/api/{rest:path}", methods=["GET", "POST", "PUT", "DELETE", "PATCH"])
     def _unknown_api(rest: str):
@@ -61,6 +62,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     elif s.static_dir:
         log.warning("NOTE_STATIC_DIR=%s 에 index.html이 없어 화면은 내주지 않습니다 (API만 동작).", s.static_dir)
 
+    if ai.enabled(s):
+        log.info("AI 켜짐: %s (%s)", s.ai_provider, s.ai_model)
+    else:
+        log.info("AI 꺼짐: ANTHROPIC_API_KEY를 넣으면 AI 편집·검색·글자 인식이 켜집니다.")
     if not mailer.configured(s):
         log.warning("메일 서버(SMTP)가 설정되지 않았습니다. 확인·재설정 메일은 서버 로그에 링크로 남습니다.")
     return app

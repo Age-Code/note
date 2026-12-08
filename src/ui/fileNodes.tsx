@@ -11,11 +11,14 @@ import { ATTACHMENT_NODE, IMAGE_NODE, checkFileSize, cleanFileName, formatSize, 
 import type { FileSource } from './fileSource';
 import { isDesktop } from '../desktop/platform';
 import { openWithDefaultApp, saveFileAs } from '../desktop/bridge';
+import { AiFileTools } from './ai/AiFileTools';
 
 export interface FileNodeOptions {
   source: FileSource | null;
   /** 넣다가 실패했을 때 알림 */
   onError(message: string): void;
+  /** 첨부 아래 AI 도구(글자 인식·받아쓰기)를 보일지 — 내 노트 편집기에서만 */
+  ai?: boolean;
 }
 
 const ATTRS = {
@@ -26,6 +29,7 @@ const ATTRS = {
 };
 
 const sourceOf = (p: ReactNodeViewProps) => (p.extension.options as FileNodeOptions).source;
+const aiOn = (p: ReactNodeViewProps) => !!(p.extension.options as FileNodeOptions).ai;
 
 function useFileUrl(source: FileSource | null, hash: string | null, mime?: string) {
   const [state, setState] = useState<{ url: string | null; loading: boolean }>({ url: null, loading: !!hash });
@@ -63,6 +67,7 @@ function ImageView(props: ReactNodeViewProps) {
           <span>{loading ? '이미지를 불러오는 중…' : '이미지를 불러오지 못했습니다 (오프라인이거나 아직 올라가지 않음)'}</span>
         </div>
       )}
+      {aiOn(props) && <AiFileTools props={props} hash={a.hash} mime={a.mime} />}
     </NodeViewWrapper>
   );
 }
@@ -118,7 +123,8 @@ function AttachmentView(props: ReactNodeViewProps) {
   };
   const Icon = mime.startsWith('text/') || mime === 'application/pdf' ? FileText : FileIcon;
   return (
-    <NodeViewWrapper className={`sn-attachment ${props.selected ? 'is-selected' : ''}`} data-drag-handle="" contentEditable={false}>
+    <NodeViewWrapper className="sn-attachment-wrap" data-drag-handle="" contentEditable={false}>
+    <div className={`sn-attachment ${props.selected ? 'is-selected' : ''}`}>
       <span className="sn-attachment-icon"><Icon size={20} /></span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[14px] font-medium text-ink">{name}</span>
@@ -129,8 +135,17 @@ function AttachmentView(props: ReactNodeViewProps) {
         <button type="button" title="새 창에서 열기" aria-label={`${name} 열기`} onClick={open} className="sn-attachment-btn"><ExternalLink size={16} /></button>
       )}
       <button type="button" title="내려받기" aria-label={`${name} 내려받기`} onClick={download} className="sn-attachment-btn"><Download size={16} /></button>
+    </div>
+    {mime.startsWith('audio/') && <AudioPlayer source={source} hash={a.hash} mime={mime} />}
+    {aiOn(props) && <AiFileTools props={props} hash={a.hash} mime={a.mime} />}
     </NodeViewWrapper>
   );
+}
+
+/** 녹음·소리 첨부는 카드 아래에서 바로 들을 수 있게 */
+function AudioPlayer({ source, hash, mime }: { source: FileSource | null; hash: string | null; mime: string }) {
+  const { url } = useFileUrl(source, hash, mime);
+  return url ? <audio controls preload="metadata" src={url} className="sn-audio" /> : null;
 }
 
 export const ImageNode = Node.create<FileNodeOptions>({
@@ -138,7 +153,7 @@ export const ImageNode = Node.create<FileNodeOptions>({
   group: 'block',
   atom: true,
   draggable: true,
-  addOptions: () => ({ source: null, onError: () => {} }),
+  addOptions: () => ({ source: null, onError: () => {}, ai: false }),
   addAttributes: () => ({ ...ATTRS, width: { default: null }, height: { default: null }, src: { default: null }, alt: { default: null } }),
   parseHTML: () => [
     {
@@ -173,7 +188,7 @@ export const AttachmentNode = Node.create<FileNodeOptions>({
   atom: true,
   draggable: true,
   selectable: true,
-  addOptions: () => ({ source: null, onError: () => {} }),
+  addOptions: () => ({ source: null, onError: () => {}, ai: false }),
   addAttributes: () => ATTRS,
   parseHTML: () => [
     {
@@ -259,7 +274,7 @@ export async function insertFiles(editor: Editor, files: File[], source: FileSou
 /** 파일 붙여넣기·끌어 놓기 */
 export const FileDrop = Extension.create<FileNodeOptions>({
   name: 'fileDrop',
-  addOptions: () => ({ source: null, onError: () => {} }),
+  addOptions: () => ({ source: null, onError: () => {}, ai: false }),
   addProseMirrorPlugins() {
     const { editor } = this;
     const opts = this.options;

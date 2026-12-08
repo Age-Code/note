@@ -93,6 +93,22 @@ cd /opt/note/server && sudo -u note NOTE_DB=/var/lib/note/note.db ../venv/bin/py
 | `SMTP_HOST` 등 | (비움) | 메일 서버. 비우면 메일 대신 서버 로그에 링크가 남습니다 |
 | `FORWARDED_ALLOW_IPS` | `127.0.0.1` | 리버스 프록시 주소 (실제 접속 IP를 읽기 위해) |
 
+### AI 설정
+
+AI 편집·AI로 찾기·글자 인식은 Anthropic API 키가 있어야 켜집니다. 키는 [Anthropic Console](https://console.anthropic.com/)에서 만들고, 쓴 만큼 그 계정에 요금이 붙습니다. 키가 없으면 AI 기능은 꺼져 있고 나머지는 그대로 됩니다.
+
+| 이름 | 기본값 | 설명 |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | (비움) | 넣으면 AI 켜짐 |
+| `NOTE_AI_MODEL` | `claude-opus-5-5` | 쓸 Claude 모델 |
+| `NOTE_AI_DAILY_LIMIT` | `200` | 사용자마다 하루 AI 호출 수 |
+| `NOTE_AI_AUTO_OCR` | `false` | `true`면 이미지·PDF를 올릴 때 글자 인식을 자동으로 |
+| `NOTE_STT_URL` | (비움) | 받아쓰기용 OpenAI 호환 음성 인식 주소. 예) `https://api.openai.com/v1` 또는 집에서 띄운 whisper 서버 |
+| `NOTE_STT_KEY` | (비움) | 그 음성 인식 서버의 키 |
+| `NOTE_STT_MODEL` | `whisper-1` | 음성 인식 모델 이름 |
+
+바꾼 뒤 `docker compose up -d --build`(또는 `sudo systemctl restart note`)로 다시 띄우면 서버 로그에 `AI 켜짐`이 찍힙니다.
+
 ### 메일을 안 쓸 때 (기본)
 
 메일 서버가 없어도 모든 기능이 됩니다. 확인 메일·비밀번호 재설정 메일은 **서버 로그**에 링크로 찍힙니다.
