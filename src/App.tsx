@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Loader2 } from 'lucide-react';
 import { Sidebar, SidebarRail } from './ui/Sidebar';
 import { NoteList, useVisibleNotes } from './ui/NoteList';
@@ -14,6 +14,17 @@ import { fileApi, openLive, shareApi, syncServer } from './db/server';
 import { SyncController } from './db/syncController';
 import { authMessage, confirmEmail, resendConfirm, signOut, useAuth } from './db/auth';
 import type { ListMode, SortKey, View } from './ui/view';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { isDesktop, isMac, windowKind } from './desktop/platform';
+import { onDesktopEvent, openNoteWindow, setGlobalShortcuts, setWindowTitle, toggleFullscreen } from './desktop/bridge';
+import { NoteWindow, QuickNoteWindow } from './desktop/Windows';
+import { DesktopSettings, ServerSetup, globalShortcutsOn, serverChosen } from './desktop/Settings';
+import { desktopServer } from './db/server';
+import { TabBar, type TabActions } from './desktop/TabBar';
+import {
+  activate as activateTab, activeTab, closeOthers as closeOtherTabs, closeTab, cycle as cycleTabs, duplicate as duplicateTab,
+  initialTabs, move as moveTab, nth as nthTab, openTab, parseTabs, togglePin, updateActive, type TabsState,
+} from './desktop/tabs';
 
 type Theme = 'dark' | 'light';
 const load = <T,>(k: string, d: T): T => {
@@ -33,11 +44,30 @@ const useStored = <T,>(k: string, d: T) => {
 export default function App() {
   // 공유 링크(?share=…)는 로그인 여부와 상관없이 그 노트만 보여 준다
   const shareToken = new URLSearchParams(location.search).get('share');
+  // 데스크톱 앱의 보조 창(빠른 메모·별도 노트 창)
+  const win = windowKind();
+  if (isDesktop && win.kind !== 'main')
+    return (
+      <DialogProvider>
+        <Themed>{win.kind === 'quick' ? <QuickNoteWindow /> : <NoteWindow guid={win.guid} />}</Themed>
+      </DialogProvider>
+    );
   return (
     <DialogProvider>
       {shareToken ? <PublicPage token={shareToken} /> : <Gate />}
     </DialogProvider>
   );
+}
+
+/** 보조 창: 메인 창에서 고른 테마를 따른다 (다른 창에서 바꾸면 바로 따라감) */
+function Themed({ children }: { children: ReactNode }) {
+  useEffect(() => {
+    const apply = () => { document.documentElement.dataset.theme = load<Theme>('theme', 'dark'); };
+    apply();
+    window.addEventListener('storage', apply);
+    return () => window.removeEventListener('storage', apply);
+  }, []);
+  return <>{children}</>;
 }
 
 function PublicPage({ token }: { token: string }) {
@@ -122,12 +152,13 @@ function Gate() {
 
   const toggleTheme = () => setTheme(theme === 'dark' ? 'light' : 'dark');
 
+  if (isDesktop && !serverChosen()) return <ServerSetup />;
   if (!auth.configured) return <Shell theme={theme} toggleTheme={toggleTheme} account={{ kind: 'local' }} />;
   if (auth.loading || (userId && claimed !== userId)) return <Splash />;
   if (resetToken) return <AuthScreen initial="newPassword" resetToken={resetToken} onDone={() => { setResetToken(null); toast('비밀번호를 바꿨습니다.'); }} />;
   if (!auth.session || !controller) {
     if (guest) return <Shell theme={theme} toggleTheme={toggleTheme} account={{ kind: 'guest', onSignIn: () => setGuest(false) }} />;
-    return <AuthScreen onGuest={() => setGuest(true)} onNotice={toast} />;
+    return <AuthScreen onGuest={() => setGuest(true)} onNotice={toast} footer={isDesktop ? <DesktopServerLine /> : undefined} />;
   }
   const { user } = auth.session;
   const onResendConfirm = () =>
@@ -141,6 +172,20 @@ function Gate() {
   );
 }
 
+/** 데스크톱 로그인 화면 아래: 지금 서버와 바꾸기 */
+function DesktopServerLine() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <p className="mt-3 text-[12px] text-ink-3">
+        서버 {desktopServer()} ·{' '}
+        <button onClick={() => setOpen(true)} className="text-link hover:underline">바꾸기</button>
+      </p>
+      {open && <DesktopSettings onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
 function Splash() {
   return (
     <div className="flex h-full items-center justify-center bg-app text-ink-2">
@@ -150,8 +195,12 @@ function Splash() {
 }
 
 function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): void; account: Account }) {
-  const [view, setViewRaw] = useState<View>({ type: 'all' });
-  const [selected, setSelected] = useState<string | null>(null);
+  // 탭: 데스크톱은 여러 개(탭 바, 다시 열면 복원), 웹은 늘 하나라서 예전과 같다
+  const [tabs, setTabs] = useState<TabsState>(() => (isDesktop ? parseTabs(load('tabs', null)) : initialTabs()));
+  useEffect(() => { if (isDesktop) localStorage.setItem('sn.tabs', JSON.stringify(tabs)); }, [tabs]);
+  const { view, selected } = activeTab(tabs);
+  const setViewRaw = (v: View) => setTabs((s) => updateActive(s, { view: v }));
+  const setSelected = (g: string | null) => setTabs((s) => updateActive(s, { selected: g }));
   const [sort, setSort] = useStored<SortKey>('sort', 'updated');
   const [mode, setMode] = useStored<ListMode>('mode', 'snippets');
   const [query, setQuery] = useState('');
@@ -159,6 +208,16 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
   const searchRef = useRef<HTMLInputElement>(null);
   const { notes } = useVisibleNotes(view, sort);
   const { toast } = useDialogs();
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  // 데스크톱: 전역 단축키 등록 (다른 앱이 쓰는 것은 알림)
+  useEffect(() => {
+    if (!isDesktop || !globalShortcutsOn()) return;
+    setGlobalShortcuts(true).then(
+      (taken) => taken.length && toast(`다른 앱이 이미 쓰고 있어 전역 단축키를 등록하지 못했습니다: ${taken.join(', ')}`),
+      () => undefined,
+    );
+  }, [toast]);
 
   // 공유: 내가 공유 중인 노트 목록과 공유 창
   const user = account.kind === 'user' ? account : null;
@@ -206,9 +265,11 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
   }, [selected, freshGuid]);
 
   // 아무것도 고르지 않았으면 목록의 첫 노트를 연다
+  // (데스크톱에서 + 로 연 빈 탭은 검색부터 하도록 비워 둔다)
+  const blankTab = useRef<string | null>(null);
   useEffect(() => {
-    if (!selected && notes[0] && view.type !== 'shared') setSelected(notes[0].guid);
-  }, [notes, selected, view.type]);
+    if (!selected && notes[0] && view.type !== 'shared' && blankTab.current !== tabs.active) setSelected(notes[0].guid);
+  }, [notes, selected, view.type, tabs.active]);
 
   // 입력하면서 바로 검색 (250ms 지연), 지우면 원래 목록으로
   useEffect(() => {
@@ -241,13 +302,68 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
     setSelected(n.guid);
   };
 
-  // 단축키: ⌘K / Ctrl+K 검색, ⌥⌘S 사이드바, Alt+N 새 노트
+  const focusSearch = () => {
+    if (searchRef.current) searchRef.current.focus();
+    else { setCollapsed(false); setTimeout(() => searchRef.current?.focus()); }
+  };
+
+  // 탭 바꾸기: 검색창 글자도 그 탭의 검색어로
+  const switchTabs = (next: (s: TabsState) => TabsState) => {
+    const n = next(tabs);
+    const v = activeTab(n).view;
+    setTabs(n);
+    setQuery(v.type === 'search' ? v.query : '');
+  };
+  const newTab = () => {
+    const n = openTab(tabs);
+    blankTab.current = n.active;
+    switchTabs(() => n);
+    setTimeout(focusSearch);
+  };
+  const openNoteInNewTab = (guid: string) => switchTabs((s) => openTab(s, { view: view.type === 'search' || view.type === 'shared' ? { type: 'all' } : view, selected: guid }));
+  const tabActions: TabActions = {
+    activate: (id) => switchTabs((s) => activateTab(s, id)),
+    close: (id) => switchTabs((s) => closeTab(s, id)),
+    closeOthers: (id) => switchTabs((s) => closeOtherTabs(s, id)),
+    duplicate: (id) => switchTabs((s) => duplicateTab(s, id)),
+    togglePin: (id) => setTabs((s) => togglePin(s, id)),
+    move: (id, i) => setTabs((s) => moveTab(s, id, i)),
+    newTab,
+    openInWindow: (t) => { if (t.selected) void openSelectedInWindow(t.selected); },
+  };
+  const openSelectedInWindow = async (guid: string) => {
+    const n = await db.notes.get(guid);
+    await openNoteWindow(guid, n?.title).catch((e) => toast(`새 창을 열지 못했습니다: ${String(e)}`));
+  };
+
+  // 데스크톱: 트레이 메뉴·전역 단축키에서 온 요청
+  const latest = useRef({ newNote: () => {}, newTab: () => {}, focusSearch, openSelectedInWindow });
+  useEffect(() => {
+    if (!isDesktop) return;
+    const offs = [
+      onDesktopEvent('new-note', () => void latest.current.newNote()),
+      onDesktopEvent('search', () => latest.current.focusSearch()),
+      onDesktopEvent('new-tab', () => latest.current.newTab()),
+      onDesktopEvent('settings', () => setSettingsOpen(true)),
+      onDesktopEvent('new-note-window', async () => {
+        const n = await repo.createNote();
+        await latest.current.openSelectedInWindow(n.guid);
+      }),
+    ];
+    return () => offs.forEach((f) => f());
+  }, []);
+
+  // 창 제목 = 지금 탭의 노트 제목
+  const activeTitle = useLiveQuery(async () => (selected ? (await db.notes.get(selected))?.title : undefined), [selected]);
+  useEffect(() => { if (isDesktop) void setWindowTitle(activeTitle ? `${activeTitle} · note` : 'note'); }, [activeTitle]);
+
+  // 단축키: ⌘K / Ctrl+K 검색, ⌥⌘S 사이드바, Alt+N 새 노트 (+ 데스크톱 탭·전체 화면)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (isDesktop && desktopKey(e)) return;
       if ((e.metaKey || e.ctrlKey) && !e.altKey && e.code === 'KeyK') {
         e.preventDefault();
-        if (searchRef.current) searchRef.current.focus();
-        else { setCollapsed(false); setTimeout(() => searchRef.current?.focus()); }
+        focusSearch();
       } else if ((e.metaKey || e.ctrlKey) && e.altKey && e.code === 'KeyS') {
         e.preventDefault();
         setCollapsed((c) => !c);
@@ -260,25 +376,44 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
     return () => window.removeEventListener('keydown', onKey);
   });
 
+  /** 명세 ⑤ §2-2 탭 단축키 + 전체 화면. 처리했으면 true */
+  function desktopKey(e: KeyboardEvent): boolean {
+    const mod = isMac ? e.metaKey : e.ctrlKey;
+    const hit = (fn: () => void) => { e.preventDefault(); fn(); return true; };
+    if (isMac ? e.metaKey && e.shiftKey && !e.altKey && e.code === 'KeyT' : e.altKey && e.shiftKey && e.code === 'KeyT') return hit(newTab);
+    if (mod && !e.shiftKey && !e.altKey && e.code === 'KeyW') return hit(() => tabActions.close(tabs.active));
+    if (e.ctrlKey && e.code === 'Tab') return hit(() => switchTabs((s) => cycleTabs(s, e.shiftKey ? -1 : 1)));
+    const digit = /^Digit([1-9])$/.exec(e.code);
+    if (digit && (isMac ? e.metaKey && e.ctrlKey : e.ctrlKey && e.shiftKey)) return hit(() => switchTabs((s) => nthTab(s, Number(digit[1]))));
+    if (isMac ? e.metaKey && e.ctrlKey && e.code === 'KeyF' : e.code === 'F11') return hit(() => void toggleFullscreen());
+    return false;
+  }
+
+  latest.current = { newNote, newTab, focusSearch, openSelectedInWindow };
+
   return (
-    <div className="flex h-full bg-app">
+    <div className="flex h-full flex-col bg-app">
+    {isDesktop && <TabBar state={tabs} actions={tabActions} />}
+    <div className="flex min-h-0 flex-1">
       {collapsed ? (
         <SidebarRail onExpand={() => setCollapsed(false)} onNewNote={newNote} onSearch={() => { setCollapsed(false); setTimeout(() => searchRef.current?.focus()); }} />
       ) : (
-        <Sidebar ref={searchRef} view={view} setView={setView} onNewNote={newNote} theme={theme} toggleTheme={toggleTheme} account={account} query={query} setQuery={setQuery} onCollapse={() => setCollapsed(true)} notebookShare={notebookShare} />
+        <Sidebar ref={searchRef} view={view} setView={setView} onNewNote={newNote} theme={theme} toggleTheme={toggleTheme} account={account} query={query} setQuery={setQuery} onCollapse={() => setCollapsed(true)} notebookShare={notebookShare} onSettings={isDesktop ? () => setSettingsOpen(true) : undefined} />
       )}
       <main className="my-2 mr-2 flex min-w-0 flex-1 overflow-hidden rounded-lg bg-panel shadow-pop">
         {view.type === 'shared' && user ? (
           <SharedPane api={shareApi} myEmail={user.email} emailConfirmed={user.emailConfirmed} />
         ) : (
           <>
-            <NoteList view={view} selected={selected} onSelect={setSelected} sort={sort} setSort={setSort} mode={mode} setMode={setMode} onNewNote={newNote} />
+            <NoteList view={view} selected={selected} onSelect={setSelected} onOpenInNewTab={isDesktop ? openNoteInNewTab : undefined} sort={sort} setSort={setSort} mode={mode} setMode={setMode} onNewNote={newNote} />
             <div className="flex min-w-0 flex-1 bg-editor">
-              {selected ? <NoteEditor guid={selected} focusTitle={selected === freshGuid} onClosed={() => setSelected(null)} share={share} /> : <Empty onNewNote={newNote} />}
+              {selected ? <NoteEditor guid={selected} focusTitle={selected === freshGuid} onClosed={() => setSelected(null)} share={share} desktop={isDesktop ? { openInNewTab: openNoteInNewTab, openInWindow: openSelectedInWindow } : undefined} /> : <Empty onNewNote={newNote} />}
             </div>
           </>
         )}
       </main>
+    </div>
+      {settingsOpen && <DesktopSettings onClose={() => setSettingsOpen(false)} />}
       {shareFor && user && (
         <ShareDialog api={shareApi} owner={user.userId} guid={shareFor.guid} title={shareFor.title} onClose={() => { setShareFor(null); void refreshShared(); }} />
       )}

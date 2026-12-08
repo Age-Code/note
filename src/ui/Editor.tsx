@@ -1,4 +1,5 @@
 import { useEditor, EditorContent, type Editor as TEditor } from '@tiptap/react';
+import { keyLabel } from '../desktop/platform';
 import { BubbleMenu } from '@tiptap/react/menus';
 import StarterKit from '@tiptap/starter-kit';
 import Placeholder from '@tiptap/extension-placeholder';
@@ -59,11 +60,17 @@ export interface ShareHook {
   isShared(guid: string): boolean;
 }
 
-export function NoteEditor({ guid, focusTitle, onClosed, share }: { guid: string; focusTitle: boolean; onClosed(): void; share?: ShareHook }) {
+/** 데스크톱 앱에서만: 노트를 새 탭·새 창으로 */
+export interface DesktopHook {
+  openInNewTab?(guid: string): void;
+  openInWindow?(guid: string): void;
+}
+
+export function NoteEditor({ guid, focusTitle, onClosed, share, desktop }: { guid: string; focusTitle: boolean; onClosed(): void; share?: ShareHook; desktop?: DesktopHook }) {
   const note = useLiveQuery(() => db.notes.get(guid), [guid]);
   // useLiveQuery는 guid가 바뀐 직후 이전 노트를 잠깐 돌려준다 — 그 값으로 에디터를 만들면 내용이 섞인다.
   if (note === undefined || note.guid !== guid) return <Empty />;
-  return <EditorInner key={guid} note={note} focusTitle={focusTitle} onClosed={onClosed} share={share} />;
+  return <EditorInner key={guid} note={note} focusTitle={focusTitle} onClosed={onClosed} share={share} desktop={desktop} />;
 }
 
 export function Empty({ onNewNote }: { onNewNote?: () => void }) {
@@ -71,14 +78,14 @@ export function Empty({ onNewNote }: { onNewNote?: () => void }) {
     <div className="flex flex-1 flex-col items-center justify-center gap-4 text-[14px] text-ink-3">
       <img src="/logo.svg" alt="" className="h-12 w-12 opacity-80" />
       <span>노트를 고르거나 새 노트를 만드세요</span>
-      {onNewNote && <button onClick={onNewNote} className="h-9 rounded-full border border-line px-4 text-[13px] font-medium text-ink hover:bg-surface">새 노트 (⌥N)</button>}
+      {onNewNote && <button onClick={onNewNote} className="h-9 rounded-full border border-line px-4 text-[13px] font-medium text-ink hover:bg-surface">새 노트 ({keyLabel('⌥N', 'Alt+N')})</button>}
     </div>
   );
 }
 
 type SaveState = 'saved' | 'saving';
 
-function EditorInner({ note, focusTitle, onClosed, share }: { note: Note; focusTitle: boolean; onClosed(): void; share?: ShareHook }) {
+function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Note; focusTitle: boolean; onClosed(): void; share?: ShareHook; desktop?: DesktopHook }) {
   const notebooks = useLiveQuery(() => db.notebooks.orderBy('name').toArray(), []) ?? [];
   const tags = useLiveQuery(() => db.tags.toArray(), []) ?? [];
   const shortcuts = useLiveQuery(() => repo.getShortcuts(), []) ?? [];
@@ -239,7 +246,9 @@ function EditorInner({ note, focusTitle, onClosed, share }: { note: Note; focusT
           )}
           <Menu
             items={[
-              { label: '복제', onSelect: () => { flush(); safe(() => repo.duplicateNote(note.guid)); } },
+              ...(desktop?.openInNewTab ? [{ label: '새 탭에서 열기', onSelect: () => { flush(); desktop.openInNewTab!(note.guid); } }] : []),
+              ...(desktop?.openInWindow ? [{ label: '새 창에서 열기', onSelect: () => { void flush(); desktop.openInWindow!(note.guid); } }] : []),
+              { label: '복제', separatorBefore: !!desktop, onSelect: () => { flush(); safe(() => repo.duplicateNote(note.guid)); } },
               { label: isShortcut ? '바로가기에서 빼기' : '바로가기에 추가', onSelect: () => safe(() => repo.toggleShortcut({ kind: 'note', id: note.guid })) },
               { label: 'Markdown으로 내보내기', onSelect: () => { flush(); download(`${(title || '제목 없음').replace(/[\\/:*?"<>|]/g, '_')}.md`, toMarkdown(title, editor?.getJSON() ?? note.content)); } },
               { label: 'ENEX로 내보내기', onSelect: async () => { await flush(); await safe(() => exportNotesToEnex([note.guid], title || '제목 없음')); } },
@@ -268,9 +277,9 @@ function EditorInner({ note, focusTitle, onClosed, share }: { note: Note; focusT
               { label: '작은 제목', onSelect: () => editor.chain().focus().toggleHeading({ level: 3 }).run() },
             ]} />
           <Sep />
-          <TB label="굵게 (⌘B)" active={editor.isActive('bold')} onClick={() => editor.chain().focus().toggleBold().run()}><Bold size={16} /></TB>
-          <TB label="기울임 (⌘I)" active={editor.isActive('italic')} onClick={() => editor.chain().focus().toggleItalic().run()}><Italic size={16} /></TB>
-          <TB label="밑줄 (⌘U)" active={editor.isActive('underline')} onClick={() => editor.chain().focus().toggleUnderline().run()}><UnderlineIcon size={16} /></TB>
+          <TB label={`굵게 (${keyLabel('⌘B', 'Ctrl+B')})`} active={editor.isActive('bold')} onClick={() => editor.chain().focus().toggleBold().run()}><Bold size={16} /></TB>
+          <TB label={`기울임 (${keyLabel('⌘I', 'Ctrl+I')})`} active={editor.isActive('italic')} onClick={() => editor.chain().focus().toggleItalic().run()}><Italic size={16} /></TB>
+          <TB label={`밑줄 (${keyLabel('⌘U', 'Ctrl+U')})`} active={editor.isActive('underline')} onClick={() => editor.chain().focus().toggleUnderline().run()}><UnderlineIcon size={16} /></TB>
           <TB label="취소선" active={editor.isActive('strike')} onClick={() => editor.chain().focus().toggleStrike().run()}><Strikethrough size={16} /></TB>
           <Sep />
           <TB label="글머리 목록" active={editor.isActive('bulletList')} onClick={() => editor.chain().focus().toggleBulletList().run()}><List size={16} /></TB>

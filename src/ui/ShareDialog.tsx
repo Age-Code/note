@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { Check, Copy, Globe, Loader2, Lock, UserPlus, X } from 'lucide-react';
 import { LINK_LABEL, PERSON_LABEL, shareUrl, type LinkPermission, type PersonPermission, type ShareApi, type ShareInfo } from '../core/sharing';
 import { useDialogs } from './dialogs';
+import { shareOrigin } from '../db/server';
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -48,7 +49,7 @@ export function ShareDialog({ api, owner, guid, title, onClose, kind = 'note' }:
   };
 
   const copy = async (token: string) => {
-    await navigator.clipboard?.writeText(shareUrl(token)).catch(() => undefined);
+    await navigator.clipboard?.writeText(shareUrl(token, shareOrigin())).catch(() => undefined);
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
   };
@@ -135,7 +136,7 @@ export function ShareDialog({ api, owner, guid, title, onClose, kind = 'note' }:
             </div>
             {info.link && (
               <div className="mt-3 flex gap-2">
-                <input readOnly value={shareUrl(info.link.token)} aria-label="공유 링크" onFocus={(e) => e.target.select()} className="h-9 min-w-0 flex-1 rounded-lg border border-line bg-panel px-3 text-[12px] text-ink-2 outline-none" />
+                <input readOnly value={shareUrl(info.link.token, shareOrigin())} aria-label="공유 링크" onFocus={(e) => e.target.select()} className="h-9 min-w-0 flex-1 rounded-lg border border-line bg-panel px-3 text-[12px] text-ink-2 outline-none" />
                 <button onClick={() => copy(info.link!.token)} className="flex h-9 items-center gap-1.5 rounded-full border border-line px-3.5 text-[13px] font-medium text-ink hover:bg-surface">
                   {copied ? <Check size={14} /> : <Copy size={14} />} {copied ? '복사됨' : '링크 복사'}
                 </button>

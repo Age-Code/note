@@ -7,6 +7,8 @@ import { buildEnex, parseEnex, type EnexResource, type ExportNote } from '../cor
 import { collectResources } from '../core/files';
 import { LIMITS } from '../core/limits';
 import type { Guid } from '../core/types';
+import { isDesktop } from '../desktop/platform';
+import { saveFileAs } from '../desktop/bridge';
 
 export interface ImportResult {
   notebookGuid: Guid;
@@ -79,6 +81,8 @@ export async function notesToEnex(guids: Guid[], d: NoteDB = defaultDb): Promise
 
 /** 파일로 내려받기. 문서에 붙인 링크를 눌러야 어느 브라우저에서나 파일 이름이 지켜진다. */
 export function saveBlob(name: string, blob: Blob) {
+  // 데스크톱 앱 창은 브라우저처럼 내려받지 못해서 저장 위치를 묻고 바로 쓴다
+  if (isDesktop) return void saveFileAs(name, blob).catch((e) => console.error('파일 저장 실패', e));
   const url = URL.createObjectURL(blob);
   const a = Object.assign(document.createElement('a'), { href: url, download: name, rel: 'noopener' });
   a.style.display = 'none';
