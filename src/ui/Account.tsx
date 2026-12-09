@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { AlertCircle, Check, CloudOff, LogIn, Megaphone, RefreshCw } from 'lucide-react';
+import { AlertCircle, Check, CloudOff, Lock, LockKeyhole, LogIn, LogOut, MailCheck, Megaphone, Monitor, Moon, RefreshCw, Settings, ShieldCheck, SunMedium } from 'lucide-react';
 import type { SyncController, SyncStatus } from '../db/syncController';
 import { Menu, type MenuItem } from './Menu';
 import { isDesktop } from '../desktop/platform';
@@ -68,13 +68,13 @@ export function AccountBar({ account, extras }: { account: Account; extras: Acco
   const lock = useAppLock();
 
   const common: MenuItem[] = [
-    ...(extras.onPrefs ? [{ label: '환경설정…', onSelect: () => extras.onPrefs!() }] : []),
-    { label: extras.theme === 'dark' ? '밝은 테마로' : '어두운 테마로', onSelect: extras.toggleTheme },
-    ...(extras.onSettings ? [{ label: '데스크톱 설정…', onSelect: extras.onSettings }] : []),
+    ...(extras.onPrefs ? [{ label: '설정', icon: <Settings />, onSelect: () => extras.onPrefs!() }] : []),
+    { label: extras.theme === 'dark' ? '밝은 테마로' : '어두운 테마로', icon: extras.theme === 'dark' ? <SunMedium /> : <Moon />, onSelect: extras.toggleTheme },
+    ...(extras.onSettings ? [{ label: '데스크톱 설정…', icon: <Monitor />, onSelect: extras.onSettings }] : []),
   ];
   const lockItems: MenuItem[] = [
-    { label: lock.config ? '앱 잠금 (켜짐)…' : '앱 잠금…', onSelect: () => setLockDlg(true) },
-    ...(lock.config ? [{ label: '지금 잠그기', onSelect: lockNow }] : []),
+    { label: lock.config ? '앱 잠금 (켜짐)…' : '앱 잠금…', icon: <Lock />, onSelect: () => setLockDlg(true) },
+    ...(lock.config ? [{ label: '지금 잠그기', icon: <LockKeyhole />, onSelect: lockNow }] : []),
   ];
 
   let avatar: ReactNode;
@@ -99,19 +99,19 @@ export function AccountBar({ account, extras }: { account: Account; extras: Acco
       </span>
     );
     items = [
-      { label: '지금 동기화', onSelect: () => void account.controller.syncNow() },
-      ...(account.emailConfirmed ? [] : [{ label: '확인 메일 다시 보내기', onSelect: account.onResendConfirm }]),
+      { label: '지금 동기화', icon: <RefreshCw />, onSelect: () => void account.controller.syncNow() },
+      ...(account.emailConfirmed ? [] : [{ label: '확인 메일 다시 보내기', icon: <MailCheck />, onSelect: account.onResendConfirm }]),
       ...common.map((it, i) => (i === 0 ? { ...it, separatorBefore: true } : it)),
-      { label: '2단계 인증…', onSelect: () => setTwoFactor(true), separatorBefore: true },
+      { label: '2단계 인증…', icon: <ShieldCheck />, onSelect: () => setTwoFactor(true), separatorBefore: true },
       ...lockItems,
-      { label: '로그아웃', separatorBefore: true, onSelect: account.onSignOut },
+      { label: `로그아웃 ${account.email.split('@')[0]}`, icon: <LogOut />, separatorBefore: true, onSelect: account.onSignOut },
     ];
   } else {
     avatar = <img src="/logo.svg" alt="" className="h-7 w-7 shrink-0" />;
     name = <span className="block truncate text-[13px] text-ink">{account.kind === 'guest' ? '로그인 안 함' : 'note'}</span>;
     sub = <span className="block truncate text-[11px] leading-4 text-ink-3">{isDesktop ? '이 컴퓨터에 저장됩니다' : '이 브라우저에 저장됩니다'}</span>;
     items = [
-      ...(account.kind === 'guest' ? [{ label: '로그인하고 동기화', onSelect: account.onSignIn }] : []),
+      ...(account.kind === 'guest' ? [{ label: '로그인하고 동기화', icon: <LogIn />, onSelect: account.onSignIn }] : []),
       ...common.map((it, i) => (i === 0 && account.kind === 'guest' ? { ...it, separatorBefore: true } : it)),
       { ...lockItems[0], separatorBefore: true },
       ...lockItems.slice(1),
@@ -128,7 +128,13 @@ export function AccountBar({ account, extras }: { account: Account; extras: Acco
       {/* 이름을 누르면 계정 메뉴 (위로 열림), 오른쪽 확성기 = 새 소식 */}
       <div className="flex items-center gap-1">
         <div className="min-w-0 flex-1 [&>div]:w-full [&>div>button]:h-auto [&>div>button]:w-full [&>div>button]:justify-start [&>div>button]:rounded-lg [&>div>button]:px-1 [&>div>button]:py-1 [&>div>button]:text-left">
-          <Menu label="계정 메뉴" align="left" up items={account.kind === 'user' ? [{ label: account.email, disabled: true, onSelect: () => undefined }, ...items.map((it, i) => (i === 0 ? { ...it, separatorBefore: true } : it))] : items}
+          <Menu label="계정 메뉴" header="계정" align="left" up minWidth={272} items={account.kind === 'user' ? items.map((it, i) => (i === 0 ? { ...it, separatorBefore: true } : it)) : items}
+            top={account.kind === 'user' ? (
+              <div className="flex items-center gap-2.5 px-2 py-1.5">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent text-[13px] font-semibold text-on-primary">{account.email.slice(0, 1).toUpperCase()}</span>
+                <span className="min-w-0"><span className="block truncate text-[14px] font-medium text-ink">{account.email.split('@')[0]}</span><span className="block truncate text-[12px] text-ink-2">{account.email}</span></span>
+              </div>
+            ) : undefined}
             trigger={
               <span className="flex min-w-0 flex-1 items-center gap-2">
                 {avatar}

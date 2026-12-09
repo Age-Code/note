@@ -90,9 +90,9 @@ function Section({ title, desc, children }: { title?: string; desc?: string; chi
 
 function Radio({ name, checked, label, onChange, children }: { name: string; checked: boolean; label: string; onChange(): void; children?: React.ReactNode }) {
   return (
-    <label className={`flex cursor-pointer flex-col gap-2 rounded-xl p-2 text-[13px] ${children ? `border ${checked ? 'border-accent' : 'border-line hover:border-ink-3'}` : ''}`}>
-      {children}
-      <span className="flex items-center gap-2 text-ink"><input type="radio" name={name} checked={checked} onChange={onChange} className="accent-accent" />{label}</span>
+    <label className="group flex cursor-pointer flex-col gap-2.5 text-[14px]">
+      <span className="flex items-center gap-2 text-ink"><input type="radio" name={name} checked={checked} onChange={onChange} className="h-4 w-4 accent-accent" />{label}</span>
+      {children && <span className={`block rounded-md ring-1 transition-shadow ${checked ? 'ring-accent' : 'ring-transparent group-hover:ring-line'}`}>{children}</span>}
     </label>
   );
 }
@@ -148,22 +148,22 @@ export function SettingsDialog({ onClose, initial = 'app', appearance }: { onClo
     <div className="sn-backdrop fixed inset-0 z-[70] flex items-center justify-center p-4" role="dialog" aria-label="환경설정" onMouseDown={(e) => e.target === e.currentTarget && !recording && onClose()}>
       <div className="flex h-[min(600px,calc(100vh-32px))] w-full max-w-[990px] flex-col overflow-hidden rounded-2xl bg-app text-ink shadow-modal">
         <div className="flex items-center px-6 pb-3 pt-5">
-          <h2 className="flex-1 text-[22px] font-semibold leading-7">설정</h2>
+          <h2 className="flex-1 text-[20px] font-bold leading-7">설정</h2>
           <button aria-label="닫기" onClick={onClose} className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-2 hover:bg-surface hover:text-ink"><X size={18} /></button>
         </div>
         <div className="flex min-h-0 flex-1">
           <nav aria-label="설정 분류" className="flex w-[200px] shrink-0 flex-col gap-0.5 overflow-y-auto px-3.5 pb-4 max-sm:w-[136px]">
             <label className="relative mb-2 block">
-              <Search size={15} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-3" />
+              <Search size={16} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-ink-3" />
               <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="설정 찾기" aria-label="설정 찾기"
-                className="h-9 w-full rounded-lg bg-surface pl-8 pr-2 text-[13px] text-ink outline-none placeholder:text-ink-3 focus:ring-1 focus:ring-accent" />
+                className="mb-2 h-10 w-full rounded-lg border border-line bg-transparent pl-3 pr-9 text-[14px] text-ink outline-none placeholder:text-ink-3 focus:border-accent" />
             </label>
             {CATS.map((c) => {
               const on = !q && cat.id === c.id;
               const Icon = c.icon;
               return (
                 <button key={c.id} role="tab" aria-selected={on} onClick={() => { setQ(''); setTab(c.tabs[0][0]); }}
-                  className={`flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[14px] ${on ? 'bg-panel font-medium text-accent' : 'text-ink-menu hover:bg-surface'}`}>
+                  className={`flex h-12 w-full items-center gap-3 rounded-lg px-2.5 text-left text-[15px] font-semibold ${on ? 'text-accent' : 'text-ink-menu hover:bg-surface'}`}>
                   <Icon size={16} className="shrink-0" />
                   <span className="min-w-0 flex-1 truncate">{c.label}</span>
                   {c.id === 'news' && s.seenWhatsNew !== LATEST_RELEASE ? <span className="h-1.5 w-1.5 rounded-full bg-primary" /> : on && <span className="h-1.5 w-1.5 rounded-full bg-accent" />}
@@ -172,10 +172,10 @@ export function SettingsDialog({ onClose, initial = 'app', appearance }: { onClo
             })}
           </nav>
           {!q && cat.tabs.length > 1 && (
-            <div role="tablist" aria-label={cat.label} className="flex w-[150px] shrink-0 flex-col gap-0.5 border-l border-line/70 px-3 max-sm:hidden">
+            <div role="tablist" aria-label={cat.label} className="flex w-[160px] shrink-0 flex-col gap-1 border-l border-line/70 px-3 max-sm:hidden">
               {cat.tabs.map(([id, label]) => (
                 <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
-                  className={`flex h-8 w-full items-center rounded-lg px-2.5 text-left text-[13px] ${tab === id ? 'bg-surface font-medium text-ink' : 'text-ink-2 hover:bg-surface/60 hover:text-ink'}`}>{label}</button>
+                  className={`flex h-10 w-full items-center rounded-lg px-3 text-left text-[14px] font-medium ${tab === id ? 'bg-surface text-ink' : 'text-ink hover:bg-surface/60'}`}>{label}</button>
               ))}
             </div>
           )}
@@ -198,7 +198,7 @@ export function SettingsDialog({ onClose, initial = 'app', appearance }: { onClo
                   <>
                     <Section title="모양" desc="앱 전체의 밝기를 고릅니다. 이 기기에만 적용됩니다.">
                       {appearance ? (
-                        <div role="radiogroup" aria-label="모양" className="grid max-w-[360px] grid-cols-2 gap-3">
+                        <div role="radiogroup" aria-label="모양" className="grid max-w-[440px] grid-cols-2 gap-9">
                           {(['light', 'dark'] as const).map((t) => (
                             <Radio key={t} name="st-theme" checked={appearance.theme === t} label={t === 'light' ? '밝게' : '어둡게'} onChange={() => appearance.setTheme(t)}>
                               <ThemePreview dark={t === 'dark'} />
@@ -224,7 +224,7 @@ export function SettingsDialog({ onClose, initial = 'app', appearance }: { onClo
                     <Section title="집중">{ed('hideBubble')}</Section>
                     <Section title="떠 있는 목차">{ed('floatToc')}</Section>
                     <Section title="노트 너비">
-                      <div role="radiogroup" aria-label="노트 너비" className="grid max-w-[360px] grid-cols-2 gap-3">
+                      <div role="radiogroup" aria-label="노트 너비" className="grid max-w-[440px] grid-cols-2 gap-9">
                         <Radio name="st-width" checked={s.editor.fullWidth} label="창에 맞추기" onChange={() => setEditor('fullWidth', true)}><WidthPreview wide /></Radio>
                         <Radio name="st-width" checked={!s.editor.fullWidth} label="읽기 좋게" onChange={() => setEditor('fullWidth', false)}><WidthPreview /></Radio>
                       </div>
@@ -309,7 +309,7 @@ export function SettingsDialog({ onClose, initial = 'app', appearance }: { onClo
 function ThemePreview({ dark }: { dark?: boolean }) {
   const c = dark ? { app: '#262626', ed: '#141414', ln: '#41403f' } : { app: '#f6f5f4', ed: '#ffffff', ln: '#dad9d8' };
   return (
-    <span className="flex h-[72px] overflow-hidden rounded-lg" style={{ background: c.app, boxShadow: `inset 0 0 0 1px ${c.ln}` }} aria-hidden>
+    <span className="flex h-[106px] overflow-hidden rounded-md" style={{ background: c.app, boxShadow: `inset 0 0 0 1px ${c.ln}` }} aria-hidden>
       <span className="w-[28%] space-y-1 p-2">{[70, 50, 60].map((w) => <span key={w} className="block h-1.5 rounded" style={{ width: `${w}%`, background: c.ln }} />)}</span>
       <span className="m-1.5 flex-1 space-y-1 rounded p-2" style={{ background: c.ed }}>{[80, 95, 60].map((w) => <span key={w} className="block h-1.5 rounded" style={{ width: `${w}%`, background: c.ln }} />)}</span>
     </span>

@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { keyLabel } from '../desktop/platform';
 import { useState, type ReactNode, forwardRef } from 'react';
-import { Boxes, BookOpen, CalendarDays, CalendarPlus, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CirclePlus, FilePlus2, FileText, Hash, House, Layers, LayoutTemplate, ListPlus, MoreHorizontal, PanelLeftOpen, Paperclip, Plus, Search, Star, Users, X } from 'lucide-react';
+import { Book, Boxes, BookOpen, Sun, Tag, CalendarDays, CalendarPlus, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CirclePlus, FilePlus2, FileText, Hash, House, Layers, LayoutTemplate, ListPlus, MoreHorizontal, PanelLeftOpen, Paperclip, Plus, Search, Star, Users, X } from 'lucide-react';
 import { db } from '../db/db';
 import { repo } from '../db/repo';
 import type { Shortcut } from '../core/types';
@@ -172,13 +172,13 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
           <button onClick={onNewEvent} title="새 일정" aria-label="새 일정" className={roundBtn}><CalendarPlus size={17} className="text-accent" /></button>
           {/* Menu 단추 모양을 둥근 단추로 맞춘다 */}
           <div className="[&>div>button]:h-[38px] [&>div>button]:w-[38px] [&>div>button]:rounded-full [&>div>button]:border [&>div>button]:border-line">
-            <Menu label="새로 만들기" align="left" trigger={<MoreHorizontal size={17} />} items={[
-              { label: '새 일정', onSelect: onNewEvent },
-              { label: '템플릿으로 새 노트…', onSelect: onNewFromTemplate, separatorBefore: true },
-              { label: '오늘 노트', onSelect: onDaily },
-              { label: '새 노트북…', onSelect: newNotebook, separatorBefore: true },
-              ...(spaces ? [{ label: '새 스페이스…', onSelect: spaces.create }] : []),
-              { label: '새 태그…', onSelect: newTag },
+            <Menu label="새로 만들기" header="새로 만들기" align="left" trigger={<MoreHorizontal size={17} />} items={[
+              { label: '일정', icon: <CalendarPlus />, onSelect: onNewEvent },
+              { label: '템플릿으로 노트', icon: <LayoutTemplate />, onSelect: onNewFromTemplate, separatorBefore: true },
+              { label: '오늘 노트', icon: <Sun />, onSelect: onDaily },
+              { label: '노트북', icon: <Book />, onSelect: newNotebook, separatorBefore: true },
+              ...(spaces ? [{ label: '스페이스', icon: <Boxes />, onSelect: spaces.create }] : []),
+              { label: '태그', icon: <Tag />, onSelect: newTag },
             ]} />
           </div>
         </div>
@@ -305,7 +305,7 @@ export function SidebarRail({ onExpand, onNewNote, onSearch, setView }: { onExpa
 
 function SectionTitle({ icon, label }: { icon: ReactNode; label: string }) {
   return (
-    <div className="flex h-[30px] items-center gap-2.5 px-2 text-[13px] text-ink">
+    <div className="flex h-[30px] items-center gap-2.5 px-2 text-[14px] font-medium text-ink">
       <span className="text-ink-2">{icon}</span>
       <span>{label}</span>
     </div>
@@ -331,12 +331,12 @@ function Group({ title, icon, children, onAdd, addLabel, onOpen, defaultOpen = t
               <span className="group-hover:hidden">{icon}</span>
               <span className="hidden group-hover:inline">{open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}</span>
             </button>
-            <button onClick={onOpen} title={`${title} 모두 보기`} className="flex min-w-0 flex-1 items-center px-2.5 text-left text-[13px] text-ink">
+            <button onClick={onOpen} title={`${title} 모두 보기`} className="flex min-w-0 flex-1 items-center px-2.5 text-left text-[14px] font-medium text-ink">
               <span className="flex-1 truncate">{title}</span>
             </button>
           </>
         ) : (
-          <button onClick={toggle} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-2.5 px-2 text-left text-[13px] text-ink">
+          <button onClick={toggle} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-2.5 px-2 text-left text-[14px] font-medium text-ink">
             <span className="flex w-4 justify-center text-ink-2">
               <span className="group-hover:hidden">{icon}</span>
               <span className="hidden group-hover:inline">{open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}</span>
@@ -367,7 +367,7 @@ function Group({ title, icon, children, onAdd, addLabel, onOpen, defaultOpen = t
 function NavItem({ icon, label, count, active, onClick, depth = 0, menu }: { icon?: ReactNode; label: string; count?: number; active: boolean; onClick(): void; depth?: number; menu?: Parameters<typeof Menu>[0]['items'] }) {
   return (
     <div className={`group flex h-[30px] items-center rounded-md pr-1 ${active ? 'bg-surface' : 'hover:bg-surface/60'}`}>
-      <button onClick={onClick} aria-current={active ? 'page' : undefined} className="flex min-w-0 flex-1 items-center gap-2.5 px-2 text-left text-[13px] text-ink" style={{ paddingLeft: 8 + depth * 16 }}>
+      <button onClick={onClick} aria-current={active ? 'page' : undefined} className="flex min-w-0 flex-1 items-center gap-2.5 px-2 text-left text-[14px] font-medium text-ink" style={{ paddingLeft: 8 + depth * 16 }}>
         {icon && <span className="shrink-0 text-ink-2">{icon}</span>}
         <span className="truncate">{label}</span>
         {count != null && <span className="ml-auto text-[12px] text-ink-3">{count}</span>}

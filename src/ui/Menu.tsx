@@ -8,10 +8,17 @@ export interface MenuItem {
   danger?: boolean;
   disabled?: boolean;
   separatorBefore?: boolean;
+  /** 왼쪽 아이콘 (Evernote 메뉴처럼 16px) */
+  icon?: ReactNode;
+  /** 오른쪽 끝 작은 표시 (단축키·›) */
+  hint?: ReactNode;
 }
 
-/** ··· 버튼 + 팝오버 (명세 ④: bg 편집기색, radius 12, 패딩 8, 항목 14/500) */
-export function Menu({ items, trigger, align = 'right', label = '더보기', up = false }: { items: MenuItem[]; trigger?: ReactNode; align?: 'left' | 'right'; label?: string; up?: boolean }) {
+/**
+ * ··· 버튼 + 팝오버 (Evernote 메뉴: 바탕 편집기색, 모서리 8, 안쪽 8, 항목 14/500 #cdcccb, 아이콘 16, 줄 36~40,
+ * 구분선 1px, 위에 작은 회색 머리 글)
+ */
+export function Menu({ items, trigger, align = 'right', label = '더보기', up = false, header, top, minWidth }: { items: MenuItem[]; trigger?: ReactNode; align?: 'left' | 'right'; label?: string; up?: boolean; header?: string; top?: ReactNode; minWidth?: number }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
@@ -73,13 +80,15 @@ export function Menu({ items, trigger, align = 'right', label = '더보기', up 
         <div
           ref={popRef}
           role="menu"
-          style={pos}
+          style={minWidth ? { ...pos, minWidth } : pos}
           onMouseDown={(e) => e.stopPropagation()}
-          className="z-[1000] min-w-[200px] overflow-y-auto rounded-xl border border-line bg-editor p-2 shadow-pop"
+          className="z-[1000] min-w-[210px] overflow-y-auto rounded-lg border border-line/70 bg-editor p-2 shadow-pop"
         >
+          {header && <div className="px-2 pb-1.5 pt-1 text-[12px] font-medium text-ink-2">{header}</div>}
+          {top}
           {items.map((it, i) => (
             <div key={i}>
-              {it.separatorBefore && <div className="my-1.5 border-t border-line" />}
+              {it.separatorBefore && <div className="-mx-2 my-1.5 border-t border-line/70" />}
               <button
                 role="menuitem"
                 disabled={it.disabled}
@@ -88,9 +97,11 @@ export function Menu({ items, trigger, align = 'right', label = '더보기', up 
                   setOpen(false);
                   it.onSelect();
                 }}
-                className={`block w-full rounded-md px-2.5 py-1.5 text-left text-[14px] font-medium hover:bg-surface disabled:opacity-40 ${it.danger ? 'text-danger' : 'text-ink-menu'}`}
+                className={`flex w-full items-center gap-2.5 rounded-md px-2 text-left text-[14px] font-medium hover:bg-surface disabled:opacity-40 ${it.icon ? 'h-10' : 'min-h-9 py-1.5'} ${it.danger ? 'text-danger' : 'text-ink-menu'}`}
               >
-                {it.label}
+                {it.icon && <span className="flex w-4 shrink-0 justify-center [&>svg]:h-4 [&>svg]:w-4">{it.icon}</span>}
+                <span className="min-w-0 flex-1 truncate">{it.label}</span>
+                {it.hint && <span className="shrink-0 text-[12px] text-ink-3">{it.hint}</span>}
               </button>
             </div>
           ))}
