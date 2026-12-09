@@ -5,7 +5,7 @@
  */
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { CalendarSync, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
+import { CalendarPlus, CalendarSync, ChevronLeft, ChevronRight, CircleCheck, Plus, SlidersHorizontal } from 'lucide-react';
 import { CalendarConnect } from './CalendarConnect';
 import { db } from '../../db/db';
 import type { CalEvent, Task } from '../../core/types';
@@ -98,41 +98,51 @@ export function CalendarPane() {
 
   const newEventAt = (start: number, allDay = false) => planner?.newEvent(allDay ? { start, end: addDays(start, 1), allDay: true } : { start, end: start + 3_600_000 });
 
+  const newEventNow = () => newEventAt(startOfDay(cursor) === startOfDay(now) ? nextHourFrom(now) : startOfDay(cursor) + 9 * 3_600_000);
+  const pill = 'flex h-8 items-center gap-1.5 rounded-full border border-line px-3 text-[13px] font-medium text-ink hover:bg-surface';
   return (
-    <section className="flex min-w-0 flex-1 bg-editor">
-      {/* 왼쪽: 새 일정 · 미니 달력 · 보이기 */}
-      <aside className="flex w-[232px] shrink-0 flex-col gap-4 border-r border-line px-4 pt-[18px] max-lg:hidden">
-        <button onClick={() => newEventAt(startOfDay(cursor) === startOfDay(now) ? nextHourFrom(now) : startOfDay(cursor) + 9 * 3_600_000)} className="flex h-9 w-fit items-center gap-1.5 rounded-full bg-primary px-4 text-[13px] font-semibold text-on-primary">
-          <Plus size={15} strokeWidth={2.5} /> 새 일정
-        </button>
+    <section className="flex min-w-0 flex-1 flex-col bg-editor">
+      {/* Evernote 캘린더처럼: 위 줄 = '캘린더' 제목 + 오른쪽 만들기·연결·보기 */}
+      <div className="flex h-[64px] shrink-0 items-center gap-2 px-5">
+        <h1 className="flex-1 truncate text-[22px] font-bold text-ink">캘린더</h1>
+        <button onClick={() => planner?.newTask({ due: startOfDay(cursor), dueAllDay: true })} className={pill}><CircleCheck size={15} className="text-task" /> 새 작업</button>
+        <button onClick={newEventNow} className={pill}><CalendarPlus size={15} className="text-accent" /> 새 일정</button>
+        <button onClick={() => setConnect(true)} title="구글·아웃룩 캘린더 연결, 구독 주소, .ics 가져오기" aria-label="다른 캘린더 연결" className="flex h-8 w-8 items-center justify-center rounded-full text-ink-2 hover:bg-surface hover:text-ink"><CalendarSync size={16} /></button>
+        <Menu label="보기 옵션" trigger={<SlidersHorizontal size={16} />} items={[
+          { label: (weekends ? '✓ ' : '   ') + '주말 보이기', onSelect: () => setWeekends(!weekends) },
+          { label: (show.events ? '✓ ' : '   ') + '일정 보이기', separatorBefore: true, onSelect: () => setShow({ ...show, events: !show.events }) },
+          { label: (show.tasks ? '✓ ' : '   ') + '작업 보이기', onSelect: () => setShow({ ...show, tasks: !show.tasks }) },
+        ]} />
+        <select aria-label="보기" value={mode} onChange={(e) => setMode(e.target.value as Mode)}
+          className="h-8 rounded-md border border-line bg-editor px-2 pr-7 text-[13px] font-medium text-ink outline-none focus:border-accent">
+          {(Object.keys(MODE_LABEL) as Mode[]).map((m) => <option key={m} value={m}>{MODE_LABEL[m]}</option>)}
+        </select>
+      </div>
+      <div className="flex min-h-0 flex-1">
+      {/* 왼쪽: 미니 달력 · note 캘린더 · 캘린더 연결 */}
+      <aside className="flex w-[232px] shrink-0 flex-col gap-5 px-4 pt-1 max-lg:hidden">
         <MiniMonth cursor={cursor} now={now} onPick={setCursor} marks={data ? new Set(itemsFor(data.events, data.tasks, monthGrid(cursor)[0], addDays(monthGrid(cursor)[41], 1), show).flatMap((it) => monthGrid(cursor).filter((d) => overlaps(it, d)))) : new Set()} />
         <div>
           <div className="mb-1.5 text-[12px] font-semibold text-ink-2">note 캘린더</div>
           <Check color="var(--event)" label="일정" on={show.events} onChange={(v) => setShow({ ...show, events: v })} />
           <Check color="var(--task)" label="작업 (마감일)" on={show.tasks} onChange={(v) => setShow({ ...show, tasks: v })} />
         </div>
+        <div>
+          <div className="mb-1 text-[12px] font-semibold text-ink-2">캘린더 연결</div>
+          {['구글', '아웃룩', '구독 주소·.ics'].map((n) => (
+            <button key={n} onClick={() => setConnect(true)} className="flex h-8 w-full items-center gap-2 rounded-md px-1.5 text-left text-[13px] font-medium text-ink hover:bg-surface">
+              <span className="flex-1">{n}</span><Plus size={14} className="text-ink-2" />
+            </button>
+          ))}
+        </div>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-[60px] shrink-0 items-center gap-2 border-b border-line px-5">
-          <button onClick={() => setCursor(startOfDay(Date.now()))} className="h-8 rounded-full border border-line px-3 text-[13px] font-medium text-ink hover:bg-surface">오늘</button>
-          <button onClick={() => step(-1)} aria-label="이전" className="flex h-8 w-8 items-center justify-center rounded-full text-ink-2 hover:bg-surface"><ChevronLeft size={18} /></button>
-          <button onClick={() => step(1)} aria-label="다음" className="flex h-8 w-8 items-center justify-center rounded-full text-ink-2 hover:bg-surface"><ChevronRight size={18} /></button>
-          <h1 className="ml-1 truncate text-[18px] font-semibold text-ink" aria-live="polite">{title}</h1>
-          <span className="flex-1" />
-          <button onClick={() => setConnect(true)} title="구글·아웃룩 캘린더 연결, 구독 주소, .ics 가져오기" className="flex h-8 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium text-ink-2 hover:bg-surface hover:text-ink"><CalendarSync size={15} /> 다른 캘린더</button>
-          <button onClick={() => planner?.newTask({ due: startOfDay(cursor), dueAllDay: true })} className="h-8 rounded-full px-3 text-[13px] font-medium text-ink-2 hover:bg-surface hover:text-ink">+ 작업</button>
-          <Menu label="보기 옵션" items={[
-            { label: (weekends ? '✓ ' : '   ') + '주말 보이기', onSelect: () => setWeekends(!weekends) },
-            { label: (show.events ? '✓ ' : '   ') + '일정 보이기', separatorBefore: true, onSelect: () => setShow({ ...show, events: !show.events }) },
-            { label: (show.tasks ? '✓ ' : '   ') + '작업 보이기', onSelect: () => setShow({ ...show, tasks: !show.tasks }) },
-            { label: '다른 캘린더 연결…', separatorBefore: true, onSelect: () => setConnect(true) },
-          ]} />
-          <div className="flex rounded-full bg-surface p-0.5" role="tablist" aria-label="보기">
-            {(Object.keys(MODE_LABEL) as Mode[]).map((m) => (
-              <button key={m} role="tab" aria-selected={mode === m} onClick={() => setMode(m)} className={`h-7 rounded-full px-3 text-[13px] font-medium ${mode === m ? 'bg-editor text-ink shadow-pop' : 'text-ink-2'}`}>{MODE_LABEL[m]}</button>
-            ))}
-          </div>
+        <header className="flex h-[48px] shrink-0 items-center gap-2 border-b border-line px-5">
+          <h2 className="flex-1 truncate text-[15px] font-semibold text-ink" aria-live="polite">{title}</h2>
+          <button onClick={() => setCursor(startOfDay(Date.now()))} className="h-7 rounded-md px-2.5 text-[13px] font-medium text-ink hover:bg-surface">오늘</button>
+          <button onClick={() => step(-1)} aria-label="이전" className="flex h-7 w-7 items-center justify-center rounded-md text-ink-2 hover:bg-surface"><ChevronLeft size={17} /></button>
+          <button onClick={() => step(1)} aria-label="다음" className="flex h-7 w-7 items-center justify-center rounded-md text-ink-2 hover:bg-surface"><ChevronRight size={17} /></button>
         </header>
         {mode === 'agenda' ? (
           <AgendaView days={days} now={now} items={items} onDay={(d) => { setCursor(d); setMode('day'); }} />
@@ -141,6 +151,7 @@ export function CalendarPane() {
         ) : (
           <TimeGrid days={days} now={now} items={items} onNew={newEventAt} onDay={(d) => { setCursor(d); setMode('day'); }} />
         )}
+      </div>
       </div>
       {connect && <CalendarConnect onClose={() => setConnect(false)} />}
     </section>

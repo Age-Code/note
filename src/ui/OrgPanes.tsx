@@ -4,7 +4,8 @@
  */
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Fragment, useMemo, useState } from 'react';
-import { BookOpen, ChevronDown, ChevronRight, Eye, FileText, Filter, Hash, Layers, Plus, Search, Star, Users, X } from 'lucide-react';
+import { EmptyNotesArt } from './EmptyArt';
+import { BookOpen, BookPlus, Tag as TagIcon, ChevronDown, ChevronRight, Eye, FileText, Filter, Hash, Layers, Search, Star, Users, X } from 'lucide-react';
 import { TAG_COLORS, type TagColor } from '../core/tagColors';
 import { db } from '../db/db';
 import { repo } from '../db/repo';
@@ -23,17 +24,21 @@ const th = 'px-3 py-2 text-left text-[12px] font-semibold text-ink-2';
 const td = 'px-3 py-2 text-[13px]';
 
 function PaneHeader({ icon, title, count, q, setQ, placeholder, onAdd, addLabel, children }: { icon: React.ReactNode; title: string; count: number; q: string; setQ(v: string): void; placeholder: string; onAdd(): void; addLabel: string; children?: React.ReactNode }) {
+  // Evernote 노트북·태그 화면: 위 줄 제목, 아래 줄 오른쪽에 '새 …'(테두리 알약) · 필터·정렬 · 찾기 칸
   return (
-    <header className="flex shrink-0 flex-wrap items-center gap-3 border-b border-line px-6 py-4">
-      <h1 className="flex items-center gap-2 text-[22px] font-semibold text-ink">{icon} {title}</h1>
-      <span className="text-[13px] text-ink-3">{count}개</span>
-      <div className="flex-1" />
-      {children}
-      <label className="flex h-9 w-[240px] items-center gap-2 rounded-full bg-surface px-3 text-ink-2">
-        <Search size={15} />
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={placeholder} aria-label={placeholder} className="min-w-0 flex-1 bg-transparent text-[13px] text-ink outline-none placeholder:text-ink-3" />
-      </label>
-      <button onClick={onAdd} className="flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-[13px] font-semibold text-on-primary"><Plus size={15} strokeWidth={2.5} /> {addLabel}</button>
+    <header className="shrink-0 px-6 pb-3 pt-5">
+      <div className="flex items-baseline gap-2">
+        <h1 className="text-[22px] font-semibold leading-8 text-ink">{title}</h1>
+        {count > 0 && <span className="text-[13px] text-ink-3">{count}</span>}
+      </div>
+      <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
+        <button onClick={onAdd} className="flex h-8 items-center gap-1.5 rounded-full border border-line px-3 text-[13px] font-medium text-ink hover:bg-surface"><span className="text-accent">{icon}</span> {addLabel}</button>
+        {children}
+        <label className="flex h-8 w-[220px] items-center gap-2 rounded-md border border-line px-2.5 text-ink-2 focus-within:border-accent">
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={placeholder} aria-label={placeholder} className="min-w-0 flex-1 bg-transparent text-[13px] text-ink outline-none placeholder:text-ink-3" />
+          <Search size={14} />
+        </label>
+      </div>
     </header>
   );
 }
@@ -128,7 +133,7 @@ export function NotebooksPane({ setView, notebookShare, onOpenNote }: { setView(
 
   return (
     <div className="flex min-w-0 flex-1 flex-col bg-editor">
-      <PaneHeader icon={<BookOpen size={20} />} title="노트북" count={data?.notebooks.length ?? 0} q={q} setQ={setQ} placeholder="노트북 찾기" onAdd={add} addLabel="새 노트북">
+      <PaneHeader icon={<BookPlus size={15} />} title="노트북" count={data?.notebooks.length ?? 0} q={q} setQ={setQ} placeholder="노트북 찾기" onAdd={add} addLabel="새 노트북">
         <Menu label="노트북 정렬" trigger={<span className="flex items-center gap-1 px-2 text-[12px]">정렬 · {NB_SORT_LABEL[sort]} <ChevronDown size={12} /></span>}
           items={(Object.keys(NB_SORT_LABEL) as NbSort[]).map((k) => ({ label: (k === sort ? '✓ ' : '   ') + NB_SORT_LABEL[k], onSelect: () => setSort(k) }))} />
       </PaneHeader>
@@ -263,7 +268,7 @@ export function TagsPane({ setView }: { setView(v: View): void }) {
 
   return (
     <div className="flex min-w-0 flex-1 flex-col bg-editor">
-      <PaneHeader icon={<Hash size={20} />} title="태그" count={tags.length} q={q} setQ={setQ} placeholder="태그 찾기" addLabel="새 태그"
+      <PaneHeader icon={<TagIcon size={15} />} title="태그" count={tags.length} q={q} setQ={setQ} placeholder="태그 찾기" addLabel="새 태그"
         onAdd={() => setCreating(true)}>
         <div className="flex rounded-full bg-surface p-0.5 text-[12px]" role="tablist" aria-label="보기">
           {(['table', 'groups'] as const).map((l) => <button key={l} role="tab" aria-selected={layout === l} onClick={() => setLayout(l)} className={`h-7 rounded-full px-3 ${layout === l ? 'bg-editor font-semibold text-ink shadow-sm' : 'text-ink-2'}`}>{l === 'groups' ? '묶음' : '표'}</button>)}
@@ -288,7 +293,14 @@ export function TagsPane({ setView }: { setView(v: View): void }) {
           items={(Object.keys(TAG_SORT_LABEL) as TagSort[]).map((k) => ({ label: (k === sort ? '✓ ' : '   ') + TAG_SORT_LABEL[k], onSelect: () => setSort(k) }))} />
       </PaneHeader>
       <div className="flex-1 overflow-y-auto px-6 pb-10">
-        {!match.size && <div className="py-16 text-center text-[14px] text-ink-3">{tags.length ? '맞는 태그가 없습니다' : '태그가 없습니다. 노트 아래쪽이나 본문의 #태그로 붙일 수 있습니다.'}</div>}
+        {!match.size && (tags.length ? <div className="py-16 text-center text-[14px] text-ink-3">맞는 태그가 없습니다</div> : (
+          <div className="flex flex-col items-center py-20 text-center">
+            <EmptyNotesArt />
+            <p className="mt-4 text-[15px] font-semibold text-ink">아직 태그가 없어요</p>
+            <p className="mt-1 text-[13px] text-ink-2">노트 아래쪽이나 본문의 #태그로 붙일 수 있습니다.</p>
+            <button onClick={() => setCreating(true)} className="mt-2 flex items-center gap-1 text-[14px] font-semibold text-link hover:underline"><TagIcon size={14} /> 첫 태그 만들기</button>
+          </div>
+        ))}
         {layout === 'groups' ? (
           <div className="columns-1 gap-8 pt-4 sm:columns-2 xl:columns-3">
             {groupKeys.map((k) => (
