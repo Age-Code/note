@@ -9,6 +9,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AI_EDIT_GROUPS, AI_LABEL, htmlHashes, type AiAction } from '../../core/ai';
 import { aiApi } from '../../db/server';
 import { useAi } from './AiContext';
+import { saveSettings, useAppSettings } from '../Settings';
+import { upsertPrompt } from '../../core/settings';
 
 interface Result {
   action: AiAction;
@@ -34,6 +36,7 @@ export function AiEditPanel({ editor, onClose, onTitle, start }: { editor: Edito
   const [result, setResult] = useState<Result | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [instruction, setInstruction] = useState('');
+  const prompts = useAppSettings().prompts ?? [];
   const last = useRef<{ action: AiAction; instruction?: string } | null>(null);
 
   const run = async (action: AiAction, instr?: string) => {
@@ -166,6 +169,12 @@ export function AiEditPanel({ editor, onClose, onTitle, start }: { editor: Edito
                 <p className="px-4 pt-2 text-[12px] text-ink-3">글을 고른 뒤 열면 요약·다듬기·번역 같은 메뉴가 나옵니다.</p>
               </>
             )}
+            {prompts.length > 0 && (
+              <div>
+                <div className="px-4 pb-1 pt-2 text-[12px] font-semibold text-ink-3">저장한 프롬프트</div>
+                {prompts.map((p) => <Item key={p.id} onClick={() => void run('custom', p.text)}>{p.name}</Item>)}
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -182,6 +191,10 @@ export function AiEditPanel({ editor, onClose, onTitle, start }: { editor: Edito
             aria-label="AI에게 시키기"
             className="h-8 min-w-0 flex-1 rounded-lg bg-surface px-3 text-[13px] text-ink outline-none placeholder:text-ink-3 focus:ring-1 focus:ring-accent"
           />
+          <button type="button" title="이 지시를 프롬프트로 저장" aria-label="프롬프트로 저장" disabled={!instruction.trim()} onClick={() => {
+            const text = instruction.trim();
+            void saveSettings((c) => ({ ...c, prompts: upsertPrompt(c.prompts, { name: text.slice(0, 20), text }) }));
+          }} className="h-8 rounded-lg border border-line px-2 text-[12px] text-ink-2 hover:bg-surface disabled:opacity-40">저장</button>
           <button type="submit" disabled={!instruction.trim()} className="h-8 rounded-lg bg-primary px-3 text-[13px] font-semibold text-on-primary disabled:opacity-50">보내기</button>
         </form>
       )}

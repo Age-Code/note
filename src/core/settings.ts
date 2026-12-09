@@ -33,6 +33,39 @@ export interface AppSettings {
   keys?: Partial<Record<ShortcutId, string>>;
   /** 새 소식에서 마지막으로 본 판 */
   seenWhatsNew?: string;
+  /** 저장한 AI 프롬프트 (AI 편집 창에 단추로) */
+  prompts?: SavedPrompt[];
+  /** AI가 기억할 것 (AI 비서에 늘 같이 보낸다) */
+  aiMemory?: string[];
+}
+
+export interface SavedPrompt {
+  id: string;
+  name: string;
+  text: string;
+}
+
+export const PROMPT_MAX = 30;
+export const MEMORY_MAX = 50;
+
+/** 저장한 프롬프트 더하기·고치기 (이름이 같으면 바꾼다) */
+export function upsertPrompt(list: SavedPrompt[] | undefined, p: Omit<SavedPrompt, 'id'> & { id?: string }): SavedPrompt[] {
+  const cur = list ?? [];
+  const name = p.name.trim().slice(0, 40);
+  const text = p.text.trim().slice(0, 1000);
+  if (!name || !text) return cur;
+  const i = cur.findIndex((x) => (p.id ? x.id === p.id : x.name === name));
+  const item = { id: p.id ?? (i >= 0 ? cur[i].id : Math.random().toString(36).slice(2, 10)), name, text };
+  if (i >= 0) return cur.map((x, j) => (j === i ? item : x));
+  return [...cur, item].slice(-PROMPT_MAX);
+}
+
+/** 기억 더하기 (같은 말은 한 번만, 300자까지) */
+export function addMemory(list: string[] | undefined, fact: string): string[] {
+  const f = fact.trim().slice(0, 300);
+  const cur = list ?? [];
+  if (!f || cur.includes(f)) return cur;
+  return [...cur, f].slice(-MEMORY_MAX);
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -51,7 +84,7 @@ export const AI_LABELS: Record<keyof AppSettings['ai'], [string, string]> = {
   ocr: ['글자 인식', '사진·PDF 속 글자를 읽어 검색에 넣기'],
   dictation: ['받아쓰기', '녹음을 글로 옮기기'],
   organize: ['정리 비서', '노트북·태그·제목 제안'],
-  assistant: ['AI 도우미', '노트를 보고 답하는 채팅'],
+  assistant: ['AI 비서', '내 노트를 보고 답하는 대화 (사이드바 · ⌥⌘A / Ctrl+Alt+A)'],
 };
 export const EDITOR_LABELS: Record<keyof AppSettings['editor'], [string, string]> = {
   inlineCalc: ['= 계산', "'=12*3' 처럼 쓰면 답을 제안"],
