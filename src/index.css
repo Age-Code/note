@@ -78,6 +78,14 @@
 [data-theme='light'] .sn-task-badge { background: #ece4f8; color: #6f3fb8; }
 [data-theme='light'] .sn-fab { background: #141414; color: #ffffff; }
 
+/*
+ * 스크롤 막대: 맥(겹쳐 뜨는 얇은 막대)처럼 얇고 옅게. 윈도우 데스크톱 앱(WebView2)·윈도우 크롬·리눅스(WebKitGTK)는
+ * 굵은 회색 막대가 늘 보여 사이드바·목록 경계에 줄이 생긴다. 표준 속성만 써서 맥 WebKit의 겹침 막대는 그대로 둔다.
+ */
+* { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--ink-3) 45%, transparent) transparent; }
+/* 가로로 넘기는 띠(편집기 서식 막대·데스크톱 탭 줄)는 막대를 아예 숨김 */
+.sn-noscrollbar { scrollbar-width: none; }
+
 html,
 body,
 #root {

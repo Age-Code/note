@@ -483,7 +483,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
 
       {/* 상단 서식 툴바 (명세 ④, 1단계 축소판) */}
       {editor && canEdit && (
-        <div className="flex h-10 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-line px-3" role="toolbar" aria-label="서식">
+        <div className="flex h-10 shrink-0 items-center gap-0.5 sn-noscrollbar overflow-x-auto border-b border-line px-3" role="toolbar" aria-label="서식">
           <TB label="실행 취소" onClick={() => editor.chain().focus().undo().run()}><Undo2 size={16} /></TB>
           <TB label="다시 실행" onClick={() => editor.chain().focus().redo().run()}><Redo2 size={16} /></TB>
           <Sep />

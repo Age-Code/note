@@ -1,5 +1,5 @@
 /**
- * 색 — 웹 앱(src/index.css)의 토큰과 같은 값. 브랜드: 코랄 #F2673F, 청록 #2FA4B8.
+ * 색 — 웹 앱(src/index.css)의 토큰과 같은 값 (웹을 실제 Evernote 실측 색으로 바꾼 뒤 다시 맞춤). 브랜드: 코랄 #F2673F, 청록 #2FA4B8.
  * 테마는 기기 설정을 따르고, 더보기 → 화면에서 밝게/어둡게로 고정할 수 있다.
  */
 import { useColorScheme } from 'react-native';
@@ -9,8 +9,8 @@ export const BRAND = { coral: '#F2673F', teal: '#2FA4B8' };
 
 const dark = {
   scheme: 'dark' as const,
-  app: '#1a1a1a',
-  panel: '#262626',
+  app: '#262626',
+  panel: '#1a1a1a',
   editor: '#141414',
   surface: '#343332',
   line: '#41403f',
@@ -30,22 +30,22 @@ const dark = {
 };
 const light: typeof dark = {
   scheme: 'light' as never,
-  app: '#f4f4f4',
-  panel: '#ffffff',
+  app: '#f6f5f4',
+  panel: '#fdfcfc',
   editor: '#ffffff',
-  surface: '#ececec',
-  line: '#e3e3e3',
-  ink: '#262626',
-  body: '#262626',
-  ink2: '#737373',
-  ink3: '#a6a6a6',
+  surface: '#e7e6e5',
+  line: '#dad9d8',
+  ink: '#212121',
+  body: '#212121',
+  ink2: '#696564',
+  ink3: '#9c9897',
   accent: '#1f8a9c',
   primary: BRAND.coral,
   onPrimary: '#ffffff',
   link: '#2386a0',
   danger: '#d93a2b',
-  chip: '#f0f0f0',
-  tabBar: '#f8f8f8',
+  chip: '#eeedec',
+  tabBar: '#f6f5f4',
   task: '#6f55e0',
   event: '#1f9a5c',
 };
