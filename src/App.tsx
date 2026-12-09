@@ -528,7 +528,7 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
   useAlerts((a) => toast(`🔔 ${a.title} · ${a.body}`, { label: '열기', run: () => openAlert(a) }), openAlert);
 
   const sidebar = (asDrawer: boolean) => (
-    <Sidebar ref={searchRef} view={view} drawer={asDrawer}
+    <Sidebar ref={searchRef} view={view} drawer={asDrawer} onOpenNote={(g) => { if (asDrawer) setDrawer(false); openNote(g); }} onOpenSearch={() => { if (asDrawer) setDrawer(false); setSearchOpen(true); }}
       setView={(v) => { setView(v); if (asDrawer) setDrawer(false); }}
       onNewNote={() => { if (asDrawer) setDrawer(false); void newNote(); }}
       onNewTask={() => { if (asDrawer) setDrawer(false); planner.current?.newTask(); }}
@@ -595,13 +595,13 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
             <NoteList view={view} selected={selected} onSelect={setSelected} onOpenInNewTab={isDesktop ? openNoteInNewTab : undefined} sort={sort} setSort={setSort} mode={mode} setMode={setMode} onNewNote={newNote} narrow={narrow} />
           )}
           {(!narrow || selected) && (
-            <div className={`flex min-w-0 flex-1 overflow-hidden bg-editor ${narrow ? '' : 'my-2 mr-2 rounded-lg border border-line/70 shadow-pop'}`}>
+            <div className={`flex min-w-0 flex-1 overflow-hidden bg-editor ${narrow ? '' : 'my-1.5 ml-2 mr-1.5 rounded-lg border border-line/70 shadow-pop'}`}>
               {selected ? <NoteEditor guid={selected} focusTitle={selected === freshGuid} onClosed={() => setSelected(null)} share={share} desktop={isDesktop ? { openInNewTab: openNoteInNewTab, openInWindow: openSelectedInWindow } : undefined} /> : <Empty onNewNote={newNote} />}
             </div>
           )}
         </main>
       ) : (
-      <main className={`flex min-w-0 flex-1 overflow-hidden bg-panel ${narrow ? '' : 'my-2 mr-2 rounded-lg border border-line/70 shadow-pop'}`}>
+      <main className={`flex min-w-0 flex-1 overflow-hidden bg-panel ${narrow ? '' : 'my-1.5 ml-2.5 mr-1.5 rounded-lg border border-line/70 shadow-pop'}`}>
           {view.type === 'space' && user ? (
             <SpacePane key={view.id} api={spacesApi} shareApi={shareApi} id={view.id} me={user.userId} myEmail={user.email} onOpenMine={openNote}
               onChanged={() => void refreshSpaces()} onGone={() => setView({ type: 'home' })} beforeAddNotebook={() => user.controller.syncNow().then(() => undefined)} />
@@ -633,10 +633,11 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
           ) : null}
       </main>
       )}
+      {assistantOpen && user && !narrow && <AssistantPanel docked key={askText ?? ''} initial={askText} noteGuid={selected} onOpenNote={openNote} onClose={() => { setAssistantOpen(false); setAskText(undefined); }} />}
     </div>
       {settingsOpen && <DesktopSettings onClose={() => setSettingsOpen(false)} />}
       {prefsOpen && <SettingsDialog initial={prefsOpen} onClose={() => setPrefsOpen(null)} />}
-      {assistantOpen && user && <AssistantPanel key={askText ?? ''} initial={askText} noteGuid={selected} onOpenNote={openNote} onClose={() => { setAssistantOpen(false); setAskText(undefined); }} />}
+      {assistantOpen && user && narrow && <AssistantPanel key={askText ?? ''} initial={askText} noteGuid={selected} onOpenNote={openNote} onClose={() => { setAssistantOpen(false); setAskText(undefined); }} />}
       {searchOpen && (
         <SearchDialog initial={query} shared={!!user} onClose={() => setSearchOpen(false)} actions={{
           search: (q) => { setQuery(q); setViewRaw({ type: 'search', query: q }); setSelected(null); },
@@ -707,14 +708,17 @@ function MobileBar({ back, onMenu, onNewNote }: { back?: () => void; onMenu(): v
 function AiFab({ onAssistant, onPrefs, raised }: { onAssistant?: () => void; onPrefs(): void; /** 편집기 아래 막대(글자 수·저장 상태)를 가리지 않게 올린다 */ raised?: boolean }) {
   const ai = useAi();
   const ready = !!onAssistant && ai.on.assistant;
+  // 꺼진 까닭에 맞춰 안내 (계정별 키: 키 없음 · 다시 넣어야 함 · 멈춤)
+  const reason = ai.status?.reason;
+  const hint = reason === 'paused' ? 'AI를 멈춰 두었습니다 (환경설정에서 다시 켜기)' : reason === 'broken' ? 'AI 키를 다시 넣어 주세요 (환경설정)' : reason === 'no_key' ? 'AI 켜기: 환경설정에서 내 AI 키 넣기' : 'AI 기능 켜기 (환경설정)';
   return (
     <button
       onClick={ready ? onAssistant : onPrefs}
-      title={ready ? 'AI 비서' : 'AI 기능 켜기 (환경설정)'}
+      title={ready ? 'AI 비서' : hint}
       aria-label={ready ? 'AI 비서 열기' : 'AI 기능 설정'}
-      className={`fixed right-5 z-30 flex h-12 w-12 ${raised ? 'bottom-[68px]' : 'bottom-5'} items-center justify-center rounded-full border border-line bg-surface text-ink shadow-pop transition hover:scale-105 hover:text-primary`}
+      className={`sn-fab fixed right-6 z-30 flex h-14 w-14 ${raised ? 'bottom-[72px]' : 'bottom-6'} items-center justify-center rounded-full shadow-pop transition hover:scale-105`}
     >
-      <Sparkles size={20} />
+      <Sparkles size={22} />
     </button>
   );
 }

@@ -28,16 +28,16 @@
   color-scheme: dark;
 }
 [data-theme='light'] {
-  --app: #f4f4f4;
-  --panel: #ffffff;
+  --app: #f6f5f4;
+  --panel: #fdfcfc;
   --editor: #ffffff;
-  --surface: #ececec;
-  --line: #dedede;
-  --ink: #262626;
-  --body: #262626;
-  --ink-2: #737373;
+  --surface: #e7e6e5;
+  --line: #dad9d8;
+  --ink: #212121;
+  --body: #212121;
+  --ink-2: #696564;
   --ink-menu: #404040;
-  --ink-3: #a6a6a6;
+  --ink-3: #9c9897;
   --accent: #1f8a9c;
   --primary: #f2673f;
   --on-primary: #141414;
@@ -70,6 +70,13 @@
   --shadow-pop: rgba(0, 0, 21, 0.12) 0 8px 24px -8px, rgba(0, 0, 21, 0.04) 0 14px 40px -8px;
   --shadow-modal: rgba(0, 0, 21, 0.18) 0 20px 40px -5px;
 }
+
+/* 오른쪽 아래 AI 단추 (명세 ⑭: 다크는 밝은 원에 검은 별, 라이트는 검은 원에 흰 별) */
+.sn-fab { background: #e7e6e5; color: #141414; }
+/* 노트 카드 작업 배지 (명세 ②·⑮) */
+.sn-task-badge { background: rgba(153, 91, 215, 0.3); color: #f9f8f8; }
+[data-theme='light'] .sn-task-badge { background: #ece4f8; color: #6f3fb8; }
+[data-theme='light'] .sn-fab { background: #141414; color: #ffffff; }
 
 html,
 body,

@@ -21,7 +21,7 @@ const keptFor = (who: string | null) => (kept.who === who ? kept.msgs : (kept = 
 
 const firstLine = (s: string) => s.replace(/[#*>`-]/g, '').trim().split('\n')[0].slice(0, 60);
 
-export function AssistantPanel({ noteGuid, onOpenNote, onClose, initial }: { noteGuid: string | null; onOpenNote(guid: string): void; onClose(): void; initial?: string }) {
+export function AssistantPanel({ noteGuid, onOpenNote, onClose, docked, initial }: { noteGuid: string | null; onOpenNote(guid: string): void; onClose(): void; /** 넓은 화면: 오른쪽에 붙어 나머지 화면을 밀어낸다 (겹치지 않음) */ docked?: boolean; /** 검색 창 'AI 비서에게 묻기'에서 넘겨받은 질문 */ initial?: string }) {
   const settings = useAppSettings();
   const { refresh } = useAi();
   const [msgs, setMsgs] = useState<ChatMessage[]>(() => keptFor(getSession()?.user.id ?? null));
@@ -80,7 +80,7 @@ export function AssistantPanel({ noteGuid, onOpenNote, onClose, initial }: { not
   };
 
   return (
-    <aside role="dialog" aria-label="AI 비서" className="fixed inset-y-0 right-0 z-[60] flex w-[400px] max-w-full flex-col border-l border-line bg-app text-ink shadow-pop"
+    <aside role="dialog" aria-label="AI 비서" className={docked ? 'my-1.5 mr-1.5 flex w-[386px] shrink-0 flex-col overflow-hidden rounded-lg border border-line/70 bg-editor text-ink' : 'fixed inset-y-0 right-0 z-[60] flex w-[400px] max-w-full flex-col border-l border-line bg-app text-ink shadow-pop'}
       onKeyDown={(e) => e.key === 'Escape' && onClose()}>
       <header className="flex h-[52px] shrink-0 items-center gap-2 border-b border-line px-4">
         <Bot size={18} className="text-primary" />

@@ -25,7 +25,7 @@ def test_off_without_key(client):
     assert st["enabled"] is False and st["transcribe"] is False
     assert client.get("/api/health").json()["ai"] is False
     r = client.post("/api/ai/edit", json={"action": "summary", "html": "<p>글</p>"}, headers=h(t))
-    assert r.status_code == 503 and "ANTHROPIC_API_KEY" in r.json()["detail"]
+    assert r.status_code == 503 and "AI 키" in r.json()["detail"]
     assert client.get("/api/ai/status").status_code == 401
 
 

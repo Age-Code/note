@@ -8,6 +8,7 @@ import { Keyboard, Megaphone, RotateCcw, Settings as Gear, X } from 'lucide-reac
 import { addMemory, AI_LABELS, appSettings, DEFAULT_SETTINGS, EDITOR_LABELS, TASK_REMINDER_CHOICES, upsertPrompt, type AppSettings } from '../core/settings';
 import { FONTS, FONT_SIZES } from './formatKit';
 import { ConnectTab } from './ConnectTab';
+import { AiKeySection } from './ai/AiKeySection';
 import { APP_SHORTCUTS, comboFromEvent, conflicts, EDITOR_SHORTCUTS, effectiveShortcuts, showCombo, type ShortcutId } from '../core/shortcuts';
 import { LATEST_RELEASE, RELEASES } from '../core/whatsNew';
 import { PREF_GUIDS } from '../core/templates';
@@ -114,7 +115,9 @@ export function SettingsDialog({ onClose, initial = 'ai' }: { onClose(): void; i
         <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6 pt-3">
           {tab === 'ai' && (
             <div>
-              <p className="mb-2 text-[12px] leading-5 text-ink-3">끈 기능은 단추와 메뉴가 사라집니다. 내 모든 기기에 같이 적용됩니다. (AI는 서버에 키가 있어야 켜집니다)</p>
+              <AiKeySection />
+              <h3 className="mb-1 font-semibold text-ink-2 text-[13px]">기능별 켜고 끄기</h3>
+              <p className="mb-2 text-[12px] leading-5 text-ink-3">끈 기능은 단추와 메뉴가 사라집니다. 내 모든 기기에 같이 적용됩니다.</p>
               {(Object.keys(AI_LABELS) as (keyof AppSettings['ai'])[]).map((k) => (
                 <Toggle key={k} on={s.ai[k]} label={AI_LABELS[k][0]} hint={AI_LABELS[k][1]} onChange={(v) => void saveSettings((c) => ({ ...c, ai: { ...c.ai, [k]: v } }))} />
               ))}
