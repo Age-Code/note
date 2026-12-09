@@ -13,6 +13,7 @@ import { CONTAINS, DATE_PRESETS, EMPTY_FILTER, dateSelLabel, filterCount, filter
 import { setListPrefs, useListPrefs } from './listPrefs';
 import { useDialogs, useSafe } from './dialogs';
 import type { Note } from '../core/types';
+import { tagChipStyle } from './tagStyle';
 
 const toggle = <T,>(arr: T[], v: T) => (arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v]);
 
@@ -20,18 +21,33 @@ function useOrg() {
   return useLiveQuery(async () => ({ notebooks: await db.notebooks.orderBy('name').toArray(), tags: await db.tags.orderBy('name').toArray() }), []) ?? { notebooks: [], tags: [] };
 }
 
-// Evernote 필터 메뉴처럼: 한 줄씩(아이콘 · 이름 · ›), 누르면 그 아래에 고르는 칸이 펼쳐진다
+// Evernote 필터 메뉴처럼: 한 줄씩(아이콘 · 이름 · ›), 누르면 오른쪽에 고르는 칸이 붙어 열린다
 function Sec({ id, icon, label, on, openSec, setOpenSec, children }: { id: string; icon: ReactNode; label: string; on: boolean; openSec: string | null; setOpenSec(v: string | null): void; children: ReactNode }) {
+  const row = useRef<HTMLButtonElement>(null);
+  const [at, setAt] = useState<{ left: number; top: number } | null>(null);
+  const open = openSec === id;
+  useLayoutEffect(() => {
+    if (!open || !row.current) return;
+    const r = row.current.getBoundingClientRect();
+    const box = row.current.closest('[role=dialog]')?.getBoundingClientRect() ?? r;
+    const w = 268;
+    const left = box.right + 6 + w > window.innerWidth - 8 ? box.left - 6 - w : box.right + 6;
+    setAt({ left, top: Math.min(r.top - 8, window.innerHeight - 320) });
+  }, [open]);
   return (
     <section>
-      <button onClick={() => setOpenSec(openSec === id ? null : id)} aria-expanded={openSec === id}
-        className={`flex h-9 w-full items-center gap-2.5 rounded-md px-2 text-left text-[14px] font-medium hover:bg-surface ${on ? 'text-accent' : 'text-ink'}`}>
+      <button ref={row} onClick={() => setOpenSec(open ? null : id)} aria-expanded={open}
+        className={`flex h-[33px] w-full items-center gap-2.5 rounded-md px-2 text-left text-[14px] font-medium hover:bg-surface ${open ? 'bg-surface' : ''} ${on ? 'text-accent' : 'text-ink'}`}>
         <span className="text-ink-2">{icon}</span>
         <span className="flex-1">{label}</span>
         {on && <span className="h-1.5 w-1.5 rounded-full bg-accent" />}
-        <ChevronRight size={15} className={`text-ink-2 transition-transform ${openSec === id ? 'rotate-90' : ''}`} />
+        <ChevronRight size={15} className="text-ink-2" />
       </button>
-      {openSec === id && <div className="px-2 pb-2.5 pt-1">{children}</div>}
+      {open && at && (
+        <div role="group" aria-label={label} className="fixed z-[81] max-h-[320px] w-[268px] overflow-y-auto rounded-lg border border-line/70 bg-editor p-2.5 shadow-pop" style={at}>
+          {children}
+        </div>
+      )}
     </section>
   );
 }
@@ -105,14 +121,21 @@ function FilterPanel({ anchor, onClose }: { anchor: HTMLElement | null; onClose(
   const tags = org.tags.filter((t) => !tagQ || t.name.toLowerCase().includes(tagQ.toLowerCase()));
   return createPortal(
     <div ref={pop} role="dialog" aria-label="노트 필터" className="fixed z-[80] max-h-[70vh] w-[300px] overflow-y-auto rounded-lg border border-line/70 bg-editor p-2 shadow-pop" style={pos}>
-      <div className="flex items-center px-2 pb-1 pt-1">
-        <h2 className="flex-1 text-[12px] font-medium text-ink-2">필터 추가</h2>
-        {filterCount(filter) > 0 && <button onClick={() => setListPrefs({ filter: EMPTY_FILTER })} className="text-[12px] text-link hover:underline">모두 지우기</button>}
-      </div>
+      {filterCount(filter) > 0 && (
+        <div className="flex items-center px-2 pb-1 pt-0.5">
+          <span className="flex-1 text-[12px] font-medium text-ink-2">필터 {filterCount(filter)}개</span>
+          <button onClick={() => setListPrefs({ filter: EMPTY_FILTER })} className="text-[12px] text-link hover:underline">모두 지우기</button>
+        </div>
+      )}
       <Sec openSec={openSec} setOpenSec={setOpenSec} id="tags" icon={<Tag size={16} />} label="태그" on={filter.tags.length > 0}>
-        {org.tags.length > 6 && <input value={tagQ} onChange={(e) => setTagQ(e.target.value)} placeholder="태그 찾기" aria-label="태그 찾기" className="mb-1.5 h-7 w-full rounded-md border border-line bg-editor px-2 text-[12px] text-ink outline-none focus:border-accent" />}
-        <div className="flex max-h-[120px] flex-wrap gap-1.5 overflow-y-auto">
-          {tags.length ? tags.map((t) => <button key={t.guid} aria-pressed={filter.tags.includes(t.guid)} onClick={() => set({ tags: toggle(filter.tags, t.guid) })} className={chip(filter.tags.includes(t.guid))}># {t.name}</button>)
+        <input autoFocus value={tagQ} onChange={(e) => setTagQ(e.target.value)} placeholder="태그 찾기…" aria-label="태그 찾기" className="mb-2 h-8 w-full rounded-md border border-accent/70 bg-editor px-2 text-[13px] text-ink outline-none focus:border-accent" />
+        <div className="flex max-h-[220px] flex-col overflow-y-auto">
+          {tags.length ? tags.map((t) => (
+            <label key={t.guid} className="flex h-8 cursor-pointer items-center gap-2.5 rounded-md px-1.5 hover:bg-surface">
+              <input type="checkbox" checked={filter.tags.includes(t.guid)} onChange={() => set({ tags: toggle(filter.tags, t.guid) })} className="h-4 w-4 accent-accent" />
+              <span className="inline-flex max-w-[190px] items-center gap-1 truncate rounded-md bg-surface px-1.5 py-0.5 text-[13px] font-medium text-ink" style={tagChipStyle(t)}><Tag size={12} /> {t.name}</span>
+            </label>
+          ))
             : <span className="text-[12px] text-ink-3">태그가 없습니다</span>}
         </div>
       </Sec>

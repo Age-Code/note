@@ -5,14 +5,14 @@ import { canRecord } from './ai/Recorder';
 import { useAppSettings } from './Settings';
 import type { SidebarItem } from '../core/settings';
 import type { NoteIntent } from './noteIntent';
-import { Book, Boxes, BookOpen, Image as ImageIcon, Mic, PenLine, Sparkles, Sun, Tag, CalendarDays, CalendarPlus, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CirclePlus, FilePlus2, FileText, Hash, House, Layers, LayoutTemplate, ListPlus, MoreHorizontal, PanelLeftOpen, Paperclip, Plus, Search, Star, Users, X } from 'lucide-react';
+import { Book, Boxes, BookOpen, Image as ImageIcon, Mic, PenLine, Sparkles, Sun, Tag, CalendarDays, CalendarPlus, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CirclePlus, FilePlus2, FileText, Hash, House, Layers, LayoutTemplate, ListPlus, MoreHorizontal, PanelLeftOpen, CircleX, CircleEllipsis, AudioLines, SlidersHorizontal, Trash2, Paperclip, Plus, Search, Star, Users, X } from 'lucide-react';
+import { importEnex } from '../db/enexIO';
 import { db } from '../db/db';
 import { repo } from '../db/repo';
 import type { Shortcut } from '../core/types';
-import { useDialogs, useSafe } from './dialogs';
+import { useSafe } from './dialogs';
 import { Menu } from './Menu';
 import { AccountBar, type Account, type AccountExtras } from './Account';
-import { exportNotesToEnex, importEnex } from '../db/enexIO';
 import type { View } from './view';
 import { tagIconStyle } from './tagStyle';
 import { hasShortcut, useOrgMenus, type NotebookShareHook } from './orgMenus';
@@ -60,7 +60,11 @@ const HINT_KEY = 'sn.shortcutHintClosed';
  * 가운데만 스크롤되고, 계정 줄은 어느 화면에서나 사이드바 맨 아래에 붙어 있다.
  */
 export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ view, setView, onNewNote, onNewTask, onNewEvent, onNewFromTemplate, onDaily, onNewWith, onNewTemplate, onAiPrompt, extras, query, setQuery, onCollapse, account, notebookShare, spaces, drawer, onOpenNote, onOpenSearch }, searchRef) {
-  const hidden = useAppSettings().sidebar?.hide ?? [];
+  const sb = useAppSettings().sidebar;
+  const hidden = sb?.hide ?? [];
+  const showCounts = !!sb?.counts;
+  const quick = sb?.quick !== false;
+  const [scOpen, setScOpen] = useState(() => localStorage.getItem('sn.group.바로가기') === '1');
   const show = (k: SidebarItem) => !hidden.includes(k);
   const notebooks = useLiveQuery(() => db.notebooks.orderBy('name').toArray(), []) ?? [];
   const tags = useLiveQuery(() => db.tags.orderBy('name').toArray(), []) ?? [];
@@ -74,17 +78,9 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
   }, []);
   const openTasks = useLiveQuery(() => db.tasks.filter((t) => !t.completed).count(), []) ?? 0;
   const notes = useLiveQuery(() => db.notes.filter((n) => n.active).toArray(), []) ?? [];
-  const { toast } = useDialogs();
   const safe = useSafe();
   const { notebookMenu, tagMenu, colorDialog, newNotebook, newTag, shortcuts } = useOrgMenus({ view, setView, notebookShare });
   const [hintClosed, setHintClosed] = useState(() => localStorage.getItem(HINT_KEY) === '1');
-
-  const importFile = () => importEnexFiles({ toast, safe, setView });
-  const exportAll = async () => {
-    const all = await db.notes.filter((n) => n.active).primaryKeys();
-    if (!all.length) return toast('내보낼 노트가 없습니다.');
-    await safe(() => exportNotesToEnex(all, `note-전체-${new Date().toISOString().slice(0, 10)}`));
-  };
 
   const stacks = new Map<string, typeof notebooks>();
   const loose: typeof notebooks = [];
@@ -110,15 +106,15 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
     if (s.kind === 'note') { const n = notes.find((x) => x.guid === s.id); return n ? { label: n.title || '제목 없음', view: { type: 'all' }, icon: <FileText size={14} /> } : null; }
     return null;
   };
-  const recent = [...notes].sort((a, b) => b.updated - a.updated).slice(0, 5);
+  const recent = [...notes].sort((a, b) => b.updated - a.updated).slice(0, 3);
   const shortcutItems = shortcuts.map((s) => ({ s, info: shortcutLabel(s) })).filter((x) => x.info);
 
   const roundBtn = 'flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-full border border-line text-ink-2 hover:bg-surface hover:text-ink';
 
   return (
     <aside className={`group/side relative flex h-full w-[240px] shrink-0 flex-col ${drawer ? 'bg-app shadow-modal' : ''}`} aria-label="사이드바">
-      {/* 가운데만 스크롤 */}
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pb-3 pt-3">
+      {/* 위 고정: 이름표·검색·만들기 줄 (세로로 넘쳐도 찌그러지지 않게) */}
+      <div className="shrink-0 px-3 pt-3">
         {/* 우리 이름표 (로고·이름) */}
         <div className="mb-2 flex h-7 items-center justify-between px-1">
           <div className="flex items-center gap-2">
@@ -167,8 +163,11 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
           <button onClick={onNewNote} title={`새 노트 (${keyLabel('⌥N', 'Alt+N')})`} className="flex h-10 shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-primary pl-2.5 pr-3 text-[14px] font-semibold text-on-primary hover:brightness-105">
             <FilePlus2 size={16} /> 새 노트
           </button>
-          <button onClick={onNewTask} title="새 작업" aria-label="새 작업" className={roundBtn}><ListPlus size={17} className="text-task" /></button>
-          <button onClick={onNewEvent} title="새 일정" aria-label="새 일정" className={roundBtn}><CalendarPlus size={17} className="text-accent" /></button>
+          {quick && <button onClick={onNewTask} title="새 작업" aria-label="새 작업" className={roundBtn}><ListPlus size={17} className="text-task" /></button>}
+          {/* Evernote: 작업 · 회의 녹음 · 더보기 (녹음을 못 하는 브라우저면 새 일정) */}
+          {quick && (onNewWith && canRecord()
+            ? <button onClick={() => onNewWith('record')} title="회의 녹음" aria-label="회의 녹음" className={roundBtn}><AudioLines size={17} className="text-accent" /></button>
+            : <button onClick={onNewEvent} title="새 일정" aria-label="새 일정" className={roundBtn}><CalendarPlus size={17} className="text-accent" /></button>)}
           {/* Menu 단추 모양을 둥근 단추로 맞춘다 */}
           <div className="[&>div>button]:h-[38px] [&>div>button]:w-[38px] [&>div>button]:rounded-full [&>div>button]:border [&>div>button]:border-line">
             <Menu label="새로 만들기" header="새로 만들기" align="left" trigger={<MoreHorizontal size={17} />} items={[
@@ -190,24 +189,38 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
           </div>
         </div>
 
+      </div>
+
+      {/* 가운데만 스크롤 */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pb-3">
         <nav className="mt-5 flex flex-col gap-px" aria-label="메뉴">
           <NavItem icon={<House size={16} />} label="홈" active={isActive({ type: 'home' })} onClick={() => setView({ type: 'home' })} />
-          {/* 바로가기: 비어 있으면 안내 카드 */}
-          {show('shortcuts') && <SectionTitle icon={<Star size={16} />} label="바로가기" />}
-          {!show('shortcuts') ? null : shortcutItems.length > 0
+          {/* 바로가기: 누르면 사이드바 안에서 펼침 — 바로가기(없으면 안내 카드)와 최근 노트 */}
+          {show('shortcuts') && (
+            <div className="group flex h-[30px] items-center rounded-md hover:bg-surface/60">
+              <button onClick={() => setScOpen((o) => { localStorage.setItem('sn.group.바로가기', o ? '0' : '1'); return !o; })} aria-expanded={scOpen}
+                className="flex min-w-0 flex-1 items-center gap-2.5 px-2 text-left text-[14px] font-medium text-ink">
+                <span className="flex w-4 justify-center text-ink-2">
+                  {scOpen ? <ChevronDown size={16} /> : <><span className="group-hover:hidden"><Star size={16} /></span><span className="hidden group-hover:inline"><ChevronRight size={16} /></span></>}
+                </span>
+                <span className="flex-1 truncate">바로가기</span>
+              </button>
+            </div>
+          )}
+          {show('shortcuts') && scOpen && (shortcutItems.length > 0
             ? shortcutItems.map(({ s, info }, i) => <NavItem key={i} depth={1} icon={info!.icon} label={info!.label} active={isActive(info!.view)} onClick={() => setView(info!.view)}
                 menu={[{ label: '바로가기에서 빼기', onSelect: () => safe(() => repo.toggleShortcut({ kind: s.kind, id: s.id })) }]} />)
             : !hintClosed && (
-              <div className="relative mb-1 ml-[22px] mr-0.5 mt-0.5 rounded-md bg-surface px-3 py-2.5">
-                <button onClick={() => { localStorage.setItem(HINT_KEY, '1'); setHintClosed(true); }} aria-label="안내 닫기" title="닫기" className="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full text-ink-3 hover:text-ink"><X size={13} /></button>
-                <p className="pr-4 text-[13px] font-semibold text-ink">첫 바로가기 추가</p>
-                <p className="mt-1 text-[12px] leading-[18px] text-ink-2">노트·노트북·태그의 ··· 메뉴에서 ‘바로가기에 추가’를 누르면 여기에 모입니다.</p>
+              <div className="relative mb-1 ml-[22px] mr-0.5 mt-0.5 rounded-lg bg-surface px-3 py-2.5">
+                <button onClick={() => { localStorage.setItem(HINT_KEY, '1'); setHintClosed(true); }} aria-label="안내 닫기" title="닫기" className="absolute right-2 top-2.5 flex h-4 w-4 items-center justify-center rounded-full text-ink-3 hover:text-ink"><CircleX size={14} /></button>
+                <p className="pr-5 text-[13px] font-semibold text-ink">첫 바로가기 추가</p>
+                <p className="mt-1 text-[13px] leading-[18px] text-ink-2">노트·노트북·스택·태그의 ··· 단추를 눌러 여기에 더하세요.</p>
               </div>
-            )}
-          {/* 최근 노트 (노트가 있을 때만) */}
-          {show('recent') && recent.length > 0 && (
-            <div className="mt-1.5">
-              <div className="px-2 pb-1 text-[10px] font-medium uppercase tracking-[0.08em] text-ink-2">최근 노트</div>
+            ))}
+          {/* 최근 노트 (바로가기를 펼쳤을 때, 노트가 있을 때만) */}
+          {show('shortcuts') && scOpen && show('recent') && recent.length > 0 && (
+            <div className="mt-2">
+              <div className="pb-1 pl-5 pr-2 text-[10px] font-semibold uppercase tracking-[0.06em] text-ink-2">최근 노트</div>
               {recent.map((n) => (
                 <NavItem key={n.guid} depth={1} icon={<FileText size={14} />} label={n.title || '제목 없음'} active={false} onClick={() => onOpenNote(n.guid)} />
               ))}
@@ -215,8 +228,8 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
           )}
 
           <div className="mt-2.5 flex flex-col gap-px">
-            <NavItem icon={<FileText size={16} />} label="노트" count={counts?.active} active={isActive({ type: 'all' })} onClick={() => setView({ type: 'all' })} />
-            {show('tasks') && <NavItem icon={<CheckCircle2 size={16} />} label="작업" count={openTasks || undefined} active={isActive({ type: 'tasks' })} onClick={() => setView({ type: 'tasks' })} />}
+            <NavItem icon={<FileText size={16} />} label="노트" count={showCounts ? counts?.active : undefined} active={isActive({ type: 'all' })} onClick={() => setView({ type: 'all' })} />
+            {show('tasks') && <NavItem icon={<CheckCircle2 size={16} />} label="작업" count={showCounts ? openTasks || undefined : undefined} active={isActive({ type: 'tasks' })} onClick={() => setView({ type: 'tasks' })} />}
             {show('files') && <NavItem icon={<Paperclip size={16} />} label="파일" active={isActive({ type: 'files' })} onClick={() => setView({ type: 'files' })} />}
             {show('calendar') && <NavItem icon={<CalendarDays size={16} />} label="캘린더" active={isActive({ type: 'calendar' })} onClick={() => setView({ type: 'calendar' })} />}
             {show('templates') && <NavItem icon={<LayoutTemplate size={16} />} label="템플릿" active={isActive({ type: 'templates' })} onClick={() => setView({ type: 'templates' })} />}
@@ -228,12 +241,12 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
                 <div key={stack}>
                   <NavItem depth={1} icon={<Layers size={14} />} label={stack} active={isActive({ type: 'stack', name: stack })} onClick={() => setView({ type: 'stack', name: stack })} />
                   {nbs.map((nb) => (
-                    <NavItem key={nb.guid} depth={2} icon={notebookShare?.isShared(nb.guid) ? <Users size={13} aria-label="공유 중" /> : nb.isDefault ? <BookOpen size={13} aria-label="기본 노트북" /> : undefined} label={nb.name} count={counts?.byNb.get(nb.guid)} active={isActive({ type: 'notebook', guid: nb.guid })} onClick={() => setView({ type: 'notebook', guid: nb.guid })} menu={notebookMenu(nb)} />
+                    <NavItem key={nb.guid} depth={2} icon={notebookShare?.isShared(nb.guid) ? <Users size={13} aria-label="공유 중" /> : nb.isDefault ? <BookOpen size={13} aria-label="기본 노트북" /> : undefined} label={nb.name} count={showCounts ? counts?.byNb.get(nb.guid) : undefined} active={isActive({ type: 'notebook', guid: nb.guid })} onClick={() => setView({ type: 'notebook', guid: nb.guid })} menu={notebookMenu(nb)} />
                   ))}
                 </div>
               ))}
               {loose.map((nb) => (
-                <NavItem key={nb.guid} depth={1} icon={notebookShare?.isShared(nb.guid) ? <Users size={13} aria-label="공유 중" /> : nb.isDefault ? <BookOpen size={13} aria-label="기본 노트북" /> : undefined} label={nb.name} count={counts?.byNb.get(nb.guid)} active={isActive({ type: 'notebook', guid: nb.guid })} onClick={() => setView({ type: 'notebook', guid: nb.guid })} menu={notebookMenu(nb)} />
+                <NavItem key={nb.guid} depth={1} icon={notebookShare?.isShared(nb.guid) ? <Users size={13} aria-label="공유 중" /> : nb.isDefault ? <BookOpen size={13} aria-label="기본 노트북" /> : undefined} label={nb.name} count={showCounts ? counts?.byNb.get(nb.guid) : undefined} active={isActive({ type: 'notebook', guid: nb.guid })} onClick={() => setView({ type: 'notebook', guid: nb.guid })} menu={notebookMenu(nb)} />
               ))}
             </Group>
             {show('tags') && <Group title="태그" icon={<Hash size={16} />} onAdd={newTag} addLabel="새 태그" onOpen={() => setView({ type: 'tags' })} defaultOpen={false}>
@@ -261,18 +274,17 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
             </div>
           )}
 
-          {/* 더보기: 휴지통 · 가져오기·내보내기 */}
+          {/* 더보기: 휴지통 · 사이드바 꾸미기 (오른쪽에 붙어 열림) */}
           <div className="mt-2.5 [&>div]:w-full [&>div>button]:h-[30px] [&>div>button]:w-full [&>div>button]:justify-start [&>div>button]:px-2 [&>div>button]:text-ink">
-            <Menu label="더보기" align="left" up trigger={
+            <Menu label="더보기" align="side" trigger={
               <span className="flex w-full items-center gap-2.5 text-[14px] font-medium">
-                <span className="text-ink-2"><MoreHorizontal size={16} /></span>
+                <span className="text-ink-2"><CircleEllipsis size={16} /></span>
                 <span>더보기</span>
                 {isActive({ type: 'trash' }) && <span className="ml-auto text-[11px] text-ink-3">휴지통</span>}
               </span>
             } items={[
-              { label: `휴지통${counts?.trash ? ` (${counts.trash})` : ''}`, onSelect: () => setView({ type: 'trash' }) },
-              { label: 'ENEX 파일 가져오기…', onSelect: importFile, separatorBefore: true },
-              { label: '모든 노트 ENEX로 내보내기', onSelect: exportAll },
+              { label: `휴지통${showCounts && counts?.trash ? ` (${counts.trash})` : ''}`, icon: <Trash2 />, onSelect: () => setView({ type: 'trash' }) },
+              { label: '사이드바 꾸미기', icon: <SlidersHorizontal />, accent: true, onSelect: () => extras.onPrefs?.('sidebar'), separatorBefore: true },
             ]} />
           </div>
         </nav>
@@ -307,15 +319,6 @@ export function SidebarRail({ onExpand, onNewNote, onSearch, setView }: { onExpa
       <button onClick={() => setView({ type: 'tasks' })} title="작업" aria-label="작업" className="flex h-9 w-9 items-center justify-center rounded-lg text-ink-2 hover:bg-surface"><CheckCircle2 size={17} /></button>
       <button onClick={() => setView({ type: 'calendar' })} title="캘린더" aria-label="캘린더" className="flex h-9 w-9 items-center justify-center rounded-lg text-ink-2 hover:bg-surface"><CalendarDays size={17} /></button>
     </aside>
-  );
-}
-
-function SectionTitle({ icon, label }: { icon: ReactNode; label: string }) {
-  return (
-    <div className="flex h-[30px] items-center gap-2.5 px-2 text-[14px] font-medium text-ink">
-      <span className="text-ink-2">{icon}</span>
-      <span>{label}</span>
-    </div>
   );
 }
 

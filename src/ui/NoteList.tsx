@@ -2,13 +2,13 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { tagChipStyle } from './tagStyle';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowDownWideNarrow, ArrowUpNarrowWide, Bell, Sparkles, CheckCircle2, CheckSquare, ChevronDown, ChevronRight, Save, SlidersHorizontal } from 'lucide-react';
+import { ArrowDownWideNarrow, ArrowUpNarrowWide, Bell, Sparkles, CheckCircle2, ChevronDown, ChevronRight, Save, SlidersHorizontal } from 'lucide-react';
 import { EmptyNotesArt } from './EmptyArt';
 import { db } from '../db/db';
 import { repo } from '../db/repo';
 import type { Note, Tag, Task } from '../core/types';
 import { applyFilter, pinnedFirst } from '../core/noteFilter';
-import { useListPrefs, type ListShow } from './listPrefs';
+import { DEFAULT_SHOW, useListPrefs, type ListShow } from './listPrefs';
 import { groupNotes, type GroupBy } from '../core/noteGroups';
 import { myFiles } from './Editor';
 import { NoteContextMenu, NoteFilterBar, NoteFilterButton, PinMark } from './NoteFilter';
@@ -182,13 +182,13 @@ export function NoteList({ view, selected, onSelect, onOpenInNewTab, sort, setSo
 
   return (
     <section className={`flex shrink-0 flex-col ${narrow ? 'w-full px-3' : top ? 'mx-2 h-[42%] min-h-[220px] w-auto' : 'ml-2 w-[clamp(264px,calc(100vw-556px),348px)]'}`} aria-label="노트 목록">
-      <header className="pb-2 pt-5">
+      <header className="pb-3 pt-[22px]">
         <div className="flex items-baseline gap-2 px-1">
           <h1 className="truncate text-[22px] font-semibold leading-8 text-ink">{title}</h1>
           {notes.length > 0 && <span className="text-[13px] text-ink-3" aria-label={`노트 ${notes.length}개`}>{notes.length}</span>}
         </div>
         {view.type === 'search' && <p className="mt-1 truncate px-1 text-[12px] text-ink-2">{view.query}</p>}
-        <div className="mt-2 flex items-center justify-end gap-1">
+        <div className="mt-3 flex items-center justify-end gap-1">
           {view.type === 'search' && !view.savedGuid && (
             <button
               onClick={async () => { const n = await prompt({ title: '검색 저장', label: '이름', initial: view.query }); if (n) safe(() => repo.saveSearch(n, view.query)); }}
@@ -252,7 +252,7 @@ export function NoteList({ view, selected, onSelect, onOpenInNewTab, sort, setSo
         </div>
       )}
 
-      <div className={`flex-1 overflow-y-auto pb-4 ${listMode === 'cards' && notes.length > 0 ? 'grid auto-rows-min grid-cols-2 gap-2' : listMode === 'snippets' ? 'flex flex-col gap-2' : 'flex flex-col'}`}>
+      <div className={`flex-1 overflow-y-auto pb-4 ${listMode === 'cards' && notes.length > 0 ? 'grid auto-rows-min grid-cols-2 gap-2' : 'flex flex-col'}`}>
         {notes.length === 0 && (
           <div className="col-span-2 flex flex-1 flex-col items-center justify-center px-6 pb-16 text-center">
             {view.type !== 'search' && view.type !== 'trash' && <EmptyNotesArt className="mb-6 h-[124px] w-[156px]" />}
@@ -263,6 +263,11 @@ export function NoteList({ view, selected, onSelect, onOpenInNewTab, sort, setSo
                 {narrow ? '오른쪽 위' : '사이드바'}의 <button onClick={onNewNote} className="font-medium text-primary hover:underline">새 노트</button> 단추를 눌러 시작하세요.
               </p>
             )}
+          </div>
+        )}
+        {listMode === 'side' && !top && notes.length > 0 && (
+          <div className="sticky top-0 z-[1] grid grid-cols-[minmax(0,1fr)_84px_64px] gap-2 border-b border-line bg-app px-3 py-2 text-[12px] font-semibold text-ink-2" role="row">
+            <span>제목</span><span>{sort === 'created' ? '만든 날짜' : sort === 'title' ? '수정한 날짜' : '수정한 날짜 ↓'}</span><span>태그</span>
           </div>
         )}
         {top && notes.length > 0 && (
@@ -290,7 +295,7 @@ export function NoteList({ view, selected, onSelect, onOpenInNewTab, sort, setSo
               if (listMode === 'side') return <SideRow key={n.guid} note={n} selected={selected === n.guid} pinned={pinned} when={when} tags={tags} show={show} highlight={highlightWords} {...common} />;
               return (
                 <NoteCard key={n.guid} note={n} selected={selected === n.guid} mode={listMode} pinned={pinned} show={show}
-                  meta={[view.type === 'notebook' ? '' : nbName(n.notebookGuid), show.date ? when : ''].filter(Boolean).join(' · ')}
+                  meta={[view.type === 'notebook' || !show.notebook || listMode === 'cards' ? '' : nbName(n.notebookGuid), show.date ? when : '', show.created && view.type !== 'trash' ? `만듦 ${relTime(n.created)}` : ''].filter(Boolean).join(' · ')}
                   tasks={taskCount.get(n.guid)} tags={tags} highlight={highlightWords} {...common} />
               );
             })}
@@ -312,11 +317,14 @@ function Highlight({ text, words }: { text: string; words: string[] }) {
  * 1줄 '노트북 · 시간'(12/500 보조색) → 제목(13/600) → 미리보기 2줄(13 보조색) → 체크리스트·작업·리마인더 배지 → 태그.
  * '보기 방식'(카드·스니펫·옆 목록·위 목록)에서도 이 카드를 그대로 쓴다.
  */
-export function NoteCard({ note: n, selected, mode, meta, tasks, tags, highlight, onClick, onAuxClick, onContextMenu, pinned, show = DEFAULT_SHOW_ALL }: {
+export function NoteCard({ note: n, selected, mode, meta, tasks, tags, highlight, onClick, onAuxClick, onContextMenu, pinned, show = DEFAULT_SHOW }: {
   note: Note; selected: boolean; mode: ListMode; meta: string; pinned?: boolean; onContextMenu?(e: React.MouseEvent): void; show?: ListShow;
   tasks?: { open: number; done: number }; tags: Tag[]; highlight: string[];
   onClick(e: React.MouseEvent): void; onAuxClick?(e: React.MouseEvent): void;
 }) {
+  const cards = mode === 'cards';
+  const rem = show.reminders && hasOpenReminder(n);
+  const badges = (show.tasks && tasks) || rem || (show.tags && tags.length > 0);
   return (
     <button
       onClick={onClick}
@@ -324,56 +332,50 @@ export function NoteCard({ note: n, selected, mode, meta, tasks, tags, highlight
       onContextMenu={onContextMenu}
       data-note-guid={n.guid}
       aria-current={selected ? 'true' : undefined}
-      className={`rounded-lg bg-editor p-4 text-left outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-accent ${selected ? 'ring-1 ring-accent/70' : 'hover:ring-1 hover:ring-line'} ${mode === 'cards' ? 'min-h-[150px]' : ''}`}
+      className={cards
+        ? `flex min-h-[255px] flex-col rounded-lg bg-editor p-4 text-left outline-none focus-visible:ring-2 focus-visible:ring-accent ${selected ? 'ring-1 ring-accent/80' : 'hover:ring-1 hover:ring-line'}`
+        : `flex flex-col border-b border-line/60 px-4 pb-4 pt-4 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent ${selected ? 'rounded-t-lg bg-editor' : 'hover:bg-editor/50'}`}
     >
-      {show.image && mode === 'cards' && <Thumb note={n} className="-mx-4 -mt-4 mb-3 h-[96px] rounded-t-lg" />}
-      <div className="flex gap-3">
-        <div className="min-w-0 flex-1">
-          {(meta || pinned) && <div className="mb-1 flex items-center gap-1 truncate text-[12px] font-medium text-ink-2">{pinned && <PinMark />}{meta}</div>}
-          <div className="truncate text-[13px] font-semibold text-ink">{n.title || '제목 없음'}</div>
-          {show.body && (
-            <p className={`mt-1 text-[13px] leading-[18px] text-ink-2 ${mode === 'cards' ? 'line-clamp-5' : 'line-clamp-2'}`}>
-              <Highlight text={n.contentText.slice(0, 300) || ' '} words={highlight} />
+      {show.image && cards && <Thumb note={n} className="-mx-4 -mt-4 mb-3 h-[96px] rounded-t-lg" />}
+      <div className="flex min-h-0 flex-1 gap-3">
+        <div className="flex min-w-0 flex-1 flex-col">
+          {!cards && (meta || pinned) && <div className="mb-1 flex items-center gap-1 truncate text-[12px] text-ink-2">{pinned && <PinMark />}{meta}</div>}
+          <div className={`text-[13px] font-semibold text-ink ${cards ? 'line-clamp-2' : 'truncate'}`}>{n.title || '제목 없음'}</div>
+          {show.body && n.contentText && (
+            <p className={`mt-1 text-[13px] leading-[18px] text-ink-2 ${cards ? 'line-clamp-6' : 'truncate'}`}>
+              <Highlight text={n.contentText.slice(0, 300)} words={highlight} />
             </p>
           )}
+          {cards && <span className="flex-1" />}
+          {badges && (
+            <div className="mt-2 flex flex-wrap items-center gap-1">
+              {show.tasks && tasks && (
+                <span className="sn-task-badge inline-flex h-[18px] items-center gap-1 rounded-full px-1.5 text-[11px] font-medium" title="작업 (완료/전체)">
+                  <CheckCircle2 size={11} /> {tasks.done}/{tasks.open + tasks.done}
+                </span>
+              )}
+              {rem && (
+                <span className="inline-flex h-[18px] items-center gap-1 rounded-full bg-surface px-1.5 text-[11px] text-ink-2" title="리마인더">
+                  <Bell size={11} /> {reminderText(n)}
+                </span>
+              )}
+              {show.tags && tags.slice(0, 3).map((t) => (
+                <span key={t.guid} className="inline-flex h-[18px] max-w-[120px] items-center truncate rounded-full bg-surface px-1.5 text-[11px] font-medium text-ink" style={tagChipStyle(t)}>{t.name}</span>
+              ))}
+              {show.tags && tags.length > 3 && <span className="text-[11px] text-ink-3">+{tags.length - 3}</span>}
+            </div>
+          )}
+          {cards && meta && <div className="mt-3 truncate text-[12px] text-ink-2">{pinned && <PinMark />}{meta}</div>}
         </div>
-        {show.image && mode !== 'cards' && <Thumb note={n} className="h-[64px] w-[64px] shrink-0 rounded-md" />}
+        {show.image && !cards && <Thumb note={n} className="h-[64px] w-[64px] shrink-0 rounded-md" />}
       </div>
-      {((n.todoTotal ?? 0) > 0 || tasks || hasOpenReminder(n)) && (
-        <div className="mt-2 flex flex-wrap gap-1">
-          {tasks && (
-            <span className="sn-task-badge inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[12px] font-medium" title="작업 (완료/전체)">
-              <CheckCircle2 size={12} /> {tasks.done}/{tasks.open + tasks.done}
-            </span>
-          )}
-          {(n.todoTotal ?? 0) > 0 && (
-            <span className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[12px] font-medium ${n.todoDone === n.todoTotal ? 'bg-accent/15 text-accent' : 'bg-surface text-ink-2'}`} title="체크리스트">
-              <CheckSquare size={12} /> {n.todoDone}/{n.todoTotal}
-            </span>
-          )}
-          {hasOpenReminder(n) && (
-            <span className="inline-flex items-center gap-1 rounded-lg bg-surface px-2 py-0.5 text-[12px] text-ink-2" title="리마인더">
-              <Bell size={12} /> {reminderText(n)}
-            </span>
-          )}
-        </div>
-      )}
-      {show.tags && tags.length > 0 && (
-        <div className="mt-2 flex flex-wrap gap-1">
-          {tags.slice(0, 3).map((t) => (
-            <span key={t.guid} className="rounded-full bg-surface px-2 py-0.5 text-[11px] text-ink-2" style={tagChipStyle(t)}>{t.name}</span>
-          ))}
-          {tags.length > 3 && <span className="text-[11px] text-ink-3">+{tags.length - 3}</span>}
-        </div>
-      )}
     </button>
   );
 }
 
 const MODES: [ListMode, string][] = [['snippets', '스니펫'], ['cards', '카드'], ['side', '옆 목록'], ['top', '위 목록']];
-const SHOW_ITEMS: [keyof ListShow, string][] = [['image', '사진'], ['body', '본문 미리보기'], ['date', '날짜'], ['tags', '태그']];
+const SHOW_ITEMS: [keyof ListShow, string][] = [['image', '사진'], ['body', '본문'], ['tags', '태그'], ['reminders', '리마인더'], ['tasks', '작업'], ['notebook', '노트북'], ['date', '수정한 날짜'], ['created', '만든 날짜']];
 const GROUPS: [GroupBy, string][] = [['none', '묶지 않기'], ['date', '날짜로 묶기'], ['notebook', '노트북으로 묶기']];
-const DEFAULT_SHOW_ALL: ListShow = { image: true, body: true, date: true, tags: true };
 
 /** 노트의 첫 사진 (없으면 아무것도 그리지 않는다) */
 function Thumb({ note, className }: { note: Note; className: string }) {
@@ -487,7 +489,7 @@ function SortViewPanel({ anchor, onClose, sort, setSort, mode, setMode, narrow, 
       <div className={head}>미리보기에 표시</div>
       <div className="flex flex-wrap gap-1.5 px-2 pb-1.5 pt-0.5">
         {SHOW_ITEMS.map(([k, l]) => {
-          const disabled = (mode === 'side' || mode === 'top') && k !== 'date' && k !== 'tags' && k !== 'image';
+          const disabled = (mode === 'side' || mode === 'top') && !['date', 'created', 'tags', 'image', 'notebook'].includes(k);
           return (
             <button key={k} role="checkbox" aria-checked={show[k]} disabled={disabled} onClick={() => setListPrefs({ show: { ...show, [k]: !show[k] } })}
               className={`h-7 rounded-md border px-2 text-[13px] font-medium disabled:opacity-40 ${show[k] ? 'border-line text-ink' : 'border-transparent text-ink-2 hover:text-ink'}`}>{l}</button>

@@ -11,9 +11,11 @@ import { db } from '../../db/db';
 import { repo } from '../../db/repo';
 import type { CalEvent, Priority, Repeat, Task } from '../../core/types';
 import {
-  addDays, editPatch, fromInputs, makeEvent, makeTask, normalizeEvent, normalizeTask, PRIORITY_LABEL, REMINDER_OPTIONS, REMINDERS_MAX, REPEAT_LABEL,
-  startOfDay, toDateInput, toTimeInput,
+  addDays, dateLabel, editPatch, fromInputs, makeEvent, makeTask, normalizeEvent, normalizeTask, PRIORITY_LABEL, REMINDER_OPTIONS, REMINDERS_MAX, REPEAT_LABEL,
+  startOfDay, timeLabel, toDateInput, toTimeInput,
 } from '../../core/tasks';
+
+const dueLabel = (at: number, allDay: boolean) => (allDay ? dateLabel(at) : `${dateLabel(at)} ${timeLabel(at)}`);
 import { useDialogs, useSafe } from '../dialogs';
 import { askNotificationPermission } from './alerts';
 import { DescBox } from './DescBox';
@@ -74,16 +76,16 @@ function Shell({ title, onClose, children, footer, hideTitle, top }: { title: st
       <div
         role="dialog"
         aria-label={title}
-        className="flex max-h-[90vh] w-[600px] max-w-full flex-col rounded-2xl bg-app shadow-modal"
+        className="flex max-h-[90vh] w-[490px] max-w-full flex-col rounded-xl border border-line/70 bg-app shadow-modal"
         onMouseDown={(e) => e.stopPropagation()}
         onKeyDown={(e) => e.key === 'Escape' && onClose()}
       >
-        <div className="flex items-center justify-between gap-2 px-6 pb-1 pt-5">
-          {hideTitle ? top : <h2 className="text-[18px] font-semibold text-ink">{title}</h2>}
-          <button onClick={onClose} aria-label="닫기" className="ml-auto flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ink-2 hover:bg-surface hover:text-ink"><X size={18} /></button>
+        <div className="flex items-center justify-between gap-2 px-5 pt-3">
+          {hideTitle ? top : <h2 className="text-[15px] font-semibold text-ink">{title}</h2>}
+          {!hideTitle && <button onClick={onClose} aria-label="닫기" className="ml-auto flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ink-2 hover:bg-surface hover:text-ink"><X size={18} /></button>}
         </div>
-        <div className="flex-1 overflow-y-auto px-6 pb-2">{children}</div>
-        <div className="flex items-center gap-2 px-6 pb-6 pt-5">{footer}</div>
+        <div className="flex-1 overflow-y-auto px-5 pb-1">{children}</div>
+        <div className="flex items-center gap-2 px-5 pb-4 pt-4">{footer}</div>
       </div>
     </div>
   );
@@ -92,8 +94,8 @@ function Shell({ title, onClose, children, footer, hideTitle, top }: { title: st
 /** 왼쪽 라벨 열(아이콘 + 굵은 이름) │ 오른쪽 내용 — Evernote 작업 창 줄 */
 export function Row({ icon, label, children }: { icon: ReactNode; label: string; children: ReactNode }) {
   return (
-    <div className="flex min-h-[60px] items-start gap-3 py-3">
-      <span className="flex h-8 w-[136px] shrink-0 items-center gap-3 text-[13px] font-semibold text-ink max-sm:w-8">
+    <div className="flex min-h-[49px] items-start gap-3 py-2">
+      <span className="flex h-8 w-[110px] shrink-0 items-center gap-2.5 text-[13px] font-semibold text-ink max-sm:w-8">
         <span className="flex w-4 justify-center text-ink-2" aria-hidden>{icon}</span>
         <span className="max-sm:hidden">{label}</span>
       </span>
@@ -103,9 +105,9 @@ export function Row({ icon, label, children }: { icon: ReactNode; label: string;
 }
 
 const inputCls = 'h-8 rounded-md border border-line bg-panel px-2 text-[14px] text-ink outline-none focus:border-accent disabled:opacity-40';
-const chipCls = (on: boolean) => `h-8 rounded-md border border-dashed px-2 text-[15px] font-medium transition-colors ${on ? 'border-accent bg-accent text-white' : 'border-line bg-surface/70 text-ink hover:bg-line'}`;
-const btnGhost = 'h-10 rounded-lg border border-line px-5 text-[14px] font-semibold text-ink hover:bg-surface';
-const btnMain = 'h-10 rounded-lg bg-primary px-5 text-[14px] font-semibold text-on-primary hover:brightness-105';
+const chipCls = (on: boolean) => `h-[27px] rounded-md border px-1.5 text-[13px] font-medium transition-colors ${on ? 'border-accent bg-accent text-white' : 'border-line/60 bg-surface text-ink hover:bg-line'}`;
+const btnGhost = 'h-[34px] rounded-lg border border-line px-4 text-[13px] font-semibold text-ink hover:bg-surface';
+const btnMain = 'h-[34px] rounded-lg bg-primary px-4 text-[13px] font-semibold text-on-primary hover:brightness-105';
 
 /** Evernote식 작은 켜기/끄기 */
 function MiniSwitch({ on, label, onChange }: { on: boolean; label: string; onChange(v: boolean): void }) {
@@ -120,8 +122,8 @@ function MiniSwitch({ on, label, onChange }: { on: boolean; label: string; onCha
 function RepeatField({ value, onChange, disabled }: { value: Repeat | null; onChange(r: Repeat | null): void; disabled?: boolean }) {
   return (
     <>
-      <select aria-label="반복" disabled={disabled} className={inputCls} value={value?.freq ?? ''} onChange={(e) => onChange(e.target.value ? { freq: e.target.value as Repeat['freq'], interval: value?.interval ?? 1 } : null)}>
-        <option value="">반복 안 함</option>
+      <select aria-label="반복" disabled={disabled} className={`${chipCls(!!value)} disabled:opacity-40`} value={value?.freq ?? ''} onChange={(e) => onChange(e.target.value ? { freq: e.target.value as Repeat['freq'], interval: value?.interval ?? 1 } : null)}>
+        <option value="">↻ 반복</option>
         {(Object.keys(REPEAT_LABEL) as Repeat['freq'][]).map((f) => <option key={f} value={f}>{REPEAT_LABEL[f]}</option>)}
       </select>
       {value && (
@@ -135,23 +137,30 @@ function RepeatField({ value, onChange, disabled }: { value: Repeat | null; onCh
 }
 
 function RemindersField({ value, onChange, disabled }: { value: number[]; onChange(v: number[]): void; disabled?: boolean }) {
+  // Evernote처럼 칩 두 개 + '직접' — 나머지 선택지는 '직접' 목록에, 고른 것은 칩으로 보인다
+  const main = [60, 1440];
+  const shown = REMINDER_OPTIONS.filter((o) => main.includes(o.minutes) || value.includes(o.minutes)).sort((a, b) => a.minutes - b.minutes);
+  const rest = REMINDER_OPTIONS.filter((o) => !shown.includes(o));
+  const full = value.length >= REMINDERS_MAX;
   return (
     <>
-      {REMINDER_OPTIONS.map((o) => {
+      {shown.map((o) => {
         const on = value.includes(o.minutes);
         return (
-          <button
-            key={o.minutes}
-            type="button"
-            disabled={disabled || (!on && value.length >= REMINDERS_MAX)}
-            aria-pressed={on}
+          <button key={o.minutes} type="button" disabled={disabled || (!on && full)} aria-pressed={on}
             onClick={() => onChange(on ? value.filter((m) => m !== o.minutes) : [...value, o.minutes])}
-            className={`${chipCls(on)} disabled:opacity-40`}
-          >
-            {o.label}
-          </button>
+            className={`${chipCls(on)} disabled:opacity-40`}>{o.label}</button>
         );
       })}
+      {rest.length > 0 && (
+        <label className={`${chipCls(false)} relative flex items-center gap-1 ${disabled || full ? 'opacity-40' : 'cursor-pointer'}`}>
+          <Pencil size={12} /> 직접
+          <select aria-label="알림 직접 고르기" disabled={disabled || full} value="" onChange={(e) => e.target.value && onChange([...value, Number(e.target.value)])} className="absolute inset-0 cursor-pointer opacity-0">
+            <option value="">알림 고르기</option>
+            {rest.map((o) => <option key={o.minutes} value={o.minutes}>{o.label}</option>)}
+          </select>
+        </label>
+      )}
     </>
   );
 }
@@ -271,19 +280,19 @@ function TaskForm({ initial, isNew, onClose, openNote, assign }: { initial: Task
                   onClose();
                 }
               }}
-              className="flex h-10 items-center gap-1.5 rounded-lg px-3 text-[14px] font-semibold text-danger hover:bg-surface"
+              className="flex h-[34px] items-center rounded-lg px-1 text-[13px] font-medium text-danger hover:underline"
             >
-              <Trash2 size={15} /> 작업 삭제
+              작업 삭제
             </button>
           )}
-          {!isNew && t.noteGuid && <button type="button" onClick={() => openNote(t.noteGuid!)} className="h-10 rounded-lg px-3 text-[14px] font-medium text-link hover:bg-surface">노트 열기</button>}
+          {!isNew && t.noteGuid && <button type="button" onClick={() => openNote(t.noteGuid!)} className="h-[34px] rounded-lg px-2 text-[13px] font-medium text-link hover:underline">노트 열기</button>}
           <span className="flex-1" />
           <button onClick={onClose} className={btnGhost}>취소</button>
           <button onClick={save} className={btnMain}>{isNew ? '작업 만들기' : '저장'}</button>
         </>
       }
     >
-      <div className="flex items-center gap-3 pb-3 pt-2">
+      <div className="flex items-center gap-2.5 pb-2 pt-0.5">
         <button type="button" role="checkbox" aria-checked={!!t.completed} aria-label="완료" onClick={() => set({ completed: t.completed ? null : Date.now() })}
           className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-[1.5px] ${t.completed ? 'border-task bg-task text-white' : 'border-ink-3 hover:border-task'}`}>
           {t.completed && <Check size={12} strokeWidth={3} />}
@@ -298,7 +307,7 @@ function TaskForm({ initial, isNew, onClose, openNote, assign }: { initial: Task
           aria-describedby={needTitle ? 'task-title-err' : undefined}
           onChange={(e) => { set({ title: e.target.value }); if (e.target.value.trim()) setNeedTitle(false); }}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); void save(); } }}
-          className="h-9 min-w-0 flex-1 bg-transparent text-[18px] font-medium text-ink outline-none placeholder:text-ink-3"
+          className="h-8 min-w-0 flex-1 bg-transparent text-[15px] font-semibold text-ink outline-none placeholder:font-normal placeholder:text-ink-3"
         />
       </div>
       {needTitle && <p id="task-title-err" role="alert" className="-mt-2 mb-2 pl-8 text-[15px] text-danger">필수 항목입니다</p>}
@@ -308,24 +317,29 @@ function TaskForm({ initial, isNew, onClose, openNote, assign }: { initial: Task
       <Row icon={<CalendarDays size={16} />} label="마감일">
         <button type="button" aria-pressed={hasDue && t.dueAllDay && t.due === today} className={chipCls(hasDue && t.dueAllDay && t.due === today)} onClick={() => set({ due: today, dueAllDay: true })}>오늘</button>
         <button type="button" aria-pressed={hasDue && t.dueAllDay && t.due === addDays(today, 1)} className={chipCls(hasDue && t.dueAllDay && t.due === addDays(today, 1))} onClick={() => set({ due: addDays(today, 1), dueAllDay: true })}>내일</button>
-        <label className={`${chipCls(false)} flex cursor-pointer items-center gap-1.5`}>
-          <Pencil size={13} />
-          <input type="date" aria-label="마감 날짜" className="w-[118px] bg-transparent text-[14px] outline-none [color-scheme:inherit]" value={hasDue ? toDateInput(t.due!) : ''} onChange={(e) => (e.target.value ? setDue(e.target.value, hasDue ? toTimeInput(t.due!) : '09:00', hasDue ? t.dueAllDay : true) : set({ due: null }))} />
+        <label className={`${chipCls(hasDue && t.due !== today && t.due !== addDays(today, 1))} relative flex cursor-pointer items-center gap-1`}>
+          <Pencil size={12} />
+          {hasDue && (t.due !== today && t.due !== addDays(today, 1) || !t.dueAllDay) ? dueLabel(t.due!, t.dueAllDay) : '직접'}
+          <input type="date" aria-label="마감 날짜" className="absolute inset-0 cursor-pointer opacity-0 [color-scheme:inherit]" value={hasDue ? toDateInput(t.due!) : ''}
+            onClick={(e) => { try { (e.currentTarget as HTMLInputElement).showPicker?.(); } catch { /* 지원 안 함 */ } }}
+            onChange={(e) => (e.target.value ? setDue(e.target.value, hasDue ? toTimeInput(t.due!) : '09:00', hasDue ? t.dueAllDay : true) : set({ due: null }))} />
         </label>
-        {hasDue && !t.dueAllDay && <input type="time" aria-label="마감 시각" className={inputCls} value={toTimeInput(t.due!)} onChange={(e) => setDue(toDateInput(t.due!), e.target.value, false)} />}
-        {hasDue && (
-          <label className="flex items-center gap-1.5 text-[13px] text-ink-2">
-            <input type="checkbox" className="accent-accent" checked={t.dueAllDay} onChange={(e) => setDue(toDateInput(t.due!), toTimeInput(t.due!) === '00:00' ? '09:00' : toTimeInput(t.due!), e.target.checked)} /> 시간 없이
-          </label>
-        )}
-        {hasDue && <button type="button" onClick={() => set({ due: null })} className="text-[13px] text-ink-3 hover:text-ink">지우기</button>}
-      </Row>
-      <Row icon={<RepeatIcon size={16} />} label="반복">
         <RepeatField value={t.repeat} onChange={(repeat) => set({ repeat })} disabled={!hasDue} />
-        {!hasDue && <span className="text-[13px] text-ink-3">마감일을 정하면 쓸 수 있습니다</span>}
+        {hasDue && (
+          <div className="flex w-full items-center gap-3 text-[12px] text-ink-2">
+            {t.dueAllDay
+              ? <button type="button" onClick={() => setDue(toDateInput(t.due!), '09:00', false)} className="text-link hover:underline">시간 추가</button>
+              : <>
+                  <input type="time" aria-label="마감 시각" className={`${inputCls} h-7 text-[12px]`} value={toTimeInput(t.due!)} onChange={(e) => setDue(toDateInput(t.due!), e.target.value, false)} />
+                  <button type="button" onClick={() => setDue(toDateInput(t.due!), '00:00', true)} className="hover:text-ink">시간 빼기</button>
+                </>}
+            <button type="button" onClick={() => set({ due: null, repeat: null })} className="text-ink-3 hover:text-ink">지우기</button>
+          </div>
+        )}
       </Row>
       <Row icon={<Bell size={16} />} label="알림">
         <RemindersField value={t.reminders} onChange={(reminders) => set({ reminders })} disabled={!hasDue} />
+        {!hasDue && <span className="w-full text-[12px] text-ink-3">마감일을 정하면 알림을 달 수 있습니다</span>}
       </Row>
       {(assign || initial.assignee) && (
         <Row icon={<UserRound size={16} />} label="담당자">

@@ -7,9 +7,9 @@ import { EMPTY_FILTER, type NoteFilter } from '../core/noteFilter';
 import type { GroupBy } from '../core/noteGroups';
 
 export type SortDir = 'desc' | 'asc';
-/** 보기 옵션 › 미리보기에 보일 것 (Evernote: 사진·본문·날짜·태그) */
-export interface ListShow { image: boolean; body: boolean; date: boolean; tags: boolean }
-export const DEFAULT_SHOW: ListShow = { image: true, body: true, date: true, tags: true };
+/** 보기 옵션 › 미리보기에 보일 것 (Evernote: 사진·본문·태그·리마인더·작업·노트북·수정한 날짜·만든 날짜) */
+export interface ListShow { image: boolean; body: boolean; tags: boolean; reminders: boolean; tasks: boolean; notebook: boolean; date: boolean; created: boolean }
+export const DEFAULT_SHOW: ListShow = { image: true, body: true, tags: true, reminders: true, tasks: true, notebook: true, date: true, created: false };
 interface ListPrefs { dir: SortDir; filter: NoteFilter; show: ListShow; group: GroupBy }
 
 const loadJson = <T,>(k: string, d: T, ok: (v: unknown) => boolean): T => {

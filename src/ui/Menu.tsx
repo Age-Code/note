@@ -12,13 +12,15 @@ export interface MenuItem {
   icon?: ReactNode;
   /** 오른쪽 끝 작은 표시 (단축키·›) */
   hint?: ReactNode;
+  /** 강조색 글자 (Evernote 'Customize sidebar' 같은 이동 항목) */
+  accent?: boolean;
 }
 
 /**
  * ··· 버튼 + 팝오버 (Evernote 메뉴: 바탕 편집기색, 모서리 8, 안쪽 8, 항목 14/500 #cdcccb, 아이콘 16, 줄 36~40,
  * 구분선 1px, 위에 작은 회색 머리 글)
  */
-export function Menu({ items, trigger, align = 'right', label = '더보기', up = false, header, top, minWidth }: { items: MenuItem[]; trigger?: ReactNode; align?: 'left' | 'right'; label?: string; up?: boolean; header?: string; top?: ReactNode; minWidth?: number }) {
+export function Menu({ items, trigger, align = 'right', label = '더보기', up = false, header, top, minWidth }: { items: MenuItem[]; trigger?: ReactNode; align?: 'left' | 'right' | 'side'; label?: string; up?: boolean; header?: string; top?: ReactNode; minWidth?: number }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
@@ -55,9 +57,9 @@ export function Menu({ items, trigger, align = 'right', label = '더보기', up 
     const vw = window.innerWidth;
     const vh = window.innerHeight;
     const M = 8;
-    let left = align === 'right' ? btn.right - w : btn.left;
+    let left = align === 'right' ? btn.right - w : align === 'side' ? btn.right + 8 : btn.left;
     left = Math.max(M, Math.min(left, vw - w - M));
-    let top = up ? btn.top - 4 - h : btn.bottom + 4;
+    let top = align === 'side' ? btn.top - 2 : up ? btn.top - 4 - h : btn.bottom + 4;
     if (!up && top + h > vh - M && btn.top - 4 - h >= M) top = btn.top - 4 - h;
     if (up && top < M && btn.bottom + 4 + h <= vh - M) top = btn.bottom + 4;
     top = Math.max(M, Math.min(top, vh - h - M));
@@ -97,7 +99,7 @@ export function Menu({ items, trigger, align = 'right', label = '더보기', up 
                   setOpen(false);
                   it.onSelect();
                 }}
-                className={`flex w-full items-center gap-2.5 rounded-md px-2 text-left text-[14px] font-medium hover:bg-surface disabled:opacity-40 ${it.icon ? 'h-10' : 'min-h-9 py-1.5'} ${it.danger ? 'text-danger' : 'text-ink-menu'}`}
+                className={`flex w-full items-center gap-2.5 rounded-md px-2 text-left text-[14px] font-medium hover:bg-surface disabled:opacity-40 ${it.icon ? 'h-10' : 'min-h-9 py-1.5'} ${it.danger ? 'text-danger' : it.accent ? 'text-accent' : 'text-ink-menu'}`}
               >
                 {it.icon && <span className="flex w-4 shrink-0 justify-center [&>svg]:h-4 [&>svg]:w-4">{it.icon}</span>}
                 <span className="min-w-0 flex-1 truncate">{it.label}</span>

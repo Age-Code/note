@@ -40,7 +40,7 @@ export interface AppSettings {
     hideBubble: boolean;
   };
   /** 노트 기본 글꼴·크기·형광펜 팔레트 (Evernote 설정 › 노트) */
-  notes?: { font: string | null; size: number; highlight: 'both' | 'pastel' | 'bright' };
+  notes?: { font: string | null; size: number; highlight: 'both' | 'pastel' | 'bright'; /** 노트 기본 글자색 (null = 테마 색) */ color?: string | null; /** 제목 단계별 글꼴·크기·색 */ heads?: Partial<Record<'h1' | 'h2' | 'h3' | 'h4', { font?: string | null; size?: number; color?: string | null }>> };
   /** 작업: 마감일을 정하면 자동으로 달 알림(마감 몇 분 전, 최대 5개) */
   tasks?: { autoReminders: boolean; reminders: number[] };
   /** 바꾼 앱 단축키 (''는 끔) */
@@ -48,7 +48,7 @@ export interface AppSettings {
   /** 새 소식에서 마지막으로 본 판 */
   seenWhatsNew?: string;
   /** 사이드바에서 숨길 항목 (Evernote 설정 › 사이드바) */
-  sidebar?: { hide: SidebarItem[] };
+  sidebar?: { hide: SidebarItem[]; /** 노트 수 보이기 (Evernote 기본 끔) */ counts?: boolean; /** 새 작업·새 일정 단추 (기본 켬) */ quick?: boolean };
   /** 저장한 AI 프롬프트 (AI 편집 창에 단추로) */
   prompts?: SavedPrompt[];
   /** AI가 기억할 것 (AI 비서에 늘 같이 보낸다) */

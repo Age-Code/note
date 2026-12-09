@@ -6,11 +6,21 @@ import { newGuid } from './id';
 
 export type WidgetType = 'notes' | 'scratch' | 'daily' | 'pinned' | 'tasks' | 'calendar' | 'shortcuts' | 'tags' | 'notebooks' | 'captured' | 'filtered';
 
+export type WidgetSize = 's' | 'm' | 'l';
+export type CapturedKind = 'web' | 'image' | 'doc' | 'audio' | 'mail';
+/** 위젯 크기 (옛 wide는 두 칸) */
+export const widgetSize = (w: Widget): WidgetSize => w.size ?? (w.wide ? 'm' : 's');
+export const SIZE_SPAN: Record<WidgetSize, number> = { s: 1, m: 2, l: 3 };
+
 export interface Widget {
   id: string;
   type: WidgetType;
-  /** 두 칸 너비 */
+  /** 두 칸 너비 (옛 값, size가 없을 때만 본다) */
   wide?: boolean;
+  /** 크기: s 한 칸 · m 두 칸 · l 세 칸 (Evernote 'Widget Size') */
+  size?: WidgetSize;
+  /** captured: 보여 줄 종류 */
+  kind?: CapturedKind;
   /** pinned: 고정한 노트 */
   noteGuid?: string | null;
   /** filtered: 검색 조건과 제목 */
@@ -50,15 +60,15 @@ export const WIDGET_INFO: Record<WidgetType, { label: string; description: strin
   shortcuts: { label: '바로가기', description: '즐겨찾기한 노트·노트북·태그·검색' },
   tags: { label: '태그', description: '태그 목록, 누르면 그 노트' },
   notebooks: { label: '노트북', description: '최근에 쓴 노트북' },
-  captured: { label: '최근 첨부', description: '최근 넣은 이미지·파일' },
+  captured: { label: '최근 캡처', description: '웹 클립·이미지·문서·오디오·메일로 넣은 노트' },
   filtered: { label: '필터한 노트', description: '검색 조건에 맞는 노트', multiple: true },
 };
 
-export const WIDGET_ORDER: WidgetType[] = ['notes', 'scratch', 'daily', 'pinned', 'tasks', 'calendar', 'shortcuts', 'tags', 'notebooks', 'captured', 'filtered'];
+export const WIDGET_ORDER: WidgetType[] = ['notebooks', 'tasks', 'calendar', 'scratch', 'tags', 'shortcuts', 'pinned', 'filtered', 'daily', 'captured', 'notes'];
 
 const w = (type: WidgetType, extra: Partial<Widget> = {}): Widget => ({ id: `w-${type}`, type, ...extra });
-/** 처음 배치 (명세의 무료 기본 위젯 노트·스크래치 패드·최근 첨부에 이 앱의 작업·캘린더·오늘 노트를 더함) */
-export const DEFAULT_LAYOUT: HomeLayout = { widgets: [w('notes', { wide: true }), w('scratch'), w('daily'), w('tasks'), w('calendar'), w('captured')] };
+/** 처음 배치 (Evernote 무료 기본: 노트 두 칸 · 스크래치 패드 한 칸 · 최근 캡처 세 칸) */
+export const DEFAULT_LAYOUT: HomeLayout = { widgets: [w('notes', { size: 'm' }), w('scratch', { size: 's' }), w('captured', { size: 'l' })] };
 
 /** 저장된 값이 깨졌거나 모르는 위젯이 있어도 화면이 멈추지 않게 */
 export function normalizeLayout(v: unknown): HomeLayout {

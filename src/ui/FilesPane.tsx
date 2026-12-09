@@ -12,15 +12,14 @@ import { fileKind as kindOf, formatSize, type FileKind, type ResourceRef } from 
 import { myFiles } from './Editor';
 import { relTime } from './view';
 
-type Kind = 'all' | FileKind;
-const KINDS: { id: Kind; label: string }[] = [
-  { id: 'all', label: '전체' },
-  { id: 'image', label: '이미지' },
-  { id: 'pdf', label: 'PDF' },
-  { id: 'doc', label: '문서' },
-  { id: 'audio', label: '소리·영상' },
-  { id: 'other', label: '기타' },
+/** Evernote 파일 화면처럼 세 갈래: 파일(전부) · 미디어(사진·소리·영상) · 문서(PDF·문서) */
+type Kind = 'all' | 'media' | 'docs';
+const KINDS: { id: Kind; label: string; has: FileKind[] }[] = [
+  { id: 'all', label: '파일', has: [] },
+  { id: 'media', label: '미디어', has: ['image', 'audio'] },
+  { id: 'docs', label: '문서', has: ['pdf', 'doc'] },
 ];
+const fmtTotal = (n: number) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(n < 10 * 1024 * 1024 ? 1 : 0)} MB`);
 
 type FileSortKey = 'recent' | 'title' | 'size' | 'kind';
 interface FileSort { key: FileSortKey; dir: 'asc' | 'desc'; showSize: boolean; showNote: boolean }
@@ -65,7 +64,7 @@ export function FilesPane({ onOpenNote }: { onOpenNote(guid: string): void }) {
         case 'kind': return (kindOf(a.r.mime).localeCompare(kindOf(b.r.mime)) || a.r.mime.localeCompare(b.r.mime)) * sign || b.updated - a.updated;
       }
     };
-    return all.filter((i) => (kind === 'all' || kindOf(i.r.mime) === kind) && (!s || (i.r.fileName || '').toLowerCase().includes(s) || i.noteTitle.toLowerCase().includes(s))).sort(cmp);
+    return all.filter((i) => (kind === 'all' || KINDS.find((k) => k.id === kind)!.has.includes(kindOf(i.r.mime))) && (!s || (i.r.fileName || '').toLowerCase().includes(s) || i.noteTitle.toLowerCase().includes(s))).sort(cmp);
   }, [all, kind, q, sort]);
 
   const current = sel && shown.includes(sel) ? sel : shown[0] ?? null;
@@ -75,14 +74,15 @@ export function FilesPane({ onOpenNote }: { onOpenNote(guid: string): void }) {
       <section aria-label="파일 목록" className="ml-2 flex w-[348px] shrink-0 flex-col max-md:w-full">
         <header className="pb-2 pt-5">
           <div className="flex items-baseline gap-2 px-1">
-            <h1 className="text-[22px] font-semibold leading-8 text-ink">파일</h1>
+            <h1 className="text-[20px] font-semibold leading-8 text-ink">파일</h1>
             {all.length > 0 && <span className="text-[13px] text-ink-3">{all.length}</span>}
+            {all.length > 0 && <span className="ml-auto text-[12px] text-ink-3">전체 크기: {fmtTotal(all.reduce((a, i) => a + (i.r.size ?? 0), 0))}</span>}
           </div>
           <div className="mt-2 flex items-center gap-1">
             <div className="flex min-w-0 flex-1 gap-0.5 overflow-x-auto" role="tablist" aria-label="파일 종류">
               {KINDS.map((k) => (
                 <button key={k.id} role="tab" aria-selected={kind === k.id} onClick={() => setKind(k.id)}
-                  className={`h-7 shrink-0 rounded-md px-2 text-[13px] font-medium ${kind === k.id ? 'bg-surface text-ink' : 'text-ink-2 hover:text-ink'}`}>{k.label}</button>
+                  className={`h-8 shrink-0 rounded-full px-3 text-[13px] font-medium ${kind === k.id ? 'text-ink ring-1 ring-line' : 'text-ink-2 hover:text-ink'}`}>{k.label}</button>
               ))}
             </div>
             <div className="[&>div>button]:h-7 [&>div>button]:w-7">
@@ -104,7 +104,7 @@ export function FilesPane({ onOpenNote }: { onOpenNote(guid: string): void }) {
         <div className="min-h-0 flex-1 overflow-y-auto pb-6">
           {!shown.length ? (
             <div className="flex h-full flex-col items-center justify-center px-6 pb-16 text-center">
-              <EmptyNotesArt />
+              <EmptyNotesArt className="h-[124px] w-[156px] shrink-0" />
               <p className="mt-4 text-[15px] font-semibold text-ink">{all.length ? '맞는 파일이 없습니다' : '중요한 파일을 한곳에서 보세요'}</p>
               <p className="mt-1 text-[13px] leading-5 text-ink-2">{all.length ? '다른 낱말로 찾아 보세요.' : '노트에 사진·PDF·파일을 넣으면 여기에 모입니다.'}</p>
             </div>

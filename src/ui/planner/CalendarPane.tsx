@@ -104,7 +104,7 @@ export function CalendarPane() {
     <section className="flex min-w-0 flex-1 flex-col bg-editor">
       {/* Evernote 캘린더처럼: 위 줄 = '캘린더' 제목 + 오른쪽 만들기·연결·보기 */}
       <div className="flex h-[64px] shrink-0 items-center gap-2 px-5">
-        <h1 className="flex-1 truncate text-[22px] font-bold text-ink">캘린더</h1>
+        <h1 className="flex-1 truncate text-[20px] font-semibold text-ink">캘린더</h1>
         <button onClick={() => planner?.newTask({ due: startOfDay(cursor), dueAllDay: true })} className={pill}><CircleCheck size={15} className="text-task" /> 새 작업</button>
         <button onClick={newEventNow} className={pill}><CalendarPlus size={15} className="text-accent" /> 새 일정</button>
         <button onClick={() => setConnect(true)} title="구글·아웃룩 캘린더 연결, 구독 주소, .ics 가져오기" aria-label="다른 캘린더 연결" className="flex h-8 w-8 items-center justify-center rounded-full text-ink-2 hover:bg-surface hover:text-ink"><CalendarSync size={16} /></button>
@@ -320,9 +320,9 @@ function TimeGrid({ days, now, items, onNew, onDay }: { days: number[]; now: num
           const list = allDay.filter((it) => overlaps(it, d));
           return (
             <div key={d} className="min-w-0 flex-1 border-l border-line px-1 pb-1" onClick={() => onNew(d, true)}>
-              <button onClick={(e) => { e.stopPropagation(); onDay(d); }} className="flex w-full flex-col items-center py-1.5">
-                <span className={`text-[11px] ${d === today ? 'text-accent' : 'text-ink-2'}`}>{WEEK[(dt.getDay() + 6) % 7]}</span>
-                <span className={`flex h-8 w-8 items-center justify-center rounded-full text-[18px] ${d === today ? 'bg-accent font-semibold text-white' : 'text-ink'}`}>{dt.getDate()}</span>
+              <button onClick={(e) => { e.stopPropagation(); onDay(d); }} className="flex w-full items-center justify-center gap-1 py-2 text-[12px]">
+                <span className={`flex h-6 min-w-6 items-center justify-center rounded-md px-1 font-semibold ${d === today ? 'bg-accent text-white' : 'text-ink'}`}>{dt.getDate()}</span>
+                <span className={d === today ? 'font-semibold text-accent' : 'text-ink-2'}>{WEEK[(dt.getDay() + 6) % 7]}</span>
               </button>
               <div className="flex min-h-5 flex-col gap-px">{list.map((it) => <Chip key={it.key} item={it} compact />)}</div>
             </div>
