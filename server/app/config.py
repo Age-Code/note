@@ -76,6 +76,15 @@ class Settings:
     google_client_id: str = field(default_factory=lambda: os.environ.get("GOOGLE_CLIENT_ID", "").strip())
     google_client_secret: str = field(default_factory=lambda: os.environ.get("GOOGLE_CLIENT_SECRET", "").strip())
 
+    # 아웃룩 캘린더 연결(양방향). Microsoft Entra 앱 등록의 클라이언트 ID·비밀. 둘 다 있어야 켜진다.
+    # 리디렉션 URI: <NOTE_PUBLIC_URL>/api/calsync/callback (구글 캘린더 연결도 같은 주소를 Google 클라이언트에 추가)
+    ms_client_id: str = field(default_factory=lambda: os.environ.get("MS_CLIENT_ID", "").strip())
+    ms_client_secret: str = field(default_factory=lambda: os.environ.get("MS_CLIENT_SECRET", "").strip())
+    # common(개인·회사 계정 모두) / consumers / organizations / 회사 테넌트 ID
+    ms_tenant: str = field(default_factory=lambda: os.environ.get("MS_TENANT", "common").strip() or "common")
+    # 연결한 구글·아웃룩 캘린더를 자동으로 맞추는 간격(분). 0이면 '지금 맞추기'를 눌렀을 때만.
+    calsync_minutes: int = field(default_factory=lambda: int(os.environ.get("NOTE_CALSYNC_MINUTES", "15")))
+
     # 메일 (SMTP). 비우면 메일 대신 서버 로그에 링크를 남긴다.
     smtp_host: str = field(default_factory=lambda: os.environ.get("SMTP_HOST", ""))
     smtp_port: int = field(default_factory=lambda: int(os.environ.get("SMTP_PORT", "587")))

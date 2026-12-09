@@ -170,6 +170,33 @@ AI 편집·AI로 찾기·글자 인식은 Anthropic API 키가 있어야 켜집�
 - `NOTE_ALLOW_SIGNUP=false` 면 Google로도 새 계정은 만들어지지 않고, 이미 있는 계정에만 로그인됩니다.
 - 데스크톱·휴대폰 앱은 기본 브라우저에서 Google 로그인을 하고, 브라우저 확인 화면의 4글자 코드가 앱에 보이는 코드와 같을 때 **네, 로그인합니다**를 누르면 앱이 로그인됩니다.
 
+### 캘린더 연결 (구글·아웃룩 양방향)
+
+캘린더 화면 위 **다른 캘린더 → 구글 캘린더 연결 / 아웃룩 캘린더 연결**로 계정을 붙이면, 서버가 15분마다(`NOTE_CALSYNC_MINUTES`) 그 계정의 기본 캘린더와 note 일정을 양쪽으로 맞춥니다. 키가 없으면 연결 단추 대신 안내가 나오고, 구독 주소(.ics)·.ics 가져오기는 키 없이 그대로 됩니다.
+
+**구글 캘린더** (Google 로그인과 같은 OAuth 클라이언트를 씁니다)
+1. Google Cloud 콘솔 → API 및 서비스 → 라이브러리에서 **Google Calendar API**를 사용 설정합니다.
+2. OAuth 클라이언트의 **승인된 리디렉션 URI**에 `NOTE_PUBLIC_URL` 뒤에 `/api/calsync/callback` 을 붙인 주소를 하나 더 넣습니다. 예) `https://note.example.com/api/calsync/callback`
+3. OAuth 동의 화면 → 데이터 액세스(범위)에 `.../auth/calendar.events` 를 추가합니다.
+- 캘린더 범위는 Google이 '민감한 범위'로 봐서, 심사를 받지 않은 앱은 연결할 때 "Google에서 확인하지 않은 앱" 화면이 나옵니다. 본인·지인만 쓰면 **고급 → (앱 이름)(으)로 이동**을 누르면 됩니다(심사 전에는 최대 100명).
+
+**아웃룩 캘린더** (개인 outlook.com·hotmail과 회사·학교 Microsoft 365 계정)
+1. [Microsoft Entra 관리 센터](https://entra.microsoft.com) → 앱 등록 → 새 등록. 지원되는 계정 유형은 **모든 조직 디렉터리의 계정 및 개인 Microsoft 계정**.
+2. 리디렉션 URI: 플랫폼 **웹**, 주소 `https://note.example.com/api/calsync/callback`.
+3. API 권한 → Microsoft Graph → 위임된 권한: `Calendars.ReadWrite`, `offline_access`, `User.Read`, `openid`, `email`.
+4. 인증서 및 비밀 → 새 클라이언트 비밀 → 값(Value)을 복사합니다(만료일이 있어 그 전에 새로 만들어 바꿔야 합니다).
+
+| 이름 | 설명 |
+|---|---|
+| `MS_CLIENT_ID` | 앱 등록의 애플리케이션(클라이언트) ID |
+| `MS_CLIENT_SECRET` | 클라이언트 비밀 값 |
+| `MS_TENANT` | `common`(기본, 개인·회사 모두) / `consumers` / `organizations` / 회사 테넌트 ID |
+| `NOTE_CALSYNC_MINUTES` | 자동으로 맞추는 간격(분, 기본 15). 0이면 '지금 맞추기'를 누를 때만 |
+
+- 양쪽에서 같은 일정을 고쳤으면 나중에 고친 쪽이 남습니다. note에서 새로 만든 일정은 '이 앱에서 만든 새 일정도 여기에 넣기'가 켜진 캘린더 하나에만 들어갑니다(처음 연결한 계정이 기본).
+- note의 반복은 '며칠·몇 주·몇 달·몇 년마다'만 표현합니다. 바깥에서 '월·수 반복' 같은 규칙으로 만든 일정은 note에서 반복을 바꾸지 않는 한 원래 규칙이 그대로 남고, 반복 중 한 회만 바꾼 것은 note에 따로 보이지 않습니다.
+- 연결을 끊어도 이미 가져온 일정은 note에 남습니다.
+
 ### 메일을 안 쓸 때 (기본)
 
 메일 서버가 없어도 모든 기능이 됩니다. 확인 메일·비밀번호 재설정 메일은 **서버 로그**에 링크로 찍힙니다.

@@ -10,6 +10,7 @@ import { isEmail, MAX_MAIL_TO, parseRecipients, SendNoteApi } from '@core/sendNo
 import { SemanticApi } from '@core/semantic';
 import { SpacesApi } from '@core/spaces';
 import { AssignApi } from '@core/assign';
+import { CalSyncApi } from '@core/calsync';
 import { prompt, toast } from '../ui/dialogs';
 import { getServerUrl, getSession, http, sync } from './server';
 import { get } from './store';
@@ -22,6 +23,7 @@ export const sendNoteApi = new SendNoteApi(http);
 export const semanticApi = new SemanticApi(http);
 export const spacesApi = new SpacesApi(http);
 export const assignApi = new AssignApi(http);
+export const calSyncApi = new CalSyncApi(http);
 
 /** 서버에 로그인돼 있어야 공유·기록을 쓸 수 있다 */
 export const online = () => !!getSession() && !!getServerUrl();

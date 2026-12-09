@@ -133,6 +133,8 @@ export interface CalEvent extends SyncFields {
   reminders: number[];
   /** 연결한 노트 (회의 노트 등) */
   noteGuid: Guid | null;
+  /** 구글·아웃룩 캘린더 연결에서 온(또는 보낸) 일정 — 서버가 채운다 */
+  external?: { provider: 'google' | 'microsoft'; account: string };
   created: Timestamp;
   updated: Timestamp;
 }

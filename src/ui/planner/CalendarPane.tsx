@@ -111,7 +111,7 @@ export function CalendarPane() {
           <button onClick={() => step(1)} aria-label="다음" className="flex h-8 w-8 items-center justify-center rounded-full text-ink-2 hover:bg-surface"><ChevronRight size={18} /></button>
           <h1 className="ml-1 truncate text-[18px] font-semibold text-ink" aria-live="polite">{title}</h1>
           <span className="flex-1" />
-          <button onClick={() => setConnect(true)} title="구글·애플 캘린더와 연결, .ics 가져오기" className="flex h-8 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium text-ink-2 hover:bg-surface hover:text-ink"><CalendarSync size={15} /> 다른 캘린더</button>
+          <button onClick={() => setConnect(true)} title="구글·아웃룩 캘린더 연결, 구독 주소, .ics 가져오기" className="flex h-8 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium text-ink-2 hover:bg-surface hover:text-ink"><CalendarSync size={15} /> 다른 캘린더</button>
           <button onClick={() => planner?.newTask({ due: startOfDay(cursor), dueAllDay: true })} className="h-8 rounded-full px-3 text-[13px] font-medium text-ink-2 hover:bg-surface hover:text-ink">+ 작업</button>
           <div className="flex rounded-full bg-surface p-0.5" role="tablist" aria-label="보기">
             {(Object.keys(MODE_LABEL) as Mode[]).map((m) => (

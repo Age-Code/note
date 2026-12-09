@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
-SCHEMA_VERSION = 13
+SCHEMA_VERSION = 14
 ALL_KINDS = ("note", "notebook", "tag", "search", "task", "event", "template", "pref")
 
 SCHEMA = """
@@ -250,6 +250,42 @@ create table if not exists note_vectors (
   digest text not null,
   vec blob not null,
   primary key (user_id, guid)
+);
+
+-- 구글·아웃룩 캘린더 양방향 연결 (calsync.py)
+create table if not exists cal_accounts (
+  id text primary key,
+  user_id text not null references users (id) on delete cascade,
+  provider text not null,
+  email text not null default '',
+  tz text not null default 'UTC',
+  access_token text not null default '',
+  refresh_token text not null default '',
+  expires_at integer not null default 0,
+  sync_token text,
+  push_new integer not null default 0,
+  last_sync integer,
+  last_error text,
+  created_at integer not null
+);
+create table if not exists cal_links (
+  account_id text not null references cal_accounts (id) on delete cascade,
+  event_guid text not null,
+  remote_id text not null,
+  remote_updated integer not null default 0,
+  local_updated integer not null default 0,
+  extra text,
+  primary key (account_id, event_guid)
+);
+create index if not exists cal_links_remote on cal_links (account_id, remote_id);
+create table if not exists cal_states (
+  state text primary key,
+  user_id text not null references users (id) on delete cascade,
+  provider text not null,
+  tz text not null,
+  verifier text not null,
+  pending text,
+  created_at integer not null
 );
 """
 

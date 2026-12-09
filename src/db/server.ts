@@ -10,6 +10,7 @@ import { CommentApi, MentionApi } from '../core/comments';
 import { SendNoteApi } from '../core/sendNote';
 import { SemanticApi } from '../core/semantic';
 import { CalFeedApi } from '../core/ical';
+import { CalSyncApi } from '../core/calsync';
 import { FileApi } from '../core/fileApi';
 import { listen } from '../core/live';
 import { HttpSyncServer } from '../core/httpServer';
@@ -115,6 +116,7 @@ export const spacesApi = new SpacesApi(http);
 export const assignApi = new AssignApi(http);
 export const semanticApi = new SemanticApi(http);
 export const calFeedApi = new CalFeedApi(http);
+export const calSyncApi = new CalSyncApi(http);
 export const fileApi = new FileApi(http, createBinHttp(httpOptions));
 /** AI는 답이 길게 걸릴 수 있어 3분까지 기다린다 */
 export const aiApi = new AiApi(createHttp({ ...httpOptions, timeoutMs: 180_000 }));
