@@ -44,6 +44,12 @@
       "expo-router",
       "expo-sqlite",
       [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "앱 잠금을 Face ID로 풀려면 Face ID 사용 허용이 필요합니다."
+        }
+      ],
+      [
         "expo-image-picker",
         {
           "photosPermission": "노트에 사진을 넣으려면 사진 보관함 접근이 필요합니다.",

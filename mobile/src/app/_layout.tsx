@@ -8,9 +8,12 @@ import { bootstrap } from '../lib/server';
 import { useTheme } from '../lib/theme';
 import { DialogHost } from '../ui/dialogs';
 import { startNotifications } from '../lib/notify';
+import { startAppLock } from '../lib/appLock';
+import { AppLockOverlay } from '../ui/LockScreen';
 
 // 화면을 그리기 전에 이 기기의 노트를 읽는다 (동기, 수천 개도 금방)
 bootstrap();
+startAppLock();
 
 export default function RootLayout() {
   const t = useTheme();
@@ -30,6 +33,7 @@ export default function RootLayout() {
         <Stack.Screen name="event/[guid]" />
         <Stack.Screen name="templates" />
       </Stack>
+      <AppLockOverlay />
       <DialogHost />
     </SafeAreaProvider>
   );

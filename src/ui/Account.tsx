@@ -4,6 +4,7 @@ import type { SyncController, SyncStatus } from '../db/syncController';
 import { Menu } from './Menu';
 import { isDesktop } from '../desktop/platform';
 import { TwoFactorDialog } from './TwoFactor';
+import { AppLockDialog, lockNow, useAppLock } from './AppLock';
 
 /** 사이드바 맨 아래 계정 영역에 넘기는 정보 */
 export type Account =
@@ -47,8 +48,22 @@ export function AccountBar({ account }: { account: Account }) {
   useTick();
   const status = useSyncStatus(account.kind === 'user' ? account.controller : null);
   const [twoFactor, setTwoFactor] = useState(false);
+  const [lockDlg, setLockDlg] = useState(false);
+  const lock = useAppLock();
+  const lockLink = (
+    <>
+      <button onClick={() => setLockDlg(true)} className="self-start px-1 text-[11px] text-ink-3 hover:text-ink hover:underline">{lock.config ? '앱 잠금 켜짐' : '앱 잠금…'}</button>
+      {lockDlg && <AppLockDialog onClose={() => setLockDlg(false)} />}
+    </>
+  );
 
-  if (account.kind === 'local') return <div className="mt-auto px-2 pt-4 text-[11px] leading-4 text-ink-3">{isDesktop ? '이 컴퓨터에 저장됩니다' : '이 브라우저에 저장됩니다'}</div>;
+  if (account.kind === 'local')
+    return (
+      <div className="mt-auto flex flex-col gap-1 px-1 pt-4">
+        <div className="px-1 text-[11px] leading-4 text-ink-3">{isDesktop ? '이 컴퓨터에 저장됩니다' : '이 브라우저에 저장됩니다'}</div>
+        {lockLink}
+      </div>
+    );
 
   if (account.kind === 'guest')
     return (
@@ -57,6 +72,7 @@ export function AccountBar({ account }: { account: Account }) {
         <button onClick={account.onSignIn} className="flex h-8 items-center justify-center gap-1.5 rounded-lg border border-line text-[13px] text-ink hover:bg-surface">
           <LogIn size={14} /> 로그인하고 동기화
         </button>
+        {lockLink}
       </div>
     );
 
@@ -91,11 +107,14 @@ export function AccountBar({ account }: { account: Account }) {
             { label: '지금 동기화', onSelect: () => void account.controller.syncNow() },
             ...(account.emailConfirmed ? [] : [{ label: '확인 메일 다시 보내기', onSelect: account.onResendConfirm }]),
             { label: '2단계 인증…', onSelect: () => setTwoFactor(true) },
+            { label: lock.config ? '앱 잠금 (켜짐)…' : '앱 잠금…', onSelect: () => setLockDlg(true) },
+            ...(lock.config ? [{ label: '지금 잠그기', onSelect: lockNow }] : []),
             { label: '로그아웃', separatorBefore: true, onSelect: account.onSignOut },
           ]}
         />
       </div>
       {twoFactor && <TwoFactorDialog email={account.email} onClose={() => setTwoFactor(false)} />}
+      {lockDlg && <AppLockDialog onClose={() => setLockDlg(false)} />}
     </div>
   );
 }
