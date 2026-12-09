@@ -4,7 +4,7 @@
  */
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Download, Keyboard, Megaphone, Plug, RotateCcw, Search, Settings as Gear, SlidersHorizontal, Sparkles, X } from 'lucide-react';
+import { CalendarSync, Download, KeyRound, Keyboard, Lock, ShieldCheck, Megaphone, Plug, RotateCcw, Search, Settings as Gear, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import { DailySettingsBody } from './home/HomePane';
 import { importEnex } from '../db/enexIO';
 import { useDialogs, useSafe } from './dialogs';
@@ -18,6 +18,25 @@ import { PREF_GUIDS } from '../core/templates';
 import { db } from '../db/db';
 import { repo } from '../db/repo';
 import { isMac } from '../desktop/platform';
+import { SIDEBAR_ITEMS } from '../core/settings';
+import { TwoFactorDialog } from './TwoFactor';
+import { AppLockDialog } from './AppLock';
+import { CalendarConnect } from './planner/CalendarConnect';
+import { sendPasswordReset, authMessage } from '../db/auth';
+
+function PasswordReset({ email }: { email: string }) {
+  const [state, setState] = useState<'idle' | 'busy' | 'sent' | string>('idle');
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <button disabled={state === 'busy'} onClick={async () => {
+        setState('busy');
+        try { await sendPasswordReset(email); setState('sent'); } catch (e) { setState(authMessage(e)); }
+      }} className="flex h-9 items-center gap-2 rounded-lg border border-line px-3 text-[14px] font-medium text-ink hover:bg-surface disabled:opacity-50"><KeyRound size={15} /> 비밀번호 재설정 메일 보내기</button>
+      {state === 'sent' && <span role="status" className="text-[13px] text-ink-2">{email}로 보냈습니다.</span>}
+      {state !== 'idle' && state !== 'busy' && state !== 'sent' && <span role="alert" className="text-[13px] text-danger">{state}</span>}
+    </div>
+  );
+}
 
 export function useAppSettings(): AppSettings {
   const pref = useLiveQuery(() => db.prefs.get(PREF_GUIDS.settings), []);
@@ -30,14 +49,15 @@ export async function saveSettings(patch: (cur: AppSettings) => AppSettings) {
 }
 
 export type SettingsTab = Tab;
-type Tab = 'app' | 'templates' | 'editor' | 'notebooks' | 'tasks' | 'import' | 'ai' | 'personal' | 'keys' | 'connect' | 'news';
-type Cat = 'prefs' | 'import' | 'ai' | 'keys' | 'connect' | 'news';
+type Tab = 'app' | 'templates' | 'calendar' | 'sidebar' | 'editor' | 'notebooks' | 'tasks' | 'security' | 'import' | 'ai' | 'personal' | 'keys' | 'connect' | 'news';
+type Cat = 'prefs' | 'import' | 'ai' | 'security' | 'keys' | 'connect' | 'news';
 
 /** Evernote 설정 창 구성: 왼쪽 분류 → (하위 탭이 있으면) 가운데 탭 → 오른쪽 내용 */
 const CATS: { id: Cat; label: string; icon: typeof Gear; tabs: [Tab, string][] }[] = [
-  { id: 'prefs', label: '환경설정', icon: SlidersHorizontal, tabs: [['app', '앱'], ['templates', '템플릿'], ['editor', '노트'], ['notebooks', '노트북'], ['tasks', '작업']] },
+  { id: 'prefs', label: '환경설정', icon: SlidersHorizontal, tabs: [['app', '앱'], ['templates', '템플릿'], ['calendar', '캘린더'], ['sidebar', '사이드바'], ['editor', '노트'], ['notebooks', '노트북'], ['tasks', '작업']] },
   { id: 'import', label: '가져오기', icon: Download, tabs: [['import', '가져오기']] },
   { id: 'ai', label: 'AI', icon: Sparkles, tabs: [['ai', '기능'], ['personal', '개인화']] },
+  { id: 'security', label: '로그인 및 보안', icon: ShieldCheck, tabs: [['security', '로그인 및 보안']] },
   { id: 'keys', label: '단축키', icon: Keyboard, tabs: [['keys', '단축키']] },
   { id: 'connect', label: '연결된 앱', icon: Plug, tabs: [['connect', '연결된 앱']] },
   { id: 'news', label: '새 소식', icon: Megaphone, tabs: [['news', '새 소식']] },
@@ -49,6 +69,7 @@ const SEARCH_INDEX: [string, Tab][] = [
   ['테마 밝게 어둡게 다크 라이트 모양', 'app'], ['데일리 노트 매일 템플릿', 'templates'],
   ['형광펜 색 파스텔 선명', 'editor'], ['기본 글꼴 글자 크기', 'editor'], ['취소선 체크리스트', 'editor'], ["'/' 슬래시 넣기", 'editor'], ["'@' 언급 멘션", 'editor'],
   [':이모지', 'editor'], ['= 계산', 'editor'], ['#태그 인라인 태그', 'editor'], ['떠 있는 서식 도구', 'editor'], ['떠 있는 목차', 'editor'], ['노트 너비', 'editor'],
+  ['캘린더 연결 구글 아웃룩 구독 ics', 'calendar'], ['사이드바 보일 항목 숨기기', 'sidebar'], ['2단계 인증 비밀번호 앱 잠금 보안 로그인', 'security'],
   ['기본 노트북', 'notebooks'], ['작업 기본 알림 리마인더', 'tasks'], ['ENEX 가져오기 파일', 'import'],
   ['AI 기능 켜기 끄기 키', 'ai'], ['저장한 프롬프트', 'personal'], ['AI가 기억할 것 메모리', 'personal'],
   ['단축키 키보드', 'keys'], ['MCP 토큰 외부 AI 연결', 'connect'], ['새 소식 업데이트', 'news'],
@@ -97,12 +118,13 @@ function Radio({ name, checked, label, onChange, children }: { name: string; che
   );
 }
 
-export function SettingsDialog({ onClose, initial = 'app', appearance }: { onClose(): void; initial?: Tab; appearance?: { theme: 'light' | 'dark'; setTheme(t: 'light' | 'dark'): void } }) {
+export function SettingsDialog({ onClose, initial = 'app', appearance, email }: { onClose(): void; initial?: Tab; /** 로그인한 계정 (로그인 및 보안) */ email?: string | null; appearance?: { theme: 'light' | 'dark'; system?: boolean; setSystem?(v: boolean): void; setTheme(t: 'light' | 'dark'): void } }) {
   const s = useAppSettings();
   const [tab, setTab] = useState<Tab>(initial);
   const [q, setQ] = useState('');
   const [recording, setRecording] = useState<ShortcutId | null>(null);
   const [picking, setPicking] = useState(false);
+  const [sub, setSub] = useState<null | 'twofa' | 'lock' | 'calendar'>(null);
   const keys = effectiveShortcuts(s.keys);
   const clash = new Set(conflicts(keys));
   const cat = catOf(tab);
@@ -114,10 +136,16 @@ export function SettingsDialog({ onClose, initial = 'app', appearance }: { onClo
   // 포커스가 창 밖에 있어도 Esc로 닫는다 (단축키를 받는 중·템플릿 고르는 중에는 그쪽이 먼저)
   useEffect(() => {
     if (recording || picking) return;
+    if (sub) {
+      // 안쪽 창(2단계 인증·앱 잠금·캘린더 연결)이 열려 있으면 Esc는 그 창만 닫는다
+      const onSubEsc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setSub(null); } };
+      window.addEventListener('keydown', onSubEsc);
+      return () => window.removeEventListener('keydown', onSubEsc);
+    }
     const onEsc = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', onEsc);
     return () => window.removeEventListener('keydown', onEsc);
-  }, [recording, picking, onClose]);
+  }, [recording, picking, sub, onClose]);
 
   // 단축키 바꾸기: 누른 조합을 받는다 (Esc 취소, Backspace 끔)
   useEffect(() => {
@@ -198,12 +226,15 @@ export function SettingsDialog({ onClose, initial = 'app', appearance }: { onClo
                   <>
                     <Section title="모양" desc="앱 전체의 밝기를 고릅니다. 이 기기에만 적용됩니다.">
                       {appearance ? (
-                        <div role="radiogroup" aria-label="모양" className="grid max-w-[440px] grid-cols-2 gap-9">
+                        <div role="radiogroup" aria-label="모양" className="flex flex-col gap-3">
+                          {appearance.setSystem && <Radio name="st-theme" checked={!!appearance.system} label="시스템 설정 따르기" onChange={() => appearance.setSystem!(true)} />}
+                          <div className="grid max-w-[440px] grid-cols-2 gap-9">
                           {(['light', 'dark'] as const).map((t) => (
-                            <Radio key={t} name="st-theme" checked={appearance.theme === t} label={t === 'light' ? '밝게' : '어둡게'} onChange={() => appearance.setTheme(t)}>
+                            <Radio key={t} name="st-theme" checked={!appearance.system && appearance.theme === t} label={t === 'light' ? '밝은 모드' : '어두운 모드'} onChange={() => appearance.setTheme(t)}>
                               <ThemePreview dark={t === 'dark'} />
                             </Radio>
                           ))}
+                          </div>
                         </div>
                       ) : <p className="text-[13px] text-ink-3">계정 메뉴에서 바꿀 수 있습니다.</p>}
                     </Section>
@@ -216,6 +247,39 @@ export function SettingsDialog({ onClose, initial = 'app', appearance }: { onClo
                   <Section title="데일리 노트">
                     <DailySettingsBody picking={picking} setPicking={setPicking} />
                   </Section>
+                )}
+                {tab === 'calendar' && (
+                  <Section title="다른 캘린더 연결" desc="구글·아웃룩 캘린더와 양방향으로 맞추거나, 구독 주소·.ics 파일로 일정을 가져옵니다.">
+                    <button onClick={() => setSub('calendar')} className="flex h-9 items-center gap-2 rounded-lg border border-line px-3 text-[14px] font-medium text-ink hover:bg-surface"><CalendarSync size={15} /> 캘린더 연결 관리</button>
+                  </Section>
+                )}
+                {tab === 'sidebar' && (
+                  <Section title="사이드바에 보일 항목" desc="끈 항목은 사이드바에서 숨겨집니다. 홈·노트·노트북은 늘 보입니다.">
+                    <div className="flex flex-col">
+                      {SIDEBAR_ITEMS.map(([k, label]) => {
+                        const on = !(s.sidebar?.hide ?? []).includes(k);
+                        return <Toggle key={k} on={on} label={label} onChange={(v) => void saveSettings((c) => {
+                          const hide = new Set(c.sidebar?.hide ?? []);
+                          if (v) hide.delete(k); else hide.add(k);
+                          return { ...c, sidebar: { hide: [...hide] } };
+                        })} />;
+                      })}
+                    </div>
+                  </Section>
+                )}
+                {tab === 'security' && (
+                  <>
+                    <Section title="2단계 인증" desc="로그인할 때 비밀번호와 함께 인증 앱의 6자리 코드를 묻습니다.">
+                      {email ? <button onClick={() => setSub('twofa')} className="flex h-9 items-center gap-2 rounded-lg border border-line px-3 text-[14px] font-medium text-ink hover:bg-surface"><ShieldCheck size={15} /> 2단계 인증 관리</button>
+                        : <p className="text-[13px] text-ink-3">로그인하면 쓸 수 있습니다.</p>}
+                    </Section>
+                    <Section title="비밀번호" desc="재설정 메일의 링크에서 새 비밀번호를 정합니다.">
+                      {email ? <PasswordReset email={email} /> : <p className="text-[13px] text-ink-3">로그인하면 쓸 수 있습니다.</p>}
+                    </Section>
+                    <Section title="앱 잠금" desc="자리를 비우면 이 기기에서 앱을 잠그고, 암호(또는 지문·얼굴)로 엽니다.">
+                      <button onClick={() => setSub('lock')} className="flex h-9 items-center gap-2 rounded-lg border border-line px-3 text-[14px] font-medium text-ink hover:bg-surface"><Lock size={15} /> 앱 잠금 설정</button>
+                    </Section>
+                  </>
                 )}
                 {tab === 'editor' && (
                   <>
@@ -302,6 +366,9 @@ export function SettingsDialog({ onClose, initial = 'app', appearance }: { onClo
           </div>
         </div>
       </div>
+      {sub === 'twofa' && email && <TwoFactorDialog email={email} onClose={() => setSub(null)} />}
+      {sub === 'lock' && <AppLockDialog onClose={() => setSub(null)} />}
+      {sub === 'calendar' && <CalendarConnect onClose={() => setSub(null)} />}
     </div>
   );
 }

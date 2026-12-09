@@ -16,6 +16,7 @@ import {
 } from '../../core/tasks';
 import { useDialogs, useSafe } from '../dialogs';
 import { askNotificationPermission } from './alerts';
+import { DescBox } from './DescBox';
 
 type TaskReq = { kind: 'task'; guid?: string; init?: Partial<Task> };
 type EventReq = { kind: 'event'; guid?: string; init?: Partial<CalEvent> & { start: number } };
@@ -96,7 +97,7 @@ export function Row({ icon, label, children }: { icon: ReactNode; label: string;
         <span className="flex w-4 justify-center text-ink-2" aria-hidden>{icon}</span>
         <span className="max-sm:hidden">{label}</span>
       </span>
-      <div className="flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-2" role="group" aria-label={label}>{children}</div>
+      <div className="flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-2" role="group" aria-label={`${label} 항목`}>{children}</div>
     </div>
   );
 }
@@ -214,8 +215,10 @@ function TaskForm({ initial, isNew, onClose, openNote, assign }: { initial: Task
   const safe = useSafe();
   const { confirm } = useDialogs();
   const hasDue = t.due != null;
+  const [needTitle, setNeedTitle] = useState(false);
 
   const save = async () => {
+    if (!t.title.trim()) { setNeedTitle(true); document.getElementById('task-title')?.focus(); return; }
     let assignee: Task['assignee'] = null;
     try {
       assignee = parseAssignee(who, who.trim().toLowerCase() === initial.assignee?.email ? initial.assignee?.name : personLabel(who.trim()));
@@ -225,7 +228,7 @@ function TaskForm({ initial, isNew, onClose, openNote, assign }: { initial: Task
     }
     const changedTo = assignee && assignee.email !== initial.assignee?.email && assignee.email !== assign?.myEmail.toLowerCase() ? assignee.email : null;
     const ok = await safe(async () => {
-      const clean = normalizeTask({ ...t, assignee, title: t.title.trim() || '제목 없는 작업' });
+      const clean = normalizeTask({ ...t, assignee, title: t.title.trim() });
       if (isNew) await repo.createTask(clean);
       else await repo.updateTask(clean.guid, editPatch(initial, clean));
       return true;
@@ -288,22 +291,19 @@ function TaskForm({ initial, isNew, onClose, openNote, assign }: { initial: Task
         <input
           autoFocus
           value={t.title}
+          id="task-title"
           placeholder="작업 입력"
           aria-label="작업 이름"
-          onChange={(e) => set({ title: e.target.value })}
+          aria-invalid={needTitle}
+          aria-describedby={needTitle ? 'task-title-err' : undefined}
+          onChange={(e) => { set({ title: e.target.value }); if (e.target.value.trim()) setNeedTitle(false); }}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); void save(); } }}
           className="h-9 min-w-0 flex-1 bg-transparent text-[18px] font-medium text-ink outline-none placeholder:text-ink-3"
         />
       </div>
+      {needTitle && <p id="task-title-err" role="alert" className="-mt-2 mb-2 pl-8 text-[15px] text-danger">필수 항목입니다</p>}
       <Row icon={<Pencil size={16} />} label="설명">
-        <textarea
-          value={t.description}
-          placeholder="이 작업은 무엇인가요?"
-          aria-label="설명"
-          rows={2}
-          onChange={(e) => set({ description: e.target.value })}
-          className="min-h-[72px] w-full resize-y rounded-lg border border-line bg-transparent px-3 py-2.5 text-[15px] text-ink outline-none placeholder:text-ink-3 focus:border-accent"
-        />
+        <DescBox value={t.description} onChange={(description) => set({ description })} placeholder="이 작업은 무엇인가요?" label="설명" />
       </Row>
       <Row icon={<CalendarDays size={16} />} label="마감일">
         <button type="button" aria-pressed={hasDue && t.dueAllDay && t.due === today} className={chipCls(hasDue && t.dueAllDay && t.due === today)} onClick={() => set({ due: today, dueAllDay: true })}>오늘</button>
@@ -359,9 +359,11 @@ function EventForm({ initial, isNew, onClose, openNote }: { initial: CalEvent; i
   const { confirm } = useDialogs();
   // 종일 일정의 end는 다음 날 0시라서, 화면에는 마지막 날로 보여 준다
   const endShown = e.allDay ? addDays(e.end, -1) : e.end;
+  const [needTitle, setNeedTitle] = useState(false);
 
   const persist = async () => {
-    const clean = normalizeEvent({ ...e, title: e.title.trim() || '제목 없는 일정' });
+    if (!e.title.trim()) { setNeedTitle(true); document.getElementById('event-title')?.focus(); return null; }
+    const clean = normalizeEvent({ ...e, title: e.title.trim() });
     if (isNew) await repo.createEvent(clean);
     else await repo.updateEvent(clean.guid, editPatch(initial, clean));
     return clean;
@@ -412,12 +414,16 @@ function EventForm({ initial, isNew, onClose, openNote }: { initial: CalEvent; i
       <input
         autoFocus
         value={e.title}
+        id="event-title"
         placeholder="일정 이름"
         aria-label="일정 이름"
-        onChange={(x) => set({ title: x.target.value })}
+        aria-invalid={needTitle}
+        aria-describedby={needTitle ? 'event-title-err' : undefined}
+        onChange={(x) => { set({ title: x.target.value }); if (x.target.value.trim()) setNeedTitle(false); }}
         onKeyDown={(x) => { if (x.key === 'Enter' && !x.nativeEvent.isComposing) { x.preventDefault(); void save(); } }}
         className="h-10 w-full rounded-lg border border-line bg-panel px-3 text-[15px] font-medium text-ink outline-none focus:border-accent"
       />
+      {needTitle && <p id="event-title-err" role="alert" className="mt-1.5 text-[15px] text-danger">필수 항목입니다</p>}
       {e.external && (
         <p className="mt-1.5 text-[12px] text-ink-3">{e.external.provider === 'google' ? '구글 캘린더' : '아웃룩 캘린더'}와 연결된 일정 · 고치거나 지우면 그쪽에도 반영됩니다</p>
       )}

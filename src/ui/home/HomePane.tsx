@@ -7,14 +7,14 @@ import { tagChipStyle } from '../tagStyle';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
-  ArrowDown, ArrowUp, BookOpen, CalendarDays, CheckCircle2, ChevronRight, Columns2, FileText, Hash, Image as ImageIcon, LayoutTemplate, NotebookPen, Paperclip, Pin, Plus,
-  Search, Settings2, Square, Star, StickyNote, Sun, X,
+  ArrowDown, ArrowUp, CircleX, FilePlus2, LayoutGrid, Pencil, BookOpen, CheckCircle2, ChevronRight, FileText, Hash, Image as ImageIcon, NotebookPen, Paperclip, Plus,
+  Search,
 } from 'lucide-react';
 import { db } from '../../db/db';
 import { repo } from '../../db/repo';
 import type { CalEvent, Note, Shortcut, Task } from '../../core/types';
 import {
-  WIDGET_INFO, WIDGET_ORDER, addWidget, canAdd, greeting, moveWidget, normalizeLayout, patchWidget, removeWidget, scratchToDoc, type HomeLayout, type Widget,
+  WIDGET_INFO, WIDGET_ORDER, addWidget, canAdd, moveWidget, moveWidgetTo, DEFAULT_LAYOUT, normalizeLayout, patchWidget, removeWidget, scratchToDoc, type HomeLayout, type Widget,
   HOME_BACKGROUNDS,
   homeBackground,
   setBackground,
@@ -28,6 +28,7 @@ import { TaskRow } from '../planner/TaskRow';
 import { usePlanner } from '../planner/Planner';
 import { taskCounts } from '../NoteList';
 import { TemplatePicker } from '../templates/TemplatePicker';
+import { Inspiration } from './Inspiration';
 
 export interface HomeActions {
   openNote(guid: string): void;
@@ -35,107 +36,153 @@ export interface HomeActions {
   newNote(): void;
   openDaily(): void;
   newFromTemplate(): void;
+  /** 기본 템플릿으로 바로 새 노트 */
+  useTemplate(id: string): void;
 }
 
-const WEEK = ['일', '월', '화', '수', '목', '금', '토'];
 
 export function HomePane({ actions }: { actions: HomeActions }) {
   const pref = useLiveQuery(() => db.prefs.get(PREF_GUIDS.home), []);
   const layout = useMemo(() => normalizeLayout(pref?.value), [pref]);
-  const [editing, setEditing] = useState(false);
+  // 꾸미기: 들어갈 때 배치를 기억해 두었다가 '취소'면 되돌린다
+  const [editing, setEditing] = useState<HomeLayout | null>(null);
+  const [drag, setDrag] = useState<string | null>(null);
   const safe = useSafe();
   const save = (l: HomeLayout) => safe(() => repo.setPref('home', l));
-  const now = new Date();
   const bg = homeBackground(layout.background);
+  const edit = !!editing;
 
   return (
-    <div className="relative flex min-w-0 flex-1 flex-col overflow-y-auto bg-editor">
+    <div className="flex min-w-0 flex-1 overflow-hidden bg-panel">
+    <div className="relative flex min-w-0 flex-1 flex-col overflow-y-auto">
       {bg && <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-[180px]" style={{ background: bg.css }} />}
-      <div className="relative mx-auto w-full max-w-[1280px] px-8 pb-16 pt-7 max-md:px-4">
-        <header className={`mb-6 flex flex-wrap items-end gap-3 ${bg ? 'min-h-[120px] rounded-xl' : ''}`}>
-          <div className="min-w-0 flex-1 basis-60">
-            <div className={`text-[13px] ${bg ? 'text-white/90 [text-shadow:0_1px_2px_rgba(0,0,0,.35)]' : 'text-ink-2'}`}>{now.getFullYear()}년 {now.getMonth() + 1}월 {now.getDate()}일 {WEEK[now.getDay()]}요일</div>
-            <h1 className={`text-[28px] font-semibold tracking-tight ${bg ? 'text-white [text-shadow:0_1px_3px_rgba(0,0,0,.4)]' : 'text-ink'}`}>{greeting(now)}</h1>
+      <div className="relative w-full px-6 pb-16 pt-6 max-md:px-4">
+        {/* 꾸미는 중: Evernote '홈 사용자 지정' 막대 (취소 · 완료) */}
+        {editing && (
+          <div role="region" aria-label="홈 꾸미기" className="mb-6 flex items-center gap-3 rounded-lg border border-accent/60 bg-accent/15 px-4 py-3 text-[14px]">
+            <span className="font-semibold text-ink">홈 꾸미기</span>
+            <span className="min-w-0 flex-1 text-ink-2">위젯을 원하는 곳으로 끌어다 놓고, 크기를 고르세요.</span>
+            <button onClick={() => { void save(editing); setEditing(null); }} className="h-8 rounded-md px-3 font-medium text-accent hover:bg-accent/10">취소</button>
+            <button onClick={() => setEditing(null)} className="h-8 rounded-md bg-accent px-3.5 font-semibold text-white">완료</button>
           </div>
-          <button onClick={actions.openDaily} className="flex h-9 items-center gap-1.5 rounded-full border border-line bg-editor px-3.5 text-[13px] font-medium text-ink hover:bg-surface"><Sun size={15} /> 오늘 노트</button>
-          <button onClick={actions.newFromTemplate} className="flex h-9 items-center gap-1.5 rounded-full border border-line bg-editor px-3.5 text-[13px] font-medium text-ink hover:bg-surface"><LayoutTemplate size={15} /> 템플릿</button>
-          <button onClick={() => setEditing((e) => !e)} aria-pressed={editing} className={`flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-semibold ${editing ? 'bg-accent text-white' : 'bg-primary text-on-primary'}`}>
-            <Settings2 size={15} /> {editing ? '꾸미기 끝' : '꾸미기'}
-          </button>
+        )}
+        {/* Evernote 홈처럼: 왼쪽 '홈' 제목, 오른쪽 둥근 연필(꾸미기) */}
+        <header className={`mb-8 flex items-center gap-3 ${bg ? 'min-h-[120px] items-end' : ''}`}>
+          <h1 className={`min-w-0 flex-1 text-[22px] font-bold leading-[30px] ${bg ? 'text-white [text-shadow:0_1px_3px_rgba(0,0,0,.4)]' : 'text-ink'}`}>홈</h1>
+          {!edit && <button onClick={() => setEditing(layout)} title="홈 꾸미기" aria-label="홈 꾸미기" className="flex h-10 w-10 items-center justify-center rounded-full border border-line/80 bg-panel text-ink hover:bg-surface"><Pencil size={17} /></button>}
         </header>
 
-        {editing && (
-          <div className="mb-5 rounded-xl border border-dashed border-line bg-panel p-4">
-            <div className="mb-2 text-[13px] font-semibold text-ink">위젯 추가</div>
-            <div className="flex flex-wrap gap-2">
-              {WIDGET_ORDER.map((t) => (
-                <button key={t} disabled={!canAdd(layout, t)} onClick={() => void save(addWidget(layout, t))} title={WIDGET_INFO[t].description}
-                  className="flex h-8 items-center gap-1.5 rounded-full border border-line px-3 text-[13px] text-ink hover:bg-surface disabled:cursor-default disabled:opacity-40">
-                  <Plus size={13} /> {WIDGET_INFO[t].label}
-                </button>
-              ))}
-            </div>
-            <div className="mb-2 mt-4 text-[13px] font-semibold text-ink">배경</div>
-            <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="홈 배경">
-              <button role="radio" aria-checked={!bg} onClick={() => void save(setBackground(layout, null))} className={`h-10 w-16 rounded-lg border text-[12px] text-ink-2 ${!bg ? 'ring-2 ring-primary' : 'border-line'}`}>없음</button>
-              {HOME_BACKGROUNDS.map((b) => (
-                <button key={b.id} role="radio" aria-checked={bg?.id === b.id} title={b.label} aria-label={b.label} onClick={() => void save(setBackground(layout, b.id))}
-                  className={`h-10 w-16 rounded-lg border border-line ${bg?.id === b.id ? 'ring-2 ring-primary' : ''}`} style={{ background: b.css }} />
-              ))}
-            </div>
-            <p className="mt-2 text-[12px] text-ink-3">위젯 위의 화살표로 순서를, 칸 아이콘으로 너비를 바꿉니다. 배치는 다른 기기에도 똑같이 보입니다.</p>
-          </div>
+        {!edit && <Inspiration onUse={actions.useTemplate} />}
+
+        {layout.widgets.length === 0 && !edit && (
+          <div className="rounded-xl border border-dashed border-line p-10 text-center text-[14px] text-ink-3">위젯이 없습니다. 오른쪽 위 연필 단추로 추가하세요.</div>
         )}
 
-        {layout.widgets.length === 0 && !editing && (
-          <div className="rounded-xl border border-dashed border-line p-10 text-center text-[14px] text-ink-3">위젯이 없습니다. '꾸미기'에서 추가하세요.</div>
-        )}
-
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3">
+        <div className="grid max-w-[1640px] grid-cols-1 gap-x-6 gap-y-10 md:grid-cols-[repeat(auto-fill,minmax(340px,1fr))]">
           {layout.widgets.map((w, i) => (
             <Card
               key={w.id}
               widget={w}
-              editing={editing}
+              editing={edit}
               first={i === 0}
               last={i === layout.widgets.length - 1}
+              dragging={drag === w.id}
+              onDragStart={() => setDrag(w.id)}
+              onDragEnd={() => setDrag(null)}
+              onDropHere={() => { if (drag && drag !== w.id) void save(moveWidgetTo(layout, drag, i)); setDrag(null); }}
               onMove={(d) => void save(moveWidget(layout, w.id, d))}
               onRemove={() => void save(removeWidget(layout, w.id))}
-              onWide={() => void save(patchWidget(layout, w.id, { wide: !w.wide }))}
+              onWide={(wide) => void save(patchWidget(layout, w.id, { wide }))}
             >
-              <WidgetBody widget={w} actions={actions} onPatch={(p) => void save(patchWidget(layout, w.id, p))} />
+              <WidgetBody widget={w} actions={actions} onPatch={(p) => void save(patchWidget(layout, w.id, p))} editing={edit} />
             </Card>
           ))}
+          {edit && (
+            <div onDragOver={(e) => e.preventDefault()} onDrop={() => { if (drag) void save(moveWidgetTo(layout, drag, layout.widgets.length)); setDrag(null); }}
+              className="flex h-[295px] flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-line text-center text-[14px] font-medium text-ink-2">
+              <LayoutGrid size={28} className="text-ink-3" />
+              여기로 위젯을 끌어다 놓거나<br />오른쪽 목록에서 고르세요
+            </div>
+          )}
         </div>
       </div>
+    </div>
+    {/* 꾸미는 중: 오른쪽 '배경 · 사용 가능한 위젯' 칸 */}
+    {editing && (
+      <aside aria-label="사용 가능한 위젯" className="flex w-[200px] shrink-0 flex-col overflow-y-auto border-l border-line/70 bg-panel px-3 py-4">
+        <div className="mb-2 text-[14px] font-semibold text-ink">배경</div>
+        <div className="mb-5 grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="홈 배경">
+          <button role="radio" aria-checked={!bg} onClick={() => void save(setBackground(layout, null))} className={`h-9 rounded-md border text-[11px] text-ink-2 ${!bg ? 'border-accent ring-1 ring-accent' : 'border-line'}`}>없음</button>
+          {HOME_BACKGROUNDS.map((b) => (
+            <button key={b.id} role="radio" aria-checked={bg?.id === b.id} title={b.label} aria-label={b.label} onClick={() => void save(setBackground(layout, b.id))}
+              className={`h-9 rounded-md border border-line ${bg?.id === b.id ? 'ring-1 ring-accent' : ''}`} style={{ background: b.css }} />
+          ))}
+        </div>
+        <div className="mb-2 flex items-center">
+          <span className="flex-1 text-[14px] font-semibold text-ink">사용 가능한 위젯</span>
+          <button onClick={() => void save({ ...DEFAULT_LAYOUT, background: layout.background })} className="text-[12px] text-ink-2 hover:text-ink">처음대로</button>
+        </div>
+        <div className="flex flex-col gap-2">
+          {WIDGET_ORDER.filter((t) => canAdd(layout, t)).map((t) => (
+            <button key={t} onClick={() => void save(addWidget(layout, t))} title={WIDGET_INFO[t].description} aria-label={`${WIDGET_INFO[t].label} 위젯 추가`}
+              className="group flex flex-col overflow-hidden rounded-lg border border-line/80 bg-editor text-left hover:border-accent">
+              <WidgetPreview type={t} />
+              <span className="border-t border-line/60 px-2.5 py-1.5 text-center text-[13px] font-medium text-ink">{WIDGET_INFO[t].label}</span>
+            </button>
+          ))}
+          {WIDGET_ORDER.every((t) => !canAdd(layout, t)) && <p className="text-[12px] text-ink-3">모든 위젯을 쓰고 있습니다.</p>}
+        </div>
+      </aside>
+    )}
     </div>
   );
 }
 
-const ICONS: Record<Widget['type'], ReactNode> = {
-  notes: <FileText size={15} />, scratch: <StickyNote size={15} />, daily: <Sun size={15} />, pinned: <Pin size={15} />, tasks: <CheckCircle2 size={15} />,
-  calendar: <CalendarDays size={15} />, shortcuts: <Star size={15} />, tags: <Hash size={15} />, notebooks: <BookOpen size={15} />, captured: <Paperclip size={15} />, filtered: <Search size={15} />,
-};
+/** 위젯 목록의 작은 미리보기 (선만으로 모양을 보여 준다) */
+function WidgetPreview({ type }: { type: Widget['type'] }) {
+  const bar = (w: string, key?: number) => <span key={key} className="block h-1 rounded-full bg-ink-3/50" style={{ width: w }} />;
+  return (
+    <span aria-hidden className="flex h-[64px] flex-col justify-center gap-1.5 px-3">
+      {type === 'scratch' ? <span className="h-full rounded bg-scratch" />
+        : type === 'notes' ? <span className="flex h-full gap-1">{[0, 1, 2].map((i) => <span key={i} className="flex-1 rounded border border-line/70 p-1">{bar('70%')}</span>)}</span>
+        : type === 'tasks' ? [0, 1, 2].map((i) => <span key={i} className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full border border-ink-3" />{bar(`${70 - i * 15}%`)}</span>)
+        : type === 'calendar' ? <span className="grid h-full grid-cols-7 gap-0.5">{Array.from({ length: 14 }, (_, i) => <span key={i} className="rounded-sm bg-ink-3/25" />)}</span>
+        : [0, 1, 2].map((i) => bar(`${85 - i * 20}%`, i))}
+    </span>
+  );
+}
 
-function Card({ widget, editing, first, last, onMove, onRemove, onWide, children }: {
-  widget: Widget; editing: boolean; first: boolean; last: boolean; onMove(d: number): void; onRemove(): void; onWide(): void; children: ReactNode;
+/** 노트·스크래치 패드는 Evernote처럼 상자 없이, 나머지는 테두리 상자 안에 */
+const BARE = new Set<Widget['type']>(['notes', 'scratch']);
+
+function Card({ widget, editing, first, last, dragging, onDragStart, onDragEnd, onDropHere, onMove, onRemove, onWide, children }: {
+  widget: Widget; editing: boolean; first: boolean; last: boolean; dragging: boolean;
+  onDragStart(): void; onDragEnd(): void; onDropHere(): void; onMove(d: number): void; onRemove(): void; onWide(wide: boolean): void; children: ReactNode;
 }) {
   const title = widget.type === 'filtered' ? widget.name || WIDGET_INFO.filtered.label : WIDGET_INFO[widget.type].label;
+  const bare = BARE.has(widget.type);
   return (
-    <section aria-label={title} className={`flex h-[320px] flex-col rounded-xl border bg-panel ${editing ? 'border-dashed border-accent/60' : 'border-line'} ${widget.wide ? 'md:col-span-2' : ''}`}>
-      <div className="flex h-11 shrink-0 items-center gap-2 border-b border-line px-4">
-        <span className="text-ink-2">{ICONS[widget.type]}</span>
-        <h2 className="flex-1 truncate text-[14px] font-semibold text-ink">{title}</h2>
+    <section aria-label={title} draggable={editing} onDragStart={editing ? onDragStart : undefined} onDragEnd={onDragEnd}
+      onDragOver={editing ? (e) => e.preventDefault() : undefined} onDrop={editing ? onDropHere : undefined}
+      className={`flex min-w-0 flex-col ${editing ? `cursor-grab rounded-lg ${dragging ? 'opacity-40' : ''}` : ''} ${widget.wide ? 'md:col-span-2' : ''}`}>
+      <div className="mb-3 flex h-7 shrink-0 items-center gap-2">
+        <h2 className="flex-1 truncate text-[15px] font-semibold text-ink">{title}</h2>
         {editing && (
           <div className="flex items-center gap-0.5">
             <IconBtn label="앞으로" disabled={first} onClick={() => onMove(-1)}><ArrowUp size={14} /></IconBtn>
             <IconBtn label="뒤로" disabled={last} onClick={() => onMove(1)}><ArrowDown size={14} /></IconBtn>
-            <IconBtn label={widget.wide ? '좁게' : '넓게'} onClick={onWide}>{widget.wide ? <Square size={14} /> : <Columns2 size={14} />}</IconBtn>
-            <IconBtn label="위젯 빼기" onClick={onRemove}><X size={14} /></IconBtn>
+            <IconBtn label="위젯 빼기" onClick={onRemove}><CircleX size={16} /></IconBtn>
           </div>
         )}
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
+      <div className={`relative h-[256px] min-h-0 ${bare ? '' : 'overflow-y-auto rounded-lg border border-line/80 bg-panel'} ${editing && widget.type !== 'scratch' ? 'pointer-events-none select-none' : ''}`}>{children}</div>
+      {editing && (
+        <div className="mt-2 flex items-center justify-center gap-2 rounded-md bg-editor py-1.5 text-[13px] text-ink-2" role="radiogroup" aria-label={`${title} 위젯 크기`}>
+          위젯 크기
+          <button role="radio" aria-checked={!widget.wide} aria-label="보통" title="보통" onClick={() => onWide(false)} className={`h-6 w-8 rounded border ${!widget.wide ? 'border-accent bg-accent/20' : 'border-line bg-surface'}`} />
+          <button role="radio" aria-checked={!!widget.wide} aria-label="넓게" title="넓게" onClick={() => onWide(true)} className={`h-6 w-14 rounded border ${widget.wide ? 'border-accent bg-accent/20' : 'border-line bg-surface'}`} />
+        </div>
+      )}
     </section>
   );
 }
@@ -148,10 +195,10 @@ function IconBtn({ label, onClick, disabled, children }: { label: string; onClic
   );
 }
 
-function WidgetBody({ widget, actions, onPatch }: { widget: Widget; actions: HomeActions; onPatch(p: Partial<Widget>): void }) {
+function WidgetBody({ widget, actions, onPatch, editing }: { widget: Widget; actions: HomeActions; onPatch(p: Partial<Widget>): void; editing?: boolean }) {
   switch (widget.type) {
     case 'notes': return <NotesWidget actions={actions} wide={!!widget.wide} />;
-    case 'scratch': return <ScratchWidget actions={actions} />;
+    case 'scratch': return <ScratchWidget actions={actions} editing={editing} />;
     case 'daily': return <DailyWidget actions={actions} />;
     case 'pinned': return <PinnedWidget widget={widget} actions={actions} onPatch={onPatch} />;
     case 'tasks': return <TasksWidget actions={actions} />;
@@ -182,33 +229,54 @@ function NoteLine({ note, onOpen, meta }: { note: Note; onOpen(): void; meta?: R
   );
 }
 
-// ── 노트: 최근 고친 / 최근 만든 ──
+// ── 노트: 세로 카드 한 줄 + '새 노트 만들기' 카드 (Evernote 홈) ──
 function NotesWidget({ actions, wide }: { actions: HomeActions; wide: boolean }) {
   const [tab, setTab] = useState<'updated' | 'created'>('updated');
   const notes = useActiveNotes();
-  const list = [...notes].sort((a, b) => b[tab] - a[tab]).slice(0, wide ? 12 : 8);
+  const books = useLiveQuery(() => db.notebooks.toArray(), []) ?? [];
+  const tasks = useLiveQuery(() => db.tasks.filter((t) => !!t.noteGuid).toArray(), []) ?? [];
+  const counts = useMemo(() => taskCounts(tasks), [tasks]);
+  const nbName = (g: string) => books.find((b) => b.guid === g)?.name ?? '';
+  const list = [...notes].sort((a, b) => b[tab] - a[tab]).slice(0, wide ? 12 : 6);
   return (
-    <div className="flex h-full flex-col">
-      <div className="flex gap-1 px-3 pt-2">
+    <div className="relative h-full">
+      <div className="absolute -top-10 right-0 flex gap-0.5" role="group" aria-label="노트 순서">
         {(['updated', 'created'] as const).map((t) => (
-          <button key={t} onClick={() => setTab(t)} aria-pressed={tab === t} className={`h-7 rounded-full px-3 text-[12px] font-medium ${tab === t ? 'bg-surface text-ink' : 'text-ink-2 hover:text-ink'}`}>{t === 'updated' ? '최근 고친' : '최근 만든'}</button>
+          <button key={t} onClick={() => setTab(t)} aria-pressed={tab === t} className={`h-7 rounded-md px-2.5 text-[13px] font-medium ${tab === t ? 'bg-surface text-ink' : 'text-ink-2 hover:text-ink'}`}>{t === 'updated' ? '최근 고친' : '최근 만든'}</button>
         ))}
-        <span className="flex-1" />
-        <button onClick={actions.newNote} className="flex h-7 items-center gap-1 rounded-full px-2.5 text-[12px] font-medium text-link hover:bg-surface"><Plus size={13} /> 새 노트</button>
       </div>
-      {list.length === 0 ? <Empty>아직 노트가 없습니다</Empty> : (
-        <div className={`flex-1 overflow-y-auto p-1.5 ${wide ? 'grid grid-cols-1 content-start gap-x-2 lg:grid-cols-2' : ''}`}>
-          {list.map((n) => <NoteLine key={n.guid} note={n} onOpen={() => actions.openNote(n.guid)} meta={relTime(n[tab])} />)}
-        </div>
-      )}
+      <div className="flex h-full gap-2.5 overflow-x-auto pb-1">
+        {list.map((n) => {
+          const c = counts.get(n.guid);
+          return (
+            <button key={n.guid} onClick={() => actions.openNote(n.guid)}
+              className="flex h-full w-[170px] shrink-0 flex-col rounded-lg bg-editor px-4 pb-3.5 pt-4 text-left shadow-[0_0_0_1px_rgba(0,0,0,.06)] transition hover:shadow-[0_0_0_1px_var(--line)]">
+              <span className="truncate text-[13px] text-ink-2">{nbName(n.notebookGuid)}</span>
+              <span className="mt-1 line-clamp-2 text-[14px] font-semibold leading-5 text-ink">{n.title || '제목 없음'}</span>
+              <span className="mt-1.5 line-clamp-6 flex-1 text-[13px] leading-5 text-ink-2">{n.contentText?.slice(0, 240)}</span>
+              {c && c.open + c.done > 0 && (
+                <span className="mt-1.5 flex w-fit items-center gap-1 rounded-full bg-task/15 px-1.5 py-0.5 text-[11px] font-medium text-task"><CheckCircle2 size={11} /> {c.done}/{c.open + c.done}</span>
+              )}
+              <span className="mt-2 text-[12px] text-ink-2">{relTime(n[tab])}</span>
+            </button>
+          );
+        })}
+        <button onClick={actions.newNote} className="flex h-full w-[166px] shrink-0 flex-col items-center justify-center gap-3 rounded-lg bg-editor text-[14px] font-semibold text-ink shadow-[0_0_0_1px_rgba(0,0,0,.06)] hover:shadow-[0_0_0_1px_var(--line)]">
+          <span className="flex h-10 w-10 items-center justify-center rounded-full bg-primary text-on-primary"><FilePlus2 size={19} /></span>
+          새 노트 만들기
+        </button>
+      </div>
     </div>
   );
 }
 
 // ── 스크래치 패드: 바로 적는 메모, 노트로 바꾸기 ──
-function ScratchWidget({ actions }: { actions: HomeActions }) {
+const SCRATCH_COLORS: [string, string][] = [['yellow', '노랑'], ['blue', '파랑'], ['red', '빨강'], ['green', '초록']];
+
+function ScratchWidget({ actions, editing }: { actions: HomeActions; editing?: boolean }) {
   const pref = useLiveQuery(() => db.prefs.get(PREF_GUIDS.scratch), []);
   const stored = ((pref?.value as { text?: string } | undefined)?.text ?? '') as string;
+  const color = ((pref?.value as { color?: string } | undefined)?.color ?? 'yellow') as string;
   const [text, setText] = useState(stored);
   const editingRef = useRef(false);
   const timer = useRef<number>(undefined);
@@ -216,7 +284,7 @@ function ScratchWidget({ actions }: { actions: HomeActions }) {
   const { toast } = useDialogs();
   // 다른 기기에서 고친 것: 여기서 쓰는 중이 아닐 때만 반영
   useEffect(() => { if (!editingRef.current) setText(stored); }, [stored]);
-  const saveNow = (v: string) => { clearTimeout(timer.current); editingRef.current = false; return safe(() => repo.setPref('scratch', { text: v })); };
+  const saveNow = (v: string) => { clearTimeout(timer.current); editingRef.current = false; return safe(() => repo.setPref('scratch', { text: v, color })); };
   const change = (v: string) => {
     setText(v);
     editingRef.current = true;
@@ -234,18 +302,28 @@ function ScratchWidget({ actions }: { actions: HomeActions }) {
     toast('스크래치 패드를 노트로 만들었습니다.', { label: '열기', run: () => actions.openNote(n.guid) });
   };
   return (
-    <div className="flex h-full flex-col p-3">
-      <textarea
+    <div className={`flex h-full flex-col rounded-lg p-4 sn-scratch-${color}`}>
+      {editing && (
+        <div role="radiogroup" aria-label="스크래치 패드 색" className="mb-2 flex items-center gap-2 text-[13px] text-ink-2">
+          색
+          {SCRATCH_COLORS.map(([id, label]) => (
+            <button key={id} role="radio" aria-checked={color === id} aria-label={label} title={label}
+              onClick={() => void safe(() => repo.setPref('scratch', { text, color: id }))}
+              className={`h-5 w-5 rounded-full sn-scratch-${id} ${color === id ? 'ring-2 ring-ink' : 'ring-1 ring-line'}`} />
+          ))}
+        </div>
+      )}
+      <textarea readOnly={editing}
         value={text}
         onChange={(e) => change(e.target.value)}
         onBlur={() => { if (editingRef.current) void saveNow(text); }}
-        placeholder="떠오르는 것을 바로 적어 두세요. 첫 줄은 노트 제목이 됩니다."
+        placeholder="적어 보세요… (첫 줄은 노트 제목이 됩니다)"
         aria-label="스크래치 패드 내용"
-        className="min-h-0 flex-1 resize-none rounded-lg bg-editor p-3 text-[14px] leading-6 text-ink outline-none placeholder:text-ink-3 focus:ring-1 focus:ring-accent"
+        className="min-h-0 flex-1 resize-none bg-transparent text-[14px] leading-6 text-ink outline-none placeholder:text-ink/45"
       />
-      <div className="mt-2 flex items-center gap-2">
+      <div className={`mt-2 flex items-center gap-2 ${text ? '' : 'hidden'}`}>
         <span className="flex-1 text-[12px] text-ink-3">{text.length ? `${text.length.toLocaleString('ko-KR')}자` : ''}</span>
-        <button disabled={!text} onClick={async () => { await saveNow(''); setText(''); }} className="h-8 rounded-full px-3 text-[13px] text-ink-2 hover:bg-surface disabled:opacity-40">지우기</button>
+        <button disabled={!text} onClick={async () => { await saveNow(''); setText(''); }} className="h-8 rounded-full px-3 text-[13px] text-ink-2 hover:bg-black/15 disabled:opacity-40">지우기</button>
         <button disabled={!text.trim()} onClick={toNote} className="h-8 rounded-full bg-primary px-3.5 text-[13px] font-semibold text-on-primary disabled:opacity-40">노트로 만들기</button>
       </div>
     </div>

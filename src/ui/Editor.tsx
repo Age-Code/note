@@ -41,6 +41,7 @@ import { CommentsPanel, selectedQuote, useComments } from './CommentsPanel';
 import { useAi } from './ai/AiContext';
 import { AiEditPanel } from './ai/AiEditPanel';
 import { RecorderBar, canRecord } from './ai/Recorder';
+import { takeNoteIntent } from './noteIntent';
 import type { AiAction } from '../core/ai';
 import { encryptSelection, insertMath, insertToggle, richExtensions, type NoteRef, type Person, type RichOptions } from './editorKit';
 import { noteLinkGuids } from '../core/content';
@@ -354,6 +355,15 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
   const editorRef = useRef<TEditor | null>(null);
   editorRef.current = editor;
   useEffect(() => { if (editor && editor.isEditable !== canEdit) editor.setEditable(canEdit); }, [editor, canEdit]);
+  // '새로 만들기' 메뉴에서 고른 음성 메모·사진·파일·스케치를 새 노트가 열리자마자 실행
+  useEffect(() => {
+    if (!editor || !canEdit) return;
+    const k = takeNoteIntent(note.guid);
+    if (k === 'record') setRecording(true);
+    else if (k === 'image') attach(editor, 'image/*');
+    else if (k === 'file') attach(editor);
+    else if (k === 'sketch') void insertSketch(editor, myFiles, (m) => toast(m));
+  }, [editor, note.guid]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ⌘F / Ctrl+F 노트 안 찾기 · ⌥⌘F / Ctrl+H 바꾸기
   const onFindKeys = (e: React.KeyboardEvent) => {

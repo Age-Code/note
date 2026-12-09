@@ -40,6 +40,7 @@ import { CalendarPane } from './ui/planner/CalendarPane';
 import { useAlerts } from './ui/planner/alerts';
 import { HomePane } from './ui/home/HomePane';
 import { TemplatesPane } from './ui/templates/TemplatesPane';
+import { setNoteIntent } from './ui/noteIntent';
 import { FilesPane } from './ui/FilesPane';
 import { TwoFactorPrompt } from './ui/TwoFactor';
 import { TemplatePicker } from './ui/templates/TemplatePicker';
@@ -234,7 +235,21 @@ function Splash() {
   );
 }
 
-function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): void; account: Account }) {
+function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggleTheme(): void; account: Account }) {
+  // '시스템 설정 따르기': 켜 두면 OS 밝기가 바뀔 때 테마를 따라 바꾼다. 직접 고르면 꺼진다
+  const [followSystem, setFollowSystem] = useStored('themeSystem', false);
+  const [sysLight, setSysLight] = useState(() => !!window.matchMedia?.('(prefers-color-scheme: light)').matches);
+  useEffect(() => {
+    const mq = window.matchMedia?.('(prefers-color-scheme: light)');
+    if (!mq) return;
+    const on = () => setSysLight(mq.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+  useEffect(() => {
+    if (followSystem && (sysLight ? 'light' : 'dark') !== theme) flipTheme();
+  }, [followSystem, sysLight, theme]); // eslint-disable-line react-hooks/exhaustive-deps
+  const toggleTheme = () => { setFollowSystem(false); flipTheme(); };
   // 탭: 데스크톱은 여러 개(탭 바, 다시 열면 복원), 웹은 늘 하나라서 예전과 같다
   const [tabs, setTabs] = useState<TabsState>(() => (isDesktop ? parseTabs(load('tabs', null)) : initialTabs()));
   useEffect(() => { if (isDesktop) localStorage.setItem('sn.tabs', JSON.stringify(tabs)); }, [tabs]);
@@ -389,6 +404,7 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
     if (view.type !== 'notebook' && view.type !== 'all') setViewRaw({ type: 'all' });
     setFreshGuid(n.guid);
     setSelected(n.guid);
+    return n;
   };
 
   // 템플릿: 고르기 창(새 노트 / 빈 노트에 채우기)
@@ -535,6 +551,13 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
       onNewEvent={() => { if (asDrawer) setDrawer(false); planner.current?.newEvent(); }}
       onNewFromTemplate={() => { if (asDrawer) setDrawer(false); setPicker(true); }}
       onDaily={() => { if (asDrawer) setDrawer(false); void openDaily(); }}
+      onNewWith={(kind) => { if (asDrawer) setDrawer(false); void newNote().then((n) => setNoteIntent(n.guid, kind)); }}
+      onNewTemplate={async () => {
+        if (asDrawer) setDrawer(false);
+        const t = await safeRun(() => repo.createTemplate());
+        if (t) { localStorage.setItem('sn.templates.sel', t.guid); setView({ type: 'templates' }); }
+      }}
+      onAiPrompt={() => { if (asDrawer) setDrawer(false); if (user) setAssistantOpen(true); else setPrefsOpen('ai'); }}
       extras={{ theme, toggleTheme, onPrefs: (t) => setPrefsOpen(t ?? 'app'), newsDot: appSettings.seenWhatsNew !== LATEST_RELEASE, onSettings: isDesktop ? () => setSettingsOpen(true) : undefined }}
       account={account} query={query} setQuery={setQuery}
       onCollapse={() => (asDrawer ? setDrawer(false) : setCollapsed(true))}
@@ -621,7 +644,7 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
           ) : view.type === 'calendar' ? (
             <CalendarPane />
           ) : view.type === 'home' ? (
-            <HomePane actions={{ openNote, setView, newNote: () => void newNote(), openDaily: () => void openDaily(), newFromTemplate: () => setPicker(true) }} />
+            <HomePane actions={{ openNote, setView, newNote: () => void newNote(), openDaily: () => void openDaily(), newFromTemplate: () => setPicker(true), useTemplate: (id) => void newFromTemplate(id) }} />
           ) : view.type === 'files' ? (
             <FilesPane onOpenNote={openNote} />
           ) : view.type === 'notebooks' ? (
@@ -636,7 +659,7 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
       {assistantOpen && user && !narrow && <AssistantPanel docked key={askText ?? ''} initial={askText} noteGuid={selected} onOpenNote={openNote} onClose={() => { setAssistantOpen(false); setAskText(undefined); }} />}
     </div>
       {settingsOpen && <DesktopSettings onClose={() => setSettingsOpen(false)} />}
-      {prefsOpen && <SettingsDialog initial={prefsOpen} appearance={{ theme, setTheme: (t) => { if (t !== theme) toggleTheme(); } }} onClose={() => setPrefsOpen(null)} />}
+      {prefsOpen && <SettingsDialog initial={prefsOpen} email={user?.email ?? null} appearance={{ theme, system: followSystem, setSystem: setFollowSystem, setTheme: (t) => { setFollowSystem(false); if (t !== theme) flipTheme(); } }} onClose={() => setPrefsOpen(null)} />}
       {assistantOpen && user && narrow && <AssistantPanel key={askText ?? ''} initial={askText} noteGuid={selected} onOpenNote={openNote} onClose={() => { setAssistantOpen(false); setAskText(undefined); }} />}
       {searchOpen && (
         <SearchDialog initial={query} shared={!!user} onClose={() => setSearchOpen(false)} actions={{
