@@ -39,6 +39,8 @@ export interface NoteAttributes {
   lastEditedBy?: string;
   /** 편집 보호 — 실수로 고치지 않게 열 때 읽기 전용 (Evernote 'Edit protection') */
   editProtected?: boolean;
+  /** 목록 맨 위에 고정한 때 (Evernote 'Pin to top') */
+  pinned?: Timestamp;
 }
 
 export interface Note extends SyncFields {
