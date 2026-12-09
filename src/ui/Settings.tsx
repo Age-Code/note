@@ -24,6 +24,17 @@ import { AppLockDialog } from './AppLock';
 import { CalendarConnect } from './planner/CalendarConnect';
 import { sendPasswordReset, authMessage } from '../db/auth';
 
+/** 단축키를 키 하나씩 작은 상자로 (Evernote 단축키 목록처럼) */
+function Keys({ combo }: { combo: string }) {
+  if (!combo || combo === '끔') return <span className="px-1 text-[12px] text-ink-3">끔</span>;
+  const parts = combo.includes('+') ? combo.split('+') : [...combo.matchAll(/[⌘⌥⇧⌃]|[^⌘⌥⇧⌃]+/g)].map((m) => m[0]);
+  return (
+    <span className="inline-flex items-center gap-1">
+      {parts.filter(Boolean).map((k, i) => <kbd key={i} className="min-w-[22px] rounded border border-line bg-surface px-1.5 py-px text-center font-sans text-[11px] font-semibold text-ink">{k}</kbd>)}
+    </span>
+  );
+}
+
 /** 앱을 열 때 처음 화면 (이 기기에만) — Evernote '새 탭을 열 때' */
 function StartViewSection() {
   const [v, setV] = useState<string>(() => { try { return JSON.parse(localStorage.getItem('sn.startView') ?? '"home"'); } catch { return 'home'; } });
@@ -348,8 +359,8 @@ export function SettingsDialog({ onClose, initial = 'app', appearance, email }: 
                                 <button
                                   aria-label={`${d.label} 단축키 바꾸기`}
                                   onClick={() => setRecording(d.id)}
-                                  className={`min-w-[96px] rounded-md border px-2 py-1 font-mono text-[12px] ${recording === d.id ? 'border-accent text-accent' : clash.has(d.id) ? 'border-danger text-danger' : 'border-line text-ink'}`}
-                                >{recording === d.id ? '누르세요…' : showCombo(keys[d.id], isMac)}</button>
+                                  className={`inline-flex min-h-7 items-center gap-1 rounded-md px-1 py-0.5 hover:bg-surface ${recording === d.id ? 'text-accent ring-1 ring-accent' : clash.has(d.id) ? 'text-danger ring-1 ring-danger' : 'text-ink'}`}
+                                >{recording === d.id ? <span className="px-1 text-[12px]">누르세요…</span> : <Keys combo={showCombo(keys[d.id], isMac)} />}</button>
                               </td>
                             </tr>
                           ))}
@@ -361,7 +372,7 @@ export function SettingsDialog({ onClose, initial = 'app', appearance, email }: 
                       <table className="w-full text-[13px]">
                         <tbody>
                           {EDITOR_SHORTCUTS.map(([label, combo]) => (
-                            <tr key={label} className="border-b border-line/60 last:border-0"><td className="py-2">{label}</td><td className="py-2 text-right font-mono text-[12px] text-ink-2">{combo.replace(/Mod/g, isMac ? '⌘' : 'Ctrl').replace(/Alt/g, isMac ? '⌥' : 'Alt').replace(/Shift/g, isMac ? '⇧' : 'Shift')}</td></tr>
+                            <tr key={label} className="border-b border-line/60 last:border-0"><td className="py-2">{label}</td><td className="py-2 text-right"><Keys combo={combo.replace(/Mod/g, isMac ? '⌘' : 'Ctrl').replace(/Alt/g, isMac ? '⌥' : 'Alt').replace(/Shift/g, isMac ? '⇧' : 'Shift')} /></td></tr>
                           ))}
                         </tbody>
                       </table>
