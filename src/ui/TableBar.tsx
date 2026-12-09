@@ -1,6 +1,6 @@
 /** 커서가 표 안에 있을 때 툴바 아래에 뜨는 표 편집 줄 */
 import type { Editor } from '@tiptap/react';
-import { currentTableFiltered } from './tableTools';
+import { currentTableFiltered, inTable } from './tableTools';
 import { useDialogs } from './dialogs';
 
 export function TableBar({ editor }: { editor: Editor }) {
@@ -8,6 +8,7 @@ export function TableBar({ editor }: { editor: Editor }) {
   const c = () => editor.chain().focus();
   const filter = currentTableFiltered(editor.state);
   const sort = (dir: 'asc' | 'desc') => {
+    if (!inTable(editor.state)) return toast('정렬할 표의 열에 커서를 두세요.');
     if (!c().sortTableByColumn(dir).run()) toast('세로로 합친 칸이 있는 표는 정렬할 수 없습니다. 먼저 칸을 나누세요.');
   };
   const askFilter = async () => {

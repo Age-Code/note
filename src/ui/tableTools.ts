@@ -5,9 +5,9 @@
  */
 import { Extension } from '@tiptap/core';
 import type { Node as PMNode } from '@tiptap/pm/model';
-import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state';
+import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
-import { selectedRect, isInTable } from '@tiptap/pm/tables';
+import { selectedRect, isInTable, TableMap } from '@tiptap/pm/tables';
 
 export interface TableFilter {
   /** 표 시작 위치 (문서가 바뀌면 따라 옮긴다) */
@@ -69,6 +69,11 @@ function cellTextAt(row: PMNode, col: number): string {
 
 /** 행을 정렬한 새 표. 세로로 합친 칸이 있으면 null (행을 옮기면 모양이 깨진다) */
 export function sortedTable(table: PMNode, col: number, dir: 'asc' | 'desc'): PMNode | null {
+  return sortTable(table, col, dir)?.table ?? null;
+}
+
+/** 정렬한 표와, 옛 행 번호 → 새 행 번호 */
+export function sortTable(table: PMNode, col: number, dir: 'asc' | 'desc'): { table: PMNode; order: number[] } | null {
   const rows: PMNode[] = [];
   table.forEach((r) => rows.push(r));
   for (const r of rows) for (let i = 0; i < r.childCount; i++) if ((Number(r.child(i).attrs.rowspan) || 1) > 1) return null;
@@ -81,14 +86,19 @@ export function sortedTable(table: PMNode, col: number, dir: 'asc' | 'desc'): PM
     if (!a.t.trim() || !b.t.trim()) return c || a.i - b.i;
     return (dir === 'asc' ? c : -c) || a.i - b.i;
   });
-  return table.type.create(table.attrs, [...rows.slice(0, head), ...body.map((x) => x.r)], table.marks);
+  const order: number[] = rows.map((_, i) => i);
+  body.forEach((x, newIdx) => { order[head + x.i] = head + newIdx; });
+  return { table: table.type.create(table.attrs, [...rows.slice(0, head), ...body.map((x) => x.r)], table.marks), order };
 }
 
-function currentTable(state: EditorState): { pos: number; node: PMNode; col: number } | null {
+function currentTable(state: EditorState): { pos: number; node: PMNode; col: number; row: number } | null {
   if (!isInTable(state)) return null;
   const rect = selectedRect(state);
-  return { pos: rect.tableStart - 1, node: rect.table, col: rect.left };
+  return { pos: rect.tableStart - 1, node: rect.table, col: rect.left, row: rect.top };
 }
+
+/** 커서가 표 안에 있나 */
+export const inTable = (state: EditorState) => isInTable(state);
 
 export function activeTableFilter(state: EditorState): TableFilter | null {
   return tableFilterKey.getState(state) ?? null;
@@ -124,10 +134,18 @@ export const TableTools = Extension.create({
       sortTableByColumn: (dir) => ({ state, dispatch }) => {
         const t = currentTable(state);
         if (!t) return false;
-        const next = sortedTable(t.node, t.col, dir);
-        if (!next) return false;
+        const sorted = sortTable(t.node, t.col, dir);
+        if (!sorted) return false;
         if (dispatch) {
-          const tr = state.tr.replaceWith(t.pos, t.pos + t.node.nodeSize, next);
+          const tr = state.tr.replaceWith(t.pos, t.pos + t.node.nodeSize, sorted.table);
+          // 커서를 같은 행(옮겨 간 자리)·같은 열 칸에 다시 둔다 (표 편집 줄이 그대로 남게)
+          const table = tr.doc.nodeAt(t.pos);
+          if (table) {
+            const map = TableMap.get(table);
+            const row = Math.min(sorted.order[t.row] ?? t.row, map.height - 1);
+            const cell = map.positionAt(row, Math.min(t.col, map.width - 1), table);
+            tr.setSelection(TextSelection.near(tr.doc.resolve(t.pos + 1 + cell + 1)));
+          }
           dispatch(tr.scrollIntoView());
         }
         return true;

@@ -16,7 +16,8 @@ function atomText(n: PMNode): string | null {
   if (n.type === 'noteLink') return String(n.attrs?.title ?? '');
   if (n.type === 'mention') return `@${String(n.attrs?.label ?? n.attrs?.id ?? '')}`;
   if (n.type === 'inlineMath' || n.type === 'blockMath') return String(n.attrs?.latex ?? '');
-  if (n.type === 'mermaid') return String(n.attrs?.code ?? '');
+  // 도표 글(flowchart LR A --> B …)은 목록 미리보기에 그대로 보이면 어지러워 표시만 남긴다
+  if (n.type === 'mermaid') return '[도표]';
   return null;
 }
 
