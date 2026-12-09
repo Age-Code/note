@@ -36,6 +36,7 @@ export function ConnectTab() {
       <p className="mb-3 leading-5 text-ink-3">
         MCP를 지원하는 AI 도구(Claude 데스크톱·Claude Code 등)에 아래 주소와 토큰을 넣으면, 그 AI가 내 노트를 찾아 읽을 수 있습니다.
         '쓰기 허락'을 켠 토큰은 새 노트를 만들고 노트 끝에 글을 덧붙일 수도 있습니다. 노트를 지우거나 바꿀 수는 없습니다.
+        로그아웃해도 토큰은 그대로 살아 있으니, 더 쓰지 않는 토큰은 여기서 지우세요. 비밀번호를 재설정하면 모든 토큰이 함께 지워집니다.
       </p>
       <div className="mb-3 flex items-center gap-2 rounded-lg bg-panel px-3 py-2">
         <span className="shrink-0 text-ink-3">서버 주소</span>
