@@ -4,7 +4,7 @@
  * 가져올 때는 아래 허용 목록에 있는 요소만 노드로 옮기므로 script·iframe·on* 속성 같은 것은 자연히 버려진다.
  * 브라우저의 DOMParser를 쓴다(테스트는 jsdom).
  */
-import { safeColor } from './color';
+import { safeColor, safeFont, safeSize } from './color';
 import { ATTACHMENT_NODE, IMAGE_NODE, cleanFileName, guessMime, isImageMime, md5Bytes } from './files';
 import type { NoteAttributes } from './types';
 
@@ -112,7 +112,17 @@ function marksFor(e: Element, marks: Mark[]): Mark[] {
     if (/text-decoration[^;]*underline/.test(st)) out = add({ type: 'underline' });
     if (/text-decoration[^;]*line-through/.test(st)) out = add({ type: 'strike' });
     const color = safeColor(/(?:^|;)color:([^;]+)/.exec(st)?.[1]);
-    if (color) out = [...out.filter((x) => x.type !== 'textStyle'), { type: 'textStyle', attrs: { color } }];
+    // 글꼴 이름은 띄어쓰기·대소문자를 살려야 해서 원래 style에서 읽는다
+    const fontFamily = safeFont(/font-family\s*:\s*([^;]+)/i.exec(e.getAttribute('style') ?? '')?.[1]);
+    const fontSize = safeSize(/font-size:([^;]+)/.exec(st)?.[1]);
+    if (color || fontFamily || (fontSize && fontSize !== '16px')) {
+      const prev = out.find((x) => x.type === 'textStyle')?.attrs ?? {};
+      const attrs: Record<string, unknown> = { ...prev };
+      if (color) attrs.color = color;
+      if (fontFamily) attrs.fontFamily = fontFamily;
+      if (fontSize && fontSize !== '16px') attrs.fontSize = fontSize;
+      out = [...out.filter((x) => x.type !== 'textStyle'), { type: 'textStyle', attrs }];
+    }
     const bg = safeColor(/background(?:-color)?:([^;]+)/.exec(st)?.[1]);
     if (bg && bg !== '#fff' && bg !== '#ffffff') out = [...out.filter((x) => x.type !== 'highlight'), { type: 'highlight', attrs: { color: bg } }];
   }
@@ -446,7 +456,10 @@ function inlineEnml(nodes: PMNode[] = []): string {
         else if (m.type === 'code') s = `<code>${s}</code>`;
         else if (m.type === 'superscript') s = `<sup>${s}</sup>`;
         else if (m.type === 'subscript') s = `<sub>${s}</sub>`;
-        else if (m.type === 'textStyle' && safeColor(m.attrs?.color)) s = `<span style="color:${safeColor(m.attrs!.color)};">${s}</span>`;
+        else if (m.type === 'textStyle') {
+          const css = [safeColor(m.attrs?.color) && `color:${safeColor(m.attrs!.color)};`, safeFont(m.attrs?.fontFamily) && `font-family:${safeFont(m.attrs!.fontFamily)!.replace(/"/g, "'")};`, safeSize(m.attrs?.fontSize) && `font-size:${safeSize(m.attrs!.fontSize)};`].filter(Boolean).join('');
+          if (css) s = `<span style="${css}">${s}</span>`;
+        }
         else if (m.type === 'highlight') s = `<span style="background-color:${safeColor(m.attrs?.color) ?? '#fff3a3'};">${s}</span>`;
         else if (m.type === 'link' && LINK_OK.test(String(m.attrs?.href ?? ''))) s = `<a href="${esc(String(m.attrs!.href))}">${s}</a>`;
       }

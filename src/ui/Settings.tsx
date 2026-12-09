@@ -5,7 +5,8 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Keyboard, Megaphone, RotateCcw, Settings as Gear, X } from 'lucide-react';
-import { addMemory, AI_LABELS, appSettings, EDITOR_LABELS, upsertPrompt, type AppSettings } from '../core/settings';
+import { addMemory, AI_LABELS, appSettings, DEFAULT_SETTINGS, EDITOR_LABELS, TASK_REMINDER_CHOICES, upsertPrompt, type AppSettings } from '../core/settings';
+import { FONTS, FONT_SIZES } from './formatKit';
 import { ConnectTab } from './ConnectTab';
 import { AiKeySection } from './ai/AiKeySection';
 import { APP_SHORTCUTS, comboFromEvent, conflicts, EDITOR_SHORTCUTS, effectiveShortcuts, showCombo, type ShortcutId } from '../core/shortcuts';
@@ -25,7 +26,15 @@ export async function saveSettings(patch: (cur: AppSettings) => AppSettings) {
   await repo.setPref('settings', patch(cur));
 }
 
-type Tab = 'ai' | 'editor' | 'keys' | 'connect' | 'news';
+export type SettingsTab = Tab;
+type Tab = 'editor' | 'notebooks' | 'tasks' | 'ai' | 'personal' | 'keys' | 'connect' | 'news';
+
+/** 왼쪽 분류 (Evernote 설정 창: 환경설정 › 노트·노트북·작업, AI, 단축키, 연결, 새 소식) */
+const NAV: { group: string; items: [Tab, string][] }[] = [
+  { group: '환경설정', items: [['editor', '노트·편집기'], ['notebooks', '노트북'], ['tasks', '작업']] },
+  { group: 'AI', items: [['ai', 'AI 기능'], ['personal', '개인화']] },
+  { group: '그 밖', items: [['keys', '단축키'], ['connect', '연결'], ['news', '새 소식']] },
+];
 
 function Toggle({ on, label, hint, onChange }: { on: boolean; label: string; hint: string; onChange(v: boolean): void }) {
   return (
@@ -79,26 +88,29 @@ export function SettingsDialog({ onClose, initial = 'ai' }: { onClose(): void; i
   }, [recording]);
 
   const tabBtn = (id: Tab, label: string) => (
-    <button role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`h-8 rounded-full px-3 text-[13px] ${tab === id ? 'bg-ink text-app' : 'text-ink-2 hover:bg-surface'}`}>
-      {label}
-      {id === 'news' && s.seenWhatsNew !== LATEST_RELEASE && <span className="ml-1 inline-block h-1.5 w-1.5 rounded-full bg-primary align-middle" />}
+    <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`flex h-8 w-full items-center rounded-lg px-2.5 text-left text-[13px] ${tab === id ? 'bg-surface font-semibold text-ink' : 'text-ink-2 hover:bg-surface'}`}>
+      <span className="flex-1">{label}</span>
+      {id === 'news' && s.seenWhatsNew !== LATEST_RELEASE && <span className="inline-block h-1.5 w-1.5 rounded-full bg-primary" />}
     </button>
   );
+  const title = NAV.flatMap((g) => g.items).find(([id]) => id === tab)?.[1] ?? '';
 
   return (
     <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4" role="dialog" aria-label="환경설정" onMouseDown={(e) => e.target === e.currentTarget && !recording && onClose()}>
-      <div className="flex max-h-[calc(100vh-32px)] w-full max-w-[560px] flex-col rounded-2xl bg-app text-ink shadow-pop">
+      <div className="flex h-[min(640px,calc(100vh-32px))] w-full max-w-[860px] overflow-hidden rounded-2xl bg-app text-ink shadow-pop">
+        <nav role="tablist" aria-orientation="vertical" className="flex w-[200px] shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-line px-3 py-4 max-sm:w-[132px]">
+          <div className="mb-3 flex items-center gap-2 px-2"><Gear size={17} className="text-accent" /><h2 className="text-[16px] font-semibold">설정</h2></div>
+          {NAV.map((g) => (
+            <div key={g.group} className="mb-2">
+              <div className="px-2.5 pb-1 text-[11px] font-semibold text-ink-3">{g.group}</div>
+              {g.items.map(([id, label]) => tabBtn(id, label))}
+            </div>
+          ))}
+        </nav>
+        <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex items-center gap-2 px-6 pt-5">
-          <Gear size={18} className="text-accent" />
-          <h2 className="flex-1 text-[17px] font-semibold">환경설정</h2>
+          <h3 className="flex-1 text-[17px] font-semibold">{title}</h3>
           <button aria-label="닫기" onClick={onClose} className="rounded-md p-1 text-ink-2 hover:bg-surface"><X size={18} /></button>
-        </div>
-        <div role="tablist" className="flex gap-1 px-5 pt-3">
-          {tabBtn('ai', 'AI 기능')}
-          {tabBtn('editor', '편집기')}
-          {tabBtn('keys', '단축키')}
-          {tabBtn('connect', '연결')}
-          {tabBtn('news', '새 소식')}
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6 pt-3">
           {tab === 'ai' && (
@@ -109,13 +121,21 @@ export function SettingsDialog({ onClose, initial = 'ai' }: { onClose(): void; i
               {(Object.keys(AI_LABELS) as (keyof AppSettings['ai'])[]).map((k) => (
                 <Toggle key={k} on={s.ai[k]} label={AI_LABELS[k][0]} hint={AI_LABELS[k][1]} onChange={(v) => void saveSettings((c) => ({ ...c, ai: { ...c.ai, [k]: v } }))} />
               ))}
+            </div>
+          )}
+          {tab === 'personal' && (
+            <div>
               <PromptsEditor s={s} />
               <MemoryEditor s={s} />
             </div>
           )}
+          {tab === 'notebooks' && <NotebookSettings />}
+          {tab === 'tasks' && <TaskSettings s={s} />}
           {tab === 'connect' && <ConnectTab />}
           {tab === 'editor' && (
             <div>
+              <NoteDefaults s={s} />
+              <h4 className="mb-1 mt-4 text-[13px] font-semibold text-ink-2">편집기</h4>
               {(Object.keys(EDITOR_LABELS) as (keyof AppSettings['editor'])[]).map((k) => (
                 <Toggle key={k} on={s.editor[k]} label={EDITOR_LABELS[k][0]} hint={EDITOR_LABELS[k][1]} onChange={(v) => void saveSettings((c) => ({ ...c, editor: { ...c.editor, [k]: v } }))} />
               ))}
@@ -169,8 +189,74 @@ export function SettingsDialog({ onClose, initial = 'ai' }: { onClose(): void; i
             </div>
           )}
         </div>
+        </div>
       </div>
     </div>
+  );
+}
+
+const field = 'h-8 rounded-lg border border-line bg-editor px-2 text-[13px] outline-none focus:border-accent';
+
+/** 노트 기본 글꼴·크기·형광펜 (새로 쓰는 모든 노트 본문에 적용, 글에 직접 준 서식이 먼저) */
+function NoteDefaults({ s }: { s: AppSettings }) {
+  const n = s.notes ?? DEFAULT_SETTINGS.notes!;
+  const set = (patch: Partial<typeof n>) => void saveSettings((c) => ({ ...c, notes: { ...(c.notes ?? DEFAULT_SETTINGS.notes!), ...patch } }));
+  return (
+    <section>
+      <h4 className="mb-1 text-[13px] font-semibold text-ink-2">노트</h4>
+      <div className="grid grid-cols-[120px_1fr] items-center gap-y-2 text-[13px]">
+        <label htmlFor="st-font">기본 글꼴</label>
+        <select id="st-font" value={n.font ?? ''} onChange={(e) => set({ font: e.target.value || null })} className={field}>
+          {FONTS.map((f) => <option key={f.name} value={f.value ?? ''}>{f.name}</option>)}
+        </select>
+        <label htmlFor="st-size">기본 글자 크기</label>
+        <select id="st-size" value={n.size} onChange={(e) => set({ size: Number(e.target.value) })} className={field}>
+          {FONT_SIZES.filter((z) => z >= 10 && z <= 30).map((z) => <option key={z} value={z}>{z}</option>)}
+        </select>
+        <span>형광펜 색</span>
+        <div role="radiogroup" aria-label="형광펜 색" className="flex gap-3">
+          {([['both', '모두'], ['pastel', '파스텔'], ['bright', '선명']] as const).map(([v, l]) => (
+            <label key={v} className="flex items-center gap-1"><input type="radio" name="st-hl" checked={n.highlight === v} onChange={() => set({ highlight: v })} />{l}</label>
+          ))}
+        </div>
+      </div>
+      <p className="mt-1 text-[12px] text-ink-3">글자에 직접 준 글꼴·크기가 먼저입니다.</p>
+    </section>
+  );
+}
+
+/** 기본 노트북 (새 노트가 들어가는 곳) */
+function NotebookSettings() {
+  const nbs = useLiveQuery(() => db.notebooks.orderBy('name').toArray(), []) ?? [];
+  const def = nbs.find((n) => n.isDefault);
+  return (
+    <section className="text-[13px]">
+      <label htmlFor="st-defnb" className="mb-1 block font-semibold text-ink-2">기본 노트북</label>
+      <p className="mb-2 text-[12px] text-ink-3">노트북을 고르지 않고 만든 새 노트가 여기 들어갑니다.</p>
+      <select id="st-defnb" value={def?.guid ?? ''} onChange={(e) => e.target.value && void repo.setDefaultNotebook(e.target.value)} className={`${field} w-full max-w-[320px]`}>
+        {nbs.map((n) => <option key={n.guid} value={n.guid}>{n.name}</option>)}
+      </select>
+    </section>
+  );
+}
+
+/** 작업: 마감일을 정하면 기본 알림을 자동으로 단다 */
+function TaskSettings({ s }: { s: AppSettings }) {
+  const t = s.tasks ?? DEFAULT_SETTINGS.tasks!;
+  const set = (patch: Partial<typeof t>) => void saveSettings((c) => ({ ...c, tasks: { ...(c.tasks ?? DEFAULT_SETTINGS.tasks!), ...patch } }));
+  return (
+    <section className="text-[13px]">
+      <Toggle on={t.autoReminders} label="마감일을 정하면 알림 자동으로 달기" hint="알림이 없는 작업에 마감일을 처음 정할 때 아래 알림을 답니다" onChange={(v) => set({ autoReminders: v })} />
+      <fieldset disabled={!t.autoReminders} className="mt-1 space-y-1 pl-7 disabled:opacity-50">
+        <legend className="mb-1 text-[12px] text-ink-3">기본 알림 (여러 개 고를 수 있음)</legend>
+        {TASK_REMINDER_CHOICES.map(([m, l]) => (
+          <label key={m} className="flex items-center gap-2">
+            <input type="checkbox" checked={t.reminders.includes(m)} onChange={(e) => set({ reminders: e.target.checked ? [...t.reminders, m].sort((a, b) => a - b).slice(0, 5) : t.reminders.filter((x) => x !== m) })} />
+            {l}
+          </label>
+        ))}
+      </fieldset>
+    </section>
   );
 }
 
@@ -179,7 +265,7 @@ function PromptsEditor({ s }: { s: AppSettings }) {
   const [text, setText] = useState('');
   const list = s.prompts ?? [];
   return (
-    <section className="mt-5">
+    <section>
       <h3 className="text-[13px] font-semibold text-ink-2">저장한 프롬프트</h3>
       <p className="mb-2 text-[12px] text-ink-3">AI 편집 창과 AI 비서에 단추로 나옵니다. 자주 시키는 일을 저장해 두세요.</p>
       <ul className="mb-2 space-y-1">

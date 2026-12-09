@@ -106,8 +106,9 @@ button {
 /* 에디터 본문 — 명세 ④ 타이포그래피 */
 .sn-prose {
   color: var(--body);
-  font-size: 16px;
-  line-height: 24px;
+  font-family: var(--sn-font, inherit);
+  font-size: var(--sn-size, 16px);
+  line-height: 1.5;
   outline: none;
   min-height: 60vh;
 }
@@ -207,6 +208,9 @@ button {
 .sn-prose ul[data-type='taskList'] li[data-checked='true'] > div {
   text-decoration: line-through;
   color: var(--ink-3);
+}
+.sn-nostrike .sn-prose ul[data-type='taskList'] li[data-checked='true'] > div {
+  text-decoration: none;
 }
 .sn-prose p.is-editor-empty:first-child::before {
   content: attr(data-placeholder);

@@ -4,12 +4,16 @@
  */
 import type { Guid, Note } from './types';
 
-export type DatePreset = 'today' | 'yesterday' | 'week' | 'month' | 'year';
+export type DatePreset = 'today' | 'yesterday' | 'week' | 'month' | 'quarter' | 'year';
+/** 직접 고른 기간 [from, to] — 둘 다 그날 0시(로컬), to 날짜까지 포함 */
+export interface DateRange { from: number; to: number }
+export type DateSel = DatePreset | DateRange;
 export const DATE_PRESETS: { id: DatePreset; label: string }[] = [
   { id: 'today', label: '오늘' },
   { id: 'yesterday', label: '어제' },
   { id: 'week', label: '지난 7일' },
   { id: 'month', label: '지난 30일' },
+  { id: 'quarter', label: '지난 90일' },
   { id: 'year', label: '올해' },
 ];
 
@@ -31,8 +35,8 @@ export const CONTAINS: { id: ContainsKey; label: string }[] = [
 export interface NoteFilter {
   tags: Guid[];
   located: { kind: 'notebook' | 'stack'; id: string } | null;
-  created: DatePreset | null;
-  updated: DatePreset | null;
+  created: DateSel | null;
+  updated: DateSel | null;
   contains: ContainsKey[];
 }
 
@@ -41,7 +45,8 @@ export const EMPTY_FILTER: NoteFilter = { tags: [], located: null, created: null
 export const filterCount = (f: NoteFilter) => f.tags.length + (f.located ? 1 : 0) + (f.created ? 1 : 0) + (f.updated ? 1 : 0) + f.contains.length;
 
 /** 날짜 범위 [from, to) — 이 기기 시간대 기준 */
-export function presetRange(p: DatePreset, now = Date.now()): [number, number] {
+export function presetRange(p: DateSel, now = Date.now()): [number, number] {
+  if (typeof p === 'object') { const t = new Date(p.to); return [p.from, new Date(t.getFullYear(), t.getMonth(), t.getDate() + 1).getTime()]; }
   const d = new Date(now);
   const today = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const day = 86_400_000;
@@ -50,6 +55,7 @@ export function presetRange(p: DatePreset, now = Date.now()): [number, number] {
     case 'yesterday': return [today - day, today];
     case 'week': return [today - 6 * day, Infinity];
     case 'month': return [today - 29 * day, Infinity];
+    case 'quarter': return [today - 89 * day, Infinity];
     case 'year': return [new Date(d.getFullYear(), 0, 1).getTime(), Infinity];
   }
 }
@@ -104,9 +110,11 @@ export function filterToQuery(f: NoteFilter, names: { tag(g: Guid): string; note
   for (const t of f.tags) parts.push(`tag:${q(names.tag(t))}`);
   if (f.located?.kind === 'notebook') parts.push(`notebook:${q(names.notebook(f.located.id))}`);
   if (f.located?.kind === 'stack') parts.push(`stack:${q(f.located.id)}`);
-  const rel: Record<DatePreset, string> = { today: 'day', yesterday: 'day-1', week: 'day-6', month: 'day-29', year: 'year' };
-  if (f.created) parts.push(`created:${rel[f.created]}`);
-  if (f.updated) parts.push(`updated:${rel[f.updated]}`);
+  const rel: Record<DatePreset, string> = { today: 'day', yesterday: 'day-1', week: 'day-6', month: 'day-29', quarter: 'day-89', year: 'year' };
+  const ymd = (t: number) => { const d = new Date(t); return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`; };
+  const dq = (k: string, v: DateSel) => (typeof v === 'object' ? `${k}:${ymd(v.from)}` : `${k}:${rel[v]}`);
+  if (f.created) parts.push(dq('created', f.created));
+  if (f.updated) parts.push(dq('updated', f.updated));
   const res: Partial<Record<ContainsKey, string>> = { images: 'resource:image/*', pdf: 'resource:application/pdf', audio: 'resource:audio/*', checklist: 'todo:*', tasks: 'contains:task', reminders: 'reminderOrder:*' };
   for (const k of f.contains) if (res[k]) parts.push(res[k]!);
   return parts.join(' ');
@@ -116,4 +124,13 @@ export function filterToQuery(f: NoteFilter, names: { tag(g: Guid): string; note
 export function pinnedFirst(notes: Note[]): { pinned: Note[]; rest: Note[] } {
   const pinned = notes.filter((n) => n.attributes.pinned != null).sort((a, b) => (b.attributes.pinned ?? 0) - (a.attributes.pinned ?? 0));
   return { pinned, rest: notes.filter((n) => n.attributes.pinned == null) };
+}
+
+/** 칩·메뉴에 보일 날짜 이름 */
+export function dateSelLabel(v: DateSel): string {
+  if (typeof v === 'object') {
+    const f = (t: number) => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()}`; };
+    return v.from === v.to ? f(v.from) : `${f(v.from)}–${f(v.to)}`;
+  }
+  return DATE_PRESETS.find((x) => x.id === v)?.label ?? '';
 }

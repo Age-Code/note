@@ -81,3 +81,24 @@ describe('글자 서식·페이지 나누기', () => {
     expect(md).toContain('page-break-after');
   });
 });
+
+describe('글자색·글꼴·크기 거르기', () => {
+  it('공유 편집자가 JSON에 넣은 이상한 값은 style에 넣지 않는다', () => {
+    const bad = { type: 'textStyle', attrs: { color: 'red;background:url(x)', fontFamily: 'x;}body{display:none', fontSize: '12px;position:fixed' } };
+    const good = { type: 'textStyle', attrs: { color: '#e5484d', fontFamily: 'Georgia, serif', fontSize: '20px' } };
+    const e = make({ type: 'doc', content: [p(t('나쁨', [bad]), t('좋음', [good]))] });
+    const html = e.getHTML();
+    expect(html).not.toMatch(/url\(|display|position/);
+    expect(html).toMatch(/color: (#e5484d|rgb\(229, 72, 77\))/);
+    expect(html).toContain('font-family: Georgia, serif');
+    expect(html).toContain('font-size: 20px');
+  });
+  it('붙여 넣은 HTML에서도 거른다', () => {
+    const e = make({ type: 'doc', content: [p(t('x'))] });
+    e.commands.setContent('<p><span style="font-family: Arial; font-size: 18pt; color: expression(alert(1))">a</span></p>');
+    const m = (e.getJSON().content![0] as { content: { marks: { attrs: Record<string, unknown> }[] }[] }).content[0].marks[0].attrs;
+    expect(m.fontFamily).toBe('Arial');
+    expect(m.fontSize).toBe('24px');
+    expect(m.color ?? null).toBeNull();
+  });
+});

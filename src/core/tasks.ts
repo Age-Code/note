@@ -31,7 +31,7 @@ export function reminderLabel(min: number): string {
 }
 
 export const PRIORITY_LABEL: Record<Priority, string> = { high: '높음', medium: '보통', low: '낮음' };
-const PRIORITY_RANK: Record<Priority, number> = { high: 0, medium: 1, low: 2 };
+export const PRIORITY_RANK: Record<Priority, number> = { high: 0, medium: 1, low: 2 };
 
 export const REPEAT_LABEL: Record<Repeat['freq'], string> = { daily: '매일', weekly: '매주', monthly: '매월', yearly: '매년' };
 export function repeatLabel(r: Repeat | null): string {

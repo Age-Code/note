@@ -255,15 +255,23 @@ export function createRepo(db: NoteDB = defaultDb) {
   }
 
   // ── 작업 ──
+  /** 환경설정 '작업 → 기본 알림': 마감이 처음 생겼는데 알림이 비어 있으면 기본 알림을 채운다 */
+  async function defaultReminders(prevDue: number | null, t: Partial<Task>): Promise<Partial<Task>> {
+    if (prevDue != null || t.due == null || (t.reminders && t.reminders.length)) return t;
+    const st = (await db.prefs.get(PREF_GUIDS.settings))?.value as { tasks?: { autoReminders?: boolean; reminders?: number[] } } | undefined;
+    const r = st?.tasks;
+    return r?.autoReminders && Array.isArray(r.reminders) && r.reminders.length ? { ...t, reminders: r.reminders } : t;
+  }
   async function createTask(init: Partial<Task> = {}): Promise<Task> {
-    const t = makeTask(init, now());
+    const t = makeTask(await defaultReminders(null, init), now());
     await db.tasks.add(t);
     return t;
   }
   async function updateTask(guid: Guid, patch: Partial<Task>) {
     const cur = await db.tasks.get(guid);
     if (!cur) return;
-    const next = normalizeTask({ ...cur, ...stripSync(patch), updated: now(), dirty: true });
+    const p = 'due' in patch && !('reminders' in patch && patch.reminders?.length) && !cur.reminders.length ? await defaultReminders(cur.due, { ...patch, reminders: [] }) : patch;
+    const next = normalizeTask({ ...cur, ...stripSync(p), updated: now(), dirty: true });
     await db.tasks.put(next);
   }
   async function setTaskDone(guid: Guid, done: boolean) {
@@ -335,6 +343,22 @@ export function createRepo(db: NoteDB = defaultDb) {
     if (on) a.editProtected = true;
     else delete a.editProtected;
     await db.notes.update(guid, { attributes: a, dirty: true });
+  }
+  /** 노트 정보 창에서 고친 값 (제목·만든 날짜·작성자·원본 주소) */
+  async function updateNoteInfo(guid: Guid, p: { title?: string; created?: number; author?: string; sourceURL?: string }) {
+    const n = await db.notes.get(guid);
+    if (!n) return;
+    const a = { ...n.attributes };
+    for (const k of ['author', 'sourceURL'] as const) {
+      if (p[k] === undefined) continue;
+      const v = p[k]!.trim();
+      if (v) a[k] = v;
+      else delete a[k];
+    }
+    const patch: Partial<Note> = { attributes: a, dirty: true, updated: now() };
+    if (p.title !== undefined) patch.title = normalizeNoteTitle(p.title);
+    if (p.created !== undefined && Number.isFinite(p.created) && p.created > 0) patch.created = p.created;
+    await db.notes.update(guid, patch);
   }
   /** 노트를 목록 맨 위에 고정·풀기 — 수정 날짜는 그대로 */
   async function setNotePinned(guid: Guid, on: boolean) {
@@ -455,7 +479,7 @@ export function createRepo(db: NoteDB = defaultDb) {
     createTask, updateTask, setTaskDone, deleteTask, createEvent, updateEvent, deleteEvent, createNoteForEvent,
     setNoteReminder, setNoteReminderDone, clearNoteReminder, setNoteProtected, setNotePinned,
     reconcileDefaults, ensureDefaultNotebook, createNotebook, renameNotebook, setNotebookStack, setDefaultNotebook, deleteNotebook,
-    createNote, updateNoteContent, updateNoteTitle, moveNote, duplicateNote, trashNote, restoreNote, expungeNote, emptyTrash,
+    createNote, updateNoteContent, updateNoteTitle, updateNoteInfo, moveNote, duplicateNote, trashNote, restoreNote, expungeNote, emptyTrash,
     createTag, renameTag, setTagColor, setTagParent, deleteTag, addTagToNote, removeTagFromNote,
     saveSearch, deleteSearch, getShortcuts, toggleShortcut,
   };
