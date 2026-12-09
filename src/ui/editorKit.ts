@@ -5,7 +5,7 @@
  */
 import { Extension, Node, mergeAttributes, type Editor } from '@tiptap/core';
 import type { Node as PMNode } from '@tiptap/pm/model';
-import { PluginKey } from '@tiptap/pm/state';
+import { PluginKey, TextSelection } from '@tiptap/pm/state';
 import Suggestion, { type SuggestionOptions, type SuggestionProps, type SuggestionKeyDownProps } from '@tiptap/suggestion';
 import Mention from '@tiptap/extension-mention';
 import { Details, DetailsContent, DetailsSummary } from '@tiptap/extension-details';
@@ -295,7 +295,18 @@ export const Toc = Node.create({
   parseHTML: () => [{ tag: 'div[data-toc]' }],
   renderHTML: ({ HTMLAttributes }) => ['div', mergeAttributes(HTMLAttributes, { 'data-toc': '', class: 'sn-toc' }), '목차'],
   addCommands() {
-    return { insertToc: () => ({ commands }) => commands.insertContent({ type: this.name }) };
+    // 목차는 atom이라 넣은 뒤 선택이 목차에 남으면 다음 글자가 목차를 덮어쓴다 → 뒤에 빈 문단을 두고 커서를 옮긴다
+    return {
+      insertToc: () => ({ chain }) => chain().insertContent([{ type: this.name }, { type: 'paragraph' }]).command(({ tr }) => {
+        const { $from } = tr.selection;
+        if ($from.parent.type.name !== 'paragraph') {
+          const after = tr.selection.to;
+          const pos = Math.min(after + 1, tr.doc.content.size);
+          tr.setSelection(TextSelection.near(tr.doc.resolve(pos)));
+        }
+        return true;
+      }).run(),
+    };
   },
   addNodeView() {
     return ({ editor }) => {
