@@ -9,7 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 
-from . import ai, auth, calfeed, clip, comments, db, files, google, live, mailer, mentions, nbshare, sharing, sync, versions
+from . import ai, auth, calfeed, clip, comments, db, files, google, live, mailer, mentions, nbshare, sendnote, twofa, sharing, sync, versions
 from .config import Settings, load
 
 log = logging.getLogger("note")
@@ -87,7 +87,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/health")
     def health():
-        return {"app": "note", "ok": True, "signup": s.allow_signup, "mail": mailer.configured(s), "maxFileMb": s.max_file_mb, "ai": ai.enabled(s), "google": google.enabled(s)}
+        return {"app": "note", "ok": True, "signup": s.allow_signup, "mail": mailer.configured(s) or s.mail_outbox is not None, "maxFileMb": s.max_file_mb, "ai": ai.enabled(s), "google": google.enabled(s)}
 
     app.include_router(auth.router)
     app.include_router(google.router)
@@ -102,6 +102,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(comments.router)
     app.include_router(calfeed.router)
     app.include_router(mentions.router)
+    app.include_router(twofa.router)
+    app.include_router(sendnote.router)
 
     @app.api_route("/api/{rest:path}", methods=["GET", "POST", "PUT", "DELETE", "PATCH"])
     def _unknown_api(rest: str):

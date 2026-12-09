@@ -12,7 +12,7 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
-from . import db, mailer
+from . import db, mailer, twofa
 from .config import Settings
 from .deps import DAY_MS, RateLimiter, User, client_ip, conn, current_user, settings
 from .security import DUMMY_HASH, hash_password, new_token, now_ms, token_hash, verify_password
@@ -165,8 +165,7 @@ def login(body: Credentials, request: Request, c: sqlite3.Connection = Depends(c
         login_email.hit(email)
         raise HTTPException(401, "이메일 또는 비밀번호가 맞지 않습니다.")
     with db.write(c):
-        token = start_session(c, s, row["id"])
-    return session_out(token, row)
+        return twofa.login_result(c, s, row)
 
 
 @router.post("/logout")
@@ -233,6 +232,6 @@ def finish_reset(body: NewPassword, c: sqlite3.Connection = Depends(conn), s: Se
         # 메일을 받았으니 이메일도 확인된 것으로 본다. 다른 기기의 로그인은 모두 끊는다.
         c.execute("update users set password_hash = ?, email_confirmed_at = coalesce(email_confirmed_at, ?) where id = ?", (pw, now_ms(), uid))
         c.execute("delete from sessions where user_id = ?", (uid,))
-        token = start_session(c, s, uid)
         row = c.execute("select * from users where id = ?", (uid,)).fetchone()
-    return session_out(token, row)
+        # 2단계 인증이 켜져 있으면 메일만으로는 들어오지 못하게 코드를 한 번 더 묻는다
+        return twofa.login_result(c, s, row)

@@ -4,6 +4,28 @@ import { ApiError } from '../core/api';
 import { startGoogleAppLogin, randomSecretWeb, sha256HexWeb, type GoogleAppLogin } from '../core/googleLogin';
 import { openExternal } from '../desktop/bridge';
 import { apiUrl, getSession, http, onSession, probeServer, setSession, type Session } from './server';
+import { TwoFactorApi, isChallenge } from '../core/twofa';
+
+export const twoFactorApi = new TwoFactorApi(http);
+
+/** 로그인 2단계 코드를 묻는 화면 (TwoFactorPrompt가 등록). 맞는 코드로 세션을 받으면 돌려주고, 취소하면 null */
+type Asker = (ticket: string) => Promise<Session | null>;
+let asker: Asker | null = null;
+export function setTwoFactorAsker(fn: Asker | null) {
+  asker = fn;
+}
+
+/** 서버의 로그인 답: 세션이면 바로, 2단계 인증 표면 코드를 물어 세션으로 바꾼다 */
+async function acceptLogin(r: unknown): Promise<Session | null> {
+  if (isChallenge(r)) {
+    if (!asker) throw new ApiError('2단계 인증 화면을 열 수 없습니다.', 0);
+    const s = await asker(r.ticket);
+    if (s) setSession(s);
+    return s;
+  }
+  setSession(r as Session);
+  return r as Session;
+}
 
 export interface AuthState {
   /** 서버가 있어 로그인할 수 있음 */
@@ -42,7 +64,7 @@ export function authMessage(e: unknown): string {
 }
 
 export async function signIn(email: string, password: string) {
-  setSession((await http('POST', '/api/auth/login', { email: email.trim(), password })) as Session);
+  await acceptLogin(await http('POST', '/api/auth/login', { email: email.trim(), password }));
 }
 
 /** 가입하면 바로 로그인된다. 이메일 확인 전이면 공유만 받을 수 없다. */
@@ -58,7 +80,7 @@ export async function sendPasswordReset(email: string) {
 
 /** 재설정 메일 링크(?reset=…)로 들어와 새 비밀번호를 정한다. 성공하면 로그인된다. */
 export async function finishPasswordReset(token: string, password: string) {
-  setSession((await http('POST', '/api/auth/reset/confirm', { token, password })) as Session);
+  await acceptLogin(await http('POST', '/api/auth/reset/confirm', { token, password }));
 }
 
 /** 확인 메일 링크(?confirm=…) */
@@ -83,6 +105,16 @@ export async function signOut() {
   setSession(null);
 }
 
+/** 서버에 메일 서버(SMTP)가 설정돼 있는지 (/api/health의 mail) — 메일로 보내기 메뉴에 쓴다 */
+export async function mailAvailable(): Promise<boolean> {
+  try {
+    const h = (await http('GET', '/api/health')) as { mail?: boolean } | null;
+    return !!h?.mail;
+  } catch {
+    return false;
+  }
+}
+
 /** 서버에 Google 로그인이 켜져 있는지 (/api/health의 google) */
 export async function googleAvailable(): Promise<boolean> {
   try {
@@ -99,7 +131,7 @@ export function startGoogleWeb() {
 }
 
 export async function finishGoogleWeb() {
-  setSession((await http('POST', '/api/auth/google/finish')) as Session);
+  await acceptLogin(await http('POST', '/api/auth/google/finish'));
 }
 
 /** 데스크톱: 기본 브라우저에서 Google 로그인하고, 끝나면 이 앱이 세션을 받는다 */
@@ -110,9 +142,8 @@ export async function startGoogleDesktop(): Promise<GoogleAppLogin> {
   return {
     ...login,
     wait: async () => {
-      const s = (await wait()) as Session | null;
-      if (s) setSession(s);
-      return s;
+      const r = await wait();
+      return r ? acceptLogin(r) : null;
     },
   };
 }

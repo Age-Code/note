@@ -61,8 +61,9 @@ export default function Login() {
     setBusy(true);
     setErr(null);
     try {
-      if (mode === 'in') await signIn(email, pw);
-      else await signUp(email, pw);
+      if (mode === 'in') {
+        if (!(await signIn(email, pw))) return;
+      } else await signUp(email, pw);
       toast(mode === 'in' ? '로그인했습니다. 노트를 맞추는 중…' : '가입했습니다');
       router.replace('/');
     } catch (e) {

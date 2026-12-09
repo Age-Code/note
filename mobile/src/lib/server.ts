@@ -13,7 +13,10 @@ import { createBinHttp } from '@core/api';
 import { randomSecretWeb, startGoogleAppLogin, type GoogleAppLogin } from '@core/googleLogin';
 import * as Crypto from 'expo-crypto';
 import * as Linking from 'expo-linking';
+import { isChallenge, TwoFactorApi } from '@core/twofa';
+import { prompt } from '../ui/dialogs';
 import { blobs } from './blobs';
+import { startWidgetSync } from './widget';
 import * as store from './store';
 
 export interface SessionUser {
@@ -85,8 +88,36 @@ function setSession(s: Session | null) {
 
 export const authMessage = (e: unknown) => (e instanceof ApiError || e instanceof Error ? e.message : String(e));
 
-export async function signIn(email: string, password: string) {
-  setSession((await http('POST', '/api/auth/login', { email: email.trim(), password })) as Session);
+export const twoFactorApi = new TwoFactorApi(http);
+
+/**
+ * 서버의 로그인 답: 세션이면 바로, 2단계 인증이 켜진 계정이면 인증 앱 코드(또는 복구 코드)를 물어 세션으로 바꾼다.
+ * 코드가 틀리면 다시 묻고(서버가 5번까지 받음), 취소하면 null.
+ */
+async function acceptLogin(r: unknown): Promise<Session | null> {
+  if (!isChallenge(r)) {
+    setSession(r as Session);
+    return r as Session;
+  }
+  let message = '인증 앱에 보이는 6자리 코드를 넣으세요. 휴대폰을 잃어버렸으면 복구 코드를 넣어도 됩니다.';
+  for (;;) {
+    const code = await prompt({ title: '2단계 인증', message, placeholder: '123456', ok: '확인' });
+    if (code == null) return null;
+    try {
+      const s = await twoFactorApi.verify<Session>(r.ticket, code.trim());
+      setSession(s);
+      return s;
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) throw e;
+      message = authMessage(e);
+      if (message.includes('처음부터')) throw e;
+    }
+  }
+}
+
+/** 로그인. 2단계 인증 코드를 묻다가 취소하면 false */
+export async function signIn(email: string, password: string): Promise<boolean> {
+  return !!(await acceptLogin(await http('POST', '/api/auth/login', { email: email.trim(), password })));
 }
 
 export async function signUp(email: string, password: string) {
@@ -116,9 +147,8 @@ export async function startGoogleLogin(): Promise<GoogleAppLogin> {
   return {
     ...login,
     wait: async () => {
-      const s = (await wait()) as Session | null;
-      if (s) setSession(s);
-      return s;
+      const r = await wait();
+      return r ? acceptLogin(r) : null;
     },
   };
 }
@@ -300,6 +330,7 @@ export const useSyncStatus = () => useSyncExternalStore(sync.subscribe, () => sy
 /** 앱 시작: 저장소를 읽고, 로그인돼 있으면 동기화를 켠다 */
 export function bootstrap() {
   store.loadStore();
+  startWidgetSync();
   if (getSession()) {
     sync.start();
     // 이메일 확인 여부 등 계정 정보 새로 고침 (오프라인이면 조용히 넘어감)

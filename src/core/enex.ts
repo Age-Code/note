@@ -479,6 +479,8 @@ function blockEnml(n: PMNode, have: Set<string>): string {
       return `<div style="-en-codeblock:true;"><div>${esc(xmlSafe(String(n.attrs?.latex ?? '')))}</div></div>`;
     case 'toc':
       return '';
+    case 'encrypted':
+      return '<div><i>[암호화된 글 — note 앱에서 풀 수 있습니다]</i></div>';
     case 'callout':
       return `<div style="padding:8px 12px;border-left:4px solid #2fa4b8;background-color:#eef7f9;">${kids(n.content)}</div>`;
     case 'detailsSummary':

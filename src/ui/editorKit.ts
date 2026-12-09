@@ -4,7 +4,8 @@
  * 화면마다 다른 것(노트 찾기·열기, 사람 목록, 수식 고치기 창)은 RichOptions로 받는다.
  */
 import { Extension, Node, mergeAttributes, type Editor } from '@tiptap/core';
-import type { Node as PMNode } from '@tiptap/pm/model';
+import { DOMParser as PMDOMParser, DOMSerializer, type Node as PMNode } from '@tiptap/pm/model';
+import { seal, unseal } from '../core/crypt';
 import { PluginKey, TextSelection } from '@tiptap/pm/state';
 import Suggestion, { type SuggestionOptions, type SuggestionProps, type SuggestionKeyDownProps } from '@tiptap/suggestion';
 import Mention from '@tiptap/extension-mention';
@@ -50,6 +51,7 @@ declare module '@tiptap/core' {
     callout: { setCallout: (kind?: CalloutKind) => ReturnType; toggleCallout: (kind?: CalloutKind) => ReturnType };
     toc: { insertToc: () => ReturnType };
     noteLink: { insertNoteLink: (ref: NoteRef) => ReturnType };
+    encrypted: { setEncrypted: (attrs: { salt: string; iv: string; data: string; hint: string }) => ReturnType };
   }
 }
 
@@ -413,6 +415,190 @@ export async function insertMath(editor: Editor, block: boolean, rich: RichOptio
   else chain.insertInlineMath({ latex: latex.trim() }).run();
 }
 
+// ───────────────────────── 글 암호화 ─────────────────────────
+
+/** 비밀번호 입력 창 (confirm이면 두 번, hint면 힌트 칸) */
+export function passwordPrompt(o: { title: string; message?: string; confirm?: boolean; hint?: boolean; error?: string }): Promise<{ password: string; hint: string } | null> {
+  return new Promise((resolve) => {
+    const back = document.createElement('div');
+    back.className = 'sn-dprompt';
+    const box = document.createElement('form');
+    const h = document.createElement('div');
+    h.className = 'sn-dprompt-title';
+    h.textContent = o.title;
+    box.append(h);
+    if (o.message) {
+      const m = document.createElement('div');
+      m.className = 'sn-dprompt-hint';
+      m.style.marginBottom = '8px';
+      m.textContent = o.message;
+      box.append(m);
+    }
+    const field = (ph: string, type = 'password') => {
+      const i = document.createElement('input');
+      i.type = type;
+      i.placeholder = ph;
+      i.setAttribute('aria-label', ph);
+      i.className = 'sn-dprompt-input';
+      i.autocomplete = type === 'password' ? 'new-password' : 'off';
+      box.append(i);
+      return i;
+    };
+    const pw = field('비밀번호');
+    const pw2 = o.confirm ? field('비밀번호 다시') : null;
+    const hint = o.hint ? field('힌트 (선택, 암호화되지 않음)', 'text') : null;
+    const err = document.createElement('div');
+    err.className = 'sn-dprompt-error';
+    err.setAttribute('role', 'alert');
+    err.textContent = o.error ?? '';
+    box.append(err);
+    const row = document.createElement('div');
+    row.className = 'sn-dprompt-row';
+    const cancel = Object.assign(document.createElement('button'), { type: 'button', textContent: '취소' });
+    const ok = Object.assign(document.createElement('button'), { type: 'submit', textContent: '확인' });
+    ok.className = 'is-primary';
+    row.append(cancel, ok);
+    box.append(row);
+    back.append(box);
+    document.body.append(back);
+    pw.focus();
+    const done = (v: { password: string; hint: string } | null) => { back.remove(); resolve(v); };
+    cancel.onclick = () => done(null);
+    back.onmousedown = (e) => { if (e.target === back) done(null); };
+    box.onkeydown = (e) => { if (e.key === 'Escape') done(null); };
+    box.onsubmit = (e) => {
+      e.preventDefault();
+      if (!pw.value) { err.textContent = '비밀번호를 넣어 주세요.'; return; }
+      if (pw2 && pw.value !== pw2.value) { err.textContent = '두 비밀번호가 다릅니다.'; return; }
+      done({ password: pw.value, hint: hint?.value.trim() ?? '' });
+    };
+  });
+}
+
+/** 고른 글을 비밀번호로 암호화해 잠긴 칸으로 바꾼다 */
+export async function encryptSelection(editor: Editor): Promise<boolean> {
+  const { from, to, empty } = editor.state.selection;
+  if (empty) return false;
+  const r = await passwordPrompt({ title: '고른 글 암호화', message: '이 비밀번호를 잊으면 아무도(서버 관리자도) 풀 수 없습니다.', confirm: true, hint: true });
+  if (!r) return false;
+  const div = document.createElement('div');
+  div.append(DOMSerializer.fromSchema(editor.schema).serializeFragment(editor.state.doc.slice(from, to).content));
+  const sealed = await seal(div.innerHTML, r.password, r.hint);
+  return editor.chain().focus().insertContentAt({ from, to }, { type: 'encrypted', attrs: { salt: sealed.salt, iv: sealed.iv, data: sealed.data, hint: sealed.hint } }).run();
+}
+
+/** 푼 HTML을 이 편집기 스키마로만 읽어 다시 그린다 (암호문에 무엇이 들었든 스크립트가 끼지 않게) */
+function safeFragment(editor: Editor, html: string) {
+  // DOMParser 문서는 그림을 불러오거나 on* 속성을 실행하지 않는다 (createElement + innerHTML은 img onerror가 돈다)
+  const doc = new window.DOMParser().parseFromString(html, 'text/html');
+  return PMDOMParser.fromSchema(editor.schema).parseSlice(doc.body).content;
+}
+
+function showDecrypted(editor: Editor, html: string, onRestore: (() => void) | null) {
+  const back = document.createElement('div');
+  back.className = 'sn-dprompt';
+  const box = document.createElement('div');
+  box.className = 'sn-decrypted';
+  const h = document.createElement('div');
+  h.className = 'sn-dprompt-title';
+  h.textContent = '🔓 푼 글';
+  const body = document.createElement('div');
+  body.className = 'sn-prose sn-decrypted-body';
+  body.append(DOMSerializer.fromSchema(editor.schema).serializeFragment(safeFragment(editor, html)));
+  const row = document.createElement('div');
+  row.className = 'sn-dprompt-row';
+  const close = Object.assign(document.createElement('button'), { type: 'button', textContent: '닫기' });
+  row.append(close);
+  if (onRestore) {
+    const restore = Object.assign(document.createElement('button'), { type: 'button', textContent: '암호 풀어 두기' });
+    restore.title = '이 자리에 원래 글로 되돌립니다 (다시 잠그려면 다시 암호화)';
+    restore.onclick = () => { back.remove(); onRestore(); };
+    row.prepend(restore);
+  }
+  box.append(h, body, row);
+  back.append(box);
+  document.body.append(back);
+  close.focus();
+  close.onclick = () => back.remove();
+  back.onmousedown = (e) => { if (e.target === back) back.remove(); };
+  box.onkeydown = (e) => { if (e.key === 'Escape') back.remove(); };
+  box.tabIndex = -1;
+}
+
+/** 잠긴 칸: 누르면 비밀번호를 물어 보여 주고, 원하면 그 자리에 풀어 둔다 */
+export const Encrypted = Node.create({
+  name: 'encrypted',
+  group: 'block',
+  atom: true,
+  selectable: true,
+  draggable: true,
+  addAttributes: () => ({
+    salt: { default: '', parseHTML: (e) => e.getAttribute('data-salt') ?? '', renderHTML: (a) => ({ 'data-salt': a.salt }) },
+    iv: { default: '', parseHTML: (e) => e.getAttribute('data-iv') ?? '', renderHTML: (a) => ({ 'data-iv': a.iv }) },
+    data: { default: '', parseHTML: (e) => e.getAttribute('data-cipher') ?? '', renderHTML: (a) => ({ 'data-cipher': a.data }) },
+    hint: { default: '', parseHTML: (e) => e.getAttribute('data-hint') ?? '', renderHTML: (a) => ({ 'data-hint': a.hint }) },
+  }),
+  parseHTML: () => [{ tag: 'div[data-encrypted]' }],
+  renderHTML: ({ HTMLAttributes }) => ['div', mergeAttributes(HTMLAttributes, { 'data-encrypted': '', class: 'sn-encrypted' }), '🔒 암호화된 글'],
+  renderText: () => '[암호화된 글]',
+  addCommands() {
+    return { setEncrypted: (attrs) => ({ commands }) => commands.insertContent({ type: this.name, attrs }) };
+  },
+  addNodeView() {
+    return ({ node, editor, getPos }) => {
+      const dom = document.createElement('div');
+      dom.className = 'sn-encrypted';
+      dom.setAttribute('data-encrypted', '');
+      dom.contentEditable = 'false';
+      let cur = node;
+      const draw = () => {
+        dom.replaceChildren();
+        const lock = document.createElement('span');
+        lock.className = 'sn-encrypted-icon';
+        lock.textContent = '🔒';
+        const t = document.createElement('span');
+        t.className = 'sn-encrypted-text';
+        t.textContent = '암호화된 글';
+        const hint = document.createElement('small');
+        hint.textContent = cur.attrs.hint ? `힌트: ${cur.attrs.hint}` : '';
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'sn-encrypted-btn';
+        b.textContent = '풀기';
+        b.onmousedown = (e) => e.preventDefault();
+        b.onclick = () => void open();
+        dom.append(lock, t, hint, b);
+      };
+      const open = async (error?: string): Promise<void> => {
+        const r = await passwordPrompt({ title: '암호화된 글 풀기', message: cur.attrs.hint ? `힌트: ${cur.attrs.hint}` : undefined, error });
+        if (!r) return;
+        const html = await unseal({ salt: cur.attrs.salt, iv: cur.attrs.iv, data: cur.attrs.data }, r.password);
+        if (html == null) return open('비밀번호가 맞지 않습니다.');
+        const restore = editor.isEditable && typeof getPos === 'function'
+          ? () => {
+              const pos = getPos();
+              if (pos == null) return;
+              editor.chain().focus().insertContentAt({ from: pos, to: pos + cur.nodeSize }, safeFragment(editor, html).toJSON()).run();
+            }
+          : null;
+        showDecrypted(editor, html, restore);
+      };
+      draw();
+      dom.addEventListener('dblclick', () => void open());
+      return {
+        dom,
+        update: (n) => {
+          if (n.type.name !== 'encrypted') return false;
+          cur = n;
+          draw();
+          return true;
+        },
+        ignoreMutation: () => true,
+      };
+    };
+  },
+});
+
 // ───────────────────────── 모아서 ─────────────────────────
 
 /** 노트 본문에 더하는 확장 목록. 내 노트·공유 노트·링크 페이지·휴대폰 편집기가 같은 모양을 쓴다(빠지면 그 요소가 지워진다). */
@@ -455,6 +641,7 @@ export function richExtensions(rich: RichOptions = {}) {
     DetailsContent,
     Callout,
     Toc,
+    Encrypted,
     Mathematics.configure({
       katexOptions: { throwOnError: false },
       inlineOptions: { onClick: edit(false) },

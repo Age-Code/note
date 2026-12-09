@@ -56,6 +56,31 @@
           "color": "#F2673F",
           "defaultChannel": "reminders"
         }
+      ],
+      [
+        "expo-widgets",
+        {
+          "enableAndroid": true,
+          "widgets": [
+            {
+              "name": "RecentNotes",
+              "displayName": "최근 노트",
+              "description": "최근에 고친 노트를 홈 화면에서 봅니다.",
+              "ios": {
+                "supportedFamilies": [
+                  "systemSmall",
+                  "systemMedium"
+                ]
+              },
+              "android": {
+                "targetCellWidth": 2,
+                "targetCellHeight": 2,
+                "minWidth": 110,
+                "minHeight": 110
+              }
+            }
+          ]
+        }
       ]
     ],
     "experiments": {

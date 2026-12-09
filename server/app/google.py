@@ -29,8 +29,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel
 
-from . import db
-from .auth import session_out, start_session
+from . import db, twofa
 from .config import Settings
 from .deps import RateLimiter, client_ip, conn, settings
 from .security import new_token, now_ms, token_hash
@@ -326,9 +325,8 @@ def _take_grant(c: sqlite3.Connection, s: Settings, key_hash: str) -> dict | Non
         c.execute("delete from oauth_grants where key_hash = ?", (key_hash,))
         if g["status"] == "error":
             raise HTTPException(400, g["error"] or "Google 로그인에 실패했습니다.")
-        token = start_session(c, s, g["user_id"])
         row = c.execute("select * from users where id = ?", (g["user_id"],)).fetchone()
-    return session_out(token, row)
+        return twofa.login_result(c, s, row)
 
 
 @router.post("/finish")

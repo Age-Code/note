@@ -35,11 +35,11 @@ import { useAi } from './ai/AiContext';
 import { AiEditPanel } from './ai/AiEditPanel';
 import { RecorderBar, canRecord } from './ai/Recorder';
 import type { AiAction } from '../core/ai';
-import { insertMath, insertToggle, richExtensions, type NoteRef, type Person, type RichOptions } from './editorKit';
+import { encryptSelection, insertMath, insertToggle, richExtensions, type NoteRef, type Person, type RichOptions } from './editorKit';
 import { noteLinkGuids } from '../core/content';
 import { personLabel } from '../core/comments';
 import { mentionApi } from '../db/server';
-import { Link2, Sigma } from 'lucide-react';
+import { Link2, Lock, Sigma } from 'lucide-react';
 import { printNote } from './printNote';
 
 /** 내 노트의 첨부: 이 기기 → (로그인했으면) 서버 */
@@ -139,6 +139,8 @@ export interface ShareHook {
   open(guid: string): void;
   /** 이 노트가 공유 중인지 (사람이나 링크) */
   isShared(guid: string): boolean;
+  /** 메일로 보내기 창 열기 (서버에 메일 서버가 있을 때만) */
+  mail?(guid: string): void;
 }
 
 /** 데스크톱 앱에서만: 노트를 새 탭·새 창으로 */
@@ -387,7 +389,8 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
               { label: '복제', onSelect: () => { flush(); safe(() => repo.duplicateNote(note.guid)); } },
               { label: '노트 링크 복사', onSelect: () => copyNoteLink(note.guid, title).then(() => toast('노트 링크를 복사했습니다. 다른 노트에 붙여 넣으세요.'), () => toast('클립보드에 쓰지 못했습니다.')) },
               { label: isShortcut ? '바로가기에서 빼기' : '바로가기에 추가', onSelect: () => safe(() => repo.toggleShortcut({ kind: 'note', id: note.guid })) },
-              { label: '인쇄', separatorBefore: true, onSelect: () => { void flush(); printNote(title, editor?.view.dom ?? null, printMeta()); } },
+              ...(share?.mail ? [{ label: '메일로 보내기', separatorBefore: true, onSelect: () => { void flush(); share.mail!(note.guid); } }] : []),
+              { label: '인쇄', separatorBefore: !share?.mail, onSelect: () => { void flush(); printNote(title, editor?.view.dom ?? null, printMeta()); } },
               { label: 'PDF로 내보내기', onSelect: () => { void flush(); toast("인쇄 창의 '대상'에서 'PDF로 저장'을 고르세요."); printNote(title, editor?.view.dom ?? null, printMeta()); } },
               { label: 'Markdown으로 내보내기', onSelect: () => { flush(); download(`${(title || '제목 없음').replace(/[\\/:*?"<>|]/g, '_')}.md`, toMarkdown(title, editor?.getJSON() ?? note.content)); } },
               { label: 'ENEX로 내보내기', onSelect: async () => { await flush(); await safe(() => exportNotesToEnex([note.guid], title || '제목 없음')); } },
@@ -441,6 +444,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
               { label: '목차', onSelect: () => editor.chain().focus().insertToc().run() },
               { label: '수식', onSelect: () => void insertMath(editor, false, rich) },
               { label: '수식 블록', onSelect: () => void insertMath(editor, true, rich) },
+              { label: '고른 글 암호화', onSelect: () => (editor.state.selection.empty ? toast('암호화할 글을 먼저 고르세요.') : void encryptSelection(editor)) },
             ]} />
           <Sep />
           <TB label="작업 추가" onClick={addTask}><ListTodo size={16} /></TB>
@@ -551,6 +555,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
           <TB label="인라인 코드" active={editor.isActive('code')} onClick={() => editor.chain().focus().toggleCode().run()}><Code size={15} /></TB>
           <TB label="링크" active={editor.isActive('link')} onClick={setLink}><LinkIcon size={15} /></TB>
           {ai.enabled && <TB label="AI로 다듬기" onClick={() => openAi()}><Sparkles size={15} className="text-primary" /></TB>}
+          <TB label="고른 글 암호화" onClick={() => void encryptSelection(editor)}><Lock size={15} /></TB>
           {me && <TB label="댓글" onClick={() => { setAiPanel(null); setComments({ text: selectedQuote(editor), key: Date.now() }); }}><MessageSquarePlus size={15} /></TB>}
         </BubbleMenu>
       )}
