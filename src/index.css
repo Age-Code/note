@@ -215,6 +215,14 @@ button {
 .sn-nostrike .sn-prose ul[data-type='taskList'] li[data-checked='true'] > div {
   text-decoration: none;
 }
+/* 지금 줄이 비어 있으면 '/' 안내 (Evernote 인라인 힌트). 노트 › 슬래시 명령어에서 끔 */
+[data-slash-hint='on'] .sn-prose.ProseMirror-focused > p.is-empty:not(.is-editor-empty)::before {
+  content: attr(data-placeholder);
+  color: var(--ink-3);
+  float: left;
+  height: 0;
+  pointer-events: none;
+}
 .sn-prose p.is-editor-empty:first-child::before {
   content: attr(data-placeholder);
   color: #737373;

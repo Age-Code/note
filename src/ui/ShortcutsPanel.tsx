@@ -18,7 +18,7 @@ const MENU_GROUPS: [string, (id: string) => boolean][] = [
   ['노트', (id) => id.startsWith('note-') && id !== 'note-print'],
   ['보기·이동', (id) => ['reload', 'back', 'forward', 'zoom-reset', 'zoom-in', 'zoom-out', 'fullscreen', 'sidebar'].includes(id)],
   ['창·탭', (id) => id.includes('tab') || id === 'minimize'],
-  ['일반', (id) => ['search', 'settings', 'shortcuts'].includes(id)],
+  ['일반', (id) => ['search', 'switch', 'scratch', 'paste-plain', 'settings', 'shortcuts'].includes(id)],
 ];
 
 function Keys({ combo }: { combo: string }) {
@@ -29,7 +29,7 @@ function Keys({ combo }: { combo: string }) {
         <span key={i} className="flex items-center gap-0.5">
           {i > 0 && <span className="px-0.5 text-[11px] text-ink-3">/</span>}
           {c.split('+').map((p) => showCombo(p, isMac)).map((k, j) => (
-            <kbd key={j} className="min-w-[22px] rounded-[5px] bg-surface px-1.5 py-[1px] text-center font-sans text-[11px] text-ink-2">{k}</kbd>
+            <kbd key={j} className="flex h-6 min-w-6 items-center justify-center rounded-[5px] border border-line px-1.5 font-sans text-[12px] font-semibold text-ink">{k}</kbd>
           ))}
         </span>
       ))}
@@ -51,7 +51,7 @@ export function ShortcutsPanel({ onClose, onCustomize }: { onClose(): void; onCu
         // 탭 1~9는 한 줄로
         const tabs = rows.filter(([l]) => /^탭 \d 선택$/.test(l));
         const rest = rows.filter(([l]) => !/^탭 \d 선택$/.test(l));
-        if (tabs.length) rest.push(['탭 1~9 선택', isMac ? 'Mod+Ctrl+1~9' : 'Mod+Shift+1~9']);
+        if (tabs.length) rest.push(['탭 1~9 선택', isMac ? 'Mod+Ctrl+1~9' : 'Mod+1~9']);
         if (rest.length) out.push({ title, rows: rest });
       }
     }
@@ -68,20 +68,20 @@ export function ShortcutsPanel({ onClose, onCustomize }: { onClose(): void; onCu
     .filter((g) => g.rows.length);
 
   return (
-    <aside role="dialog" aria-label="단축키" className="my-1.5 mr-1.5 flex w-[296px] shrink-0 flex-col overflow-hidden rounded-lg border border-line/70 bg-editor text-ink">
-      <div className="flex items-center px-4 pb-1 pt-4">
-        <h2 className="flex-1 text-[18px] font-semibold">단축키</h2>
+    <aside role="dialog" aria-label="단축키" className="flex w-[390px] shrink-0 flex-col overflow-hidden rounded-tl-xl border-l border-t border-line/70 bg-app text-ink">
+      <div className="flex items-center px-4 pb-2 pt-5">
+        <h2 className="flex-1 text-[24px] font-bold leading-8">단축키</h2>
         <button onClick={onClose} className="rounded px-1.5 py-0.5 text-[13px] font-medium text-accent hover:bg-surface">닫기</button>
       </div>
-      <div className="flex items-center gap-2 px-4 pb-3 text-[12px] text-ink-3">
+      <div className="flex items-center gap-2 px-4 pb-5 text-[14px] text-ink-3">
         <span className="flex-1">앱 단축키는 환경설정에서 바꿀 수 있어요.</span>
-        <button onClick={onCustomize} className="shrink-0 rounded px-1 text-[12px] text-accent hover:bg-surface">바꾸기</button>
+        <button onClick={onCustomize} className="shrink-0 rounded px-1 text-[13px] text-accent hover:bg-surface">바꾸기</button>
       </div>
-      <label className="mx-4 mb-2 flex h-9 shrink-0 items-center gap-2 rounded-lg px-3 ring-1 ring-line focus-within:ring-accent">
-        <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="단축키 찾기" aria-label="단축키 찾기" className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-ink-3" />
+      <label className="mx-4 mb-4 flex h-[38px] shrink-0 items-center gap-2 rounded-md px-3 ring-1 ring-line focus-within:ring-2 focus-within:ring-accent">
+        <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="단축키 찾기" aria-label="단축키 찾기" className="min-w-0 flex-1 bg-transparent text-[14px] outline-none placeholder:text-ink-3" />
         <Search size={15} className="text-ink-3" />
       </label>
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4 pr-3">
         {visible.map((g) => {
           const open = !!term || !closed.has(g.title);
           return (
@@ -95,7 +95,7 @@ export function ShortcutsPanel({ onClose, onCustomize }: { onClose(): void; onCu
                 {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
               </button>
               {open && g.rows.map(([label, combo]) => (
-                <div key={label} className="flex items-center gap-2 px-2 py-[5px] text-[13px]">
+                <div key={label} className="flex h-[34px] items-center gap-2 px-2 text-[14px] font-medium">
                   <span className="min-w-0 flex-1 truncate" title={label}>{label}</span>
                   <Keys combo={combo} />
                 </div>

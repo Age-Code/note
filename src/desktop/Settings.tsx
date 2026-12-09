@@ -192,7 +192,7 @@ export function DesktopSettings({ onClose, onShortcuts }: { onClose(): void; /**
             <span />
           </Row>
           {!isMac && (
-            <Row title="메뉴 막대 숨기기" desc="창 위쪽 파일·편집·보기… 메뉴를 숨깁니다. 단축키는 그대로 동작합니다.">
+            <Row title="메뉴 막대 숨기기" desc="창 위쪽 파일·편집·보기… 메뉴를 숨깁니다. Alt를 누르면 잠깐 보이고, 단축키는 그대로 동작합니다.">
               <Switch on={barHidden} onChange={toggleMenuBar} label="메뉴 막대 숨기기" />
             </Row>
           )}
