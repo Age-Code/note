@@ -33,7 +33,7 @@ export const MENU_KEYS: MenuKey[] = [
   { id: 'new-note', label: '새 노트', win: 'Mod+N', mac: 'Mod+N' },
   { id: 'new-notebook', label: '새 노트북', win: 'Alt+Shift+N', mac: 'Mod+Shift+N' },
   { id: 'new-space', label: '새 스페이스', win: 'Alt+Shift+S' },
-  { id: 'new-event', label: '새 일정', win: 'Mod+E' },
+  { id: 'new-event', label: '새 일정', win: 'Alt+E' },
   { id: 'new-task', label: '새 작업', win: 'Alt+T' },
   { id: 'new-tag', label: '새 태그', win: 'Mod+Shift+T' },
   { id: 'note-print', label: '노트 인쇄', win: 'Mod+P', mac: 'Mod+P' },
@@ -60,7 +60,7 @@ export const MENU_KEYS: MenuKey[] = [
   { id: 'new-tab', label: '새 탭', win: 'Alt+Shift+T', mac: 'Mod+Shift+T' },
   { id: 'next-tab', label: '다음 탭', win: 'Mod+Tab', mac: 'Ctrl+Tab' },
   { id: 'prev-tab', label: '이전 탭', win: 'Mod+Shift+Tab', mac: 'Ctrl+Shift+Tab' },
-  ...Array.from({ length: 9 }, (_, i) => ({ id: `tab-${i + 1}`, label: `탭 ${i + 1} 선택`, win: `Mod+Shift+${i + 1}`, mac: `Mod+Ctrl+${i + 1}` })),
+  ...Array.from({ length: 9 }, (_, i) => ({ id: `tab-${i + 1}`, label: `탭 ${i + 1} 선택`, win: `Mod+${i + 1}`, mac: `Mod+Ctrl+${i + 1}` })),
   { id: 'close-tab', label: '탭 닫기', win: 'Mod+W', mac: 'Mod+W' },
   { id: 'minimize', label: '창 최소화', win: 'Mod+M', mac: 'Mod+M' },
   // 도구·도움말

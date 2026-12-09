@@ -256,8 +256,11 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
   useEffect(() => () => void flush(), []); // 노트를 떠날 때 저장
   useEffect(() => {
     const onHide = () => void flush();
+    // 새로 고침(Ctrl+R) 전에 앱이 저장을 기다린다: detail 배열에 저장 약속을 넣어 준다
+    const onFlush = (e: Event) => { (e as CustomEvent<Promise<unknown>[]>).detail?.push(flush()); };
     window.addEventListener('beforeunload', onHide);
-    return () => window.removeEventListener('beforeunload', onHide);
+    window.addEventListener('sn:flush', onFlush);
+    return () => { window.removeEventListener('beforeunload', onHide); window.removeEventListener('sn:flush', onFlush); };
   }, []);
 
   const schedule = (kind: 'content' | 'title', value: unknown) => {
@@ -477,11 +480,13 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
   return (
     <div ref={rootRef} className="relative flex min-w-0 flex-1 flex-col" onKeyDownCapture={onFindKeys} onFocusCapture={() => setTbActive(true)} onPointerDownCapture={(e) => { if ((e.target as Element).closest('.ProseMirror, textarea')) setTbActive(true); }}>
       {/* 헤더: 경로 · 저장 상태 · ··· */}
-      <header className="flex h-[52px] shrink-0 items-center gap-2 border-b border-line px-4">
-        <div className="flex min-w-0 flex-1 items-center gap-1 text-[13px] text-ink-2">
+      <header className="@container flex h-[52px] shrink-0 items-center gap-2 border-b border-line px-4">
+        {/* 좁은 창(데스크톱 640~)에서는 경로를 줄여 공유 단추와 겹치지 않게: 제목 → 노트북 순으로 숨김 */}
+        <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden text-[13px] text-ink-2">
           {!lay.expanded && <TB label={lay.listHidden ? '노트 목록 보이기' : '노트 목록 숨기기'} onClick={() => noteLayout.setListHidden(!lay.listHidden)}>{lay.listHidden ? <ChevronsRight size={16} /> : <ChevronsLeft size={16} />}</TB>}
           <TB label={lay.expanded ? '크게 보기 끝내기 (Esc)' : '노트 크게 보기'} active={lay.expanded} onClick={() => noteLayout.setExpanded(!lay.expanded)}>{lay.expanded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}</TB>
-          <div className="mx-1 h-4 w-px shrink-0 bg-line" />
+          <div className="mx-1 h-4 w-px shrink-0 bg-line @max-[400px]:hidden" />
+          <div className="flex min-w-0 items-center gap-1 @max-[400px]:hidden">
           {readOnly ? (
             <span className="truncate">{nb?.stack ? `${nb.stack} › ` : ''}{nb?.name ?? '노트북 없음'}</span>
           ) : (
@@ -492,8 +497,9 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
               items={notebooks.map((n) => ({ label: (n.guid === note.notebookGuid ? '✓ ' : '   ') + (n.stack ? `${n.stack} › ` : '') + n.name, onSelect: () => safe(() => repo.moveNote(note.guid, n.guid)) }))}
             />
           )}
-          <ChevronRight size={13} className="shrink-0" />
-          <span className="truncate">{title || '제목 없음'}</span>
+          <ChevronRight size={13} className="shrink-0 @max-[560px]:hidden" />
+          <span className="truncate @max-[560px]:hidden">{title || '제목 없음'}</span>
+          </div>
         </div>
         {readOnly ? (
           <>
@@ -738,10 +744,10 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
       )}
 
       {/* 하단 바: 태그 · 저장 상태 */}
-      <footer className="flex min-h-10 shrink-0 items-center gap-2 border-t border-line px-4 py-1.5">
+      <footer className="@container flex min-h-10 shrink-0 items-center gap-2 border-t border-line px-4 py-1.5">
         <ReminderButton note={note} disabled={readOnly} />
         <TagIcon size={15} className="shrink-0 text-ink-2" />
-        <div className="flex flex-1 flex-wrap items-center gap-1">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
           {note.tagGuids.map((g) => {
             const t = tags.find((x) => x.guid === g);
             return t && (
@@ -764,7 +770,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
             <MessageSquare size={14} /> {cm.open > 0 ? cm.open : '댓글'}
           </button>
         )}
-        <span className="shrink-0 text-[13px] text-ink-3">{note.contentLength.toLocaleString('ko-KR')}자 · {readOnly ? '휴지통' : save === 'saving' ? '저장 중…' : '저장됨'}</span>
+        <span className="shrink-0 text-[13px] text-ink-3"><span className="@max-[360px]:hidden">{note.contentLength.toLocaleString('ko-KR')}자 · </span>{readOnly ? '휴지통' : save === 'saving' ? '저장 중…' : '저장됨'}</span>
       </footer>
       {editor && aiPanel && !readOnly && (
         <div className="pointer-events-none absolute inset-x-0 bottom-12 top-[92px] z-30">

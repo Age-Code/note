@@ -24,7 +24,7 @@ export function NoteWindow({ guid }: { guid: string }) {
   useSecondaryWindow();
   const note = useLiveQuery(async () => (await db.notes.get(guid)) ?? null, [guid]);
   useEffect(() => {
-    if (note) void setWindowTitle(`${note.title || '제목 없음'} · note`);
+    if (note) void setWindowTitle(`${note.title || '제목 없음'} - note`);
   }, [note?.title]);
   if (note === undefined) return <div className="flex h-full items-center justify-center bg-editor text-ink-2"><Loader2 size={20} className="animate-spin" /></div>;
   if (note === null) return <div className="flex h-full items-center justify-center bg-editor text-[14px] text-ink-3">이 노트는 지워졌습니다.</div>;

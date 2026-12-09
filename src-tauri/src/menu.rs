@@ -29,7 +29,7 @@ const FILE: &[Def] = &[
     ("new-note", "새 노트", Some("Ctrl+N"), Some("Cmd+N")),
     ("new-notebook", "새 노트북…", Some("Alt+Shift+N"), Some("Cmd+Shift+N")),
     ("new-space", "새 스페이스…", Some("Alt+Shift+S"), None),
-    ("new-event", "새 일정…", Some("Ctrl+E"), None),
+    ("new-event", "새 일정…", Some("Alt+E"), None),
     ("new-task", "새 작업…", Some("Alt+T"), None),
     ("new-tag", "새 태그…", Some("Ctrl+Shift+T"), None),
 ];
@@ -195,7 +195,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuHandles)> {
     let tab_items: Vec<MenuItem<Wry>> = (1..=9)
         .map(|n| {
             let id = format!("tab-{n}");
-            let acc = if mac { format!("Cmd+Ctrl+{n}") } else { format!("Ctrl+Shift+{n}") };
+            let acc = if mac { format!("Cmd+Ctrl+{n}") } else { format!("Ctrl+{n}") };
             MenuItem::with_id(app, id, format!("탭 선택 {n}"), true, Some(acc))
         })
         .collect::<tauri::Result<_>>()?;

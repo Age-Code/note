@@ -482,6 +482,8 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
   // 단축키: ⌘K / Ctrl+K 검색, ⌥⌘S 사이드바, Alt+N 새 노트 (+ 데스크톱 탭·전체 화면)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // 편집기(ProseMirror 등)가 이미 처리한 키는 건드리지 않는다 (예: Ctrl+Alt+1 제목 ↔ 홈으로)
+      if (e.defaultPrevented) return;
       if (isDesktop && desktopKey(e)) return;
       // 환경설정에서 바꿀 수 있는 앱 단축키 (명세 00: ⌘/ 로 목록·수정)
       const combo = comboFromEvent(e, isMac);
@@ -531,7 +533,13 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
       case 'import': return importEnexFiles({ toast, safe: safeRun, setView });
       case 'logout': return account.kind === 'user' ? account.onSignOut() : toast('로그인하지 않았습니다.');
       case 'search': return focusSearch();
-      case 'reload': return location.reload();
+      case 'reload': {
+        // 저장 대기 중인 입력이 있으면 먼저 저장하고 새로 고친다 (최대 2초)
+        const jobs: Promise<unknown>[] = [];
+        window.dispatchEvent(new CustomEvent('sn:flush', { detail: jobs }));
+        void Promise.race([Promise.all(jobs), new Promise((r) => setTimeout(r, 2000))]).finally(() => location.reload());
+        return;
+      }
       case 'back': return switchTabs((s) => goHistory(s, -1));
       case 'forward': return switchTabs((s) => goHistory(s, 1));
       case 'zoom-reset': return void zoom(0);
