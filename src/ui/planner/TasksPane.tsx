@@ -99,9 +99,9 @@ export function TasksPane({ assigned }: { assigned?: AssignedHook }) {
 
   return (
     <section className="flex min-w-0 flex-1 flex-col bg-panel">
-      <header className="px-6 pb-2 pt-[18px]">
+      <header className="px-5 pb-2 pt-[22px]">
         <div className="flex items-center gap-2">
-          <h1 className="text-[22px] font-semibold leading-7 text-ink">작업</h1>
+          <h1 className="text-[20px] font-semibold leading-7 text-ink">작업</h1>
           <span className="text-[13px] text-ink-2">{total}</span>
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-1.5">
@@ -135,13 +135,13 @@ export function TasksPane({ assigned }: { assigned?: AssignedHook }) {
               { label: (sort.completedLast ? '✓ ' : '   ') + '완료한 작업은 아래로', separatorBefore: true, onSelect: () => setSort({ ...sort, completedLast: !sort.completedLast }) },
             ]} />
           <div className="relative">
-            <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-3" />
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="작업 찾기…" aria-label="작업 찾기" className="h-9 w-[220px] rounded-lg border border-line bg-editor pl-8 pr-2 text-[13px] text-ink outline-none placeholder:text-ink-3 focus:border-accent" />
+            <Search size={15} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-ink-2" />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="작업 찾기…" aria-label="작업 찾기" className="h-9 w-[202px] rounded-lg border border-line bg-editor pl-2.5 pr-8 text-[13px] text-ink outline-none placeholder:text-ink-3 focus:border-accent" />
           </div>
         </div>
       </header>
 
-      <div className="flex-1 overflow-y-auto px-6 pb-16 pt-1">
+      <div className="flex flex-1 flex-col overflow-y-auto px-5 pb-5 pt-5">
         {notifyState === 'default' && (
           <div className="mb-3 flex items-center gap-2 rounded-lg bg-surface px-3 py-2 text-[13px] text-ink-2">
             <Bell size={14} /> 알림을 받으려면 브라우저 알림을 허용하세요.
@@ -150,30 +150,32 @@ export function TasksPane({ assigned }: { assigned?: AssignedHook }) {
         )}
         {tab === 'assigned' && assigned && <AssignedList hook={assigned} q={q} />}
         {tab !== 'assigned' && (
-          <div className="overflow-hidden rounded-lg ring-1 ring-line" role="table" aria-label="작업">
-            <div className={`${COLS} bg-app text-[12px] font-medium text-ink-2`} role="row">
-              <div role="columnheader" className="px-3 py-2">제목</div>
-              <div role="columnheader" className="border-l border-line px-3 py-2">마감일</div>
-              <div role="columnheader" className="border-l border-line px-3 py-2">노트</div>
-              <div role="columnheader" className="border-l border-line px-3 py-2">담당자</div>
+          <div className={`flex flex-col overflow-hidden rounded-xl bg-app ring-1 ring-line/60 ${total === 0 ? '' : 'flex-1'}`} role="table" aria-label="작업">
+            <div className={`${COLS} px-1.5 text-[12px] font-semibold text-ink`} role="row">
+              <div role="columnheader" className="px-3 py-2.5">제목</div>
+              <div role="columnheader" className="my-2 border-l border-line/70 px-2 py-0.5">마감일</div>
+              <div role="columnheader" className="my-2 border-l border-line/70 px-2 py-0.5 max-md:hidden">노트</div>
+              <div role="columnheader" className="my-2 border-l border-line/70 px-2 py-0.5 max-md:hidden">담당자</div>
             </div>
-            {tab !== 'delegated' && (
-              <form onSubmit={(e) => { e.preventDefault(); void quickAdd(); }} className="flex items-center gap-2.5 border-t border-line bg-editor px-3 py-1.5">
-                <Plus size={17} className="text-task" />
-                <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={tab === 'today' ? '오늘 할 작업 추가 (Enter)' : '작업 추가 (Enter)'} aria-label="작업 추가" className="h-8 flex-1 bg-transparent text-[13px] text-ink outline-none placeholder:text-ink-3" />
-              </form>
-            )}
-            {groups.map((g) => (
-              <div key={g.key} role="rowgroup">
-                {g.label && (
-                  <button onClick={() => setClosed((c) => { const n = new Set(c); if (n.has(g.key)) n.delete(g.key); else n.add(g.key); return n; })}
-                    className="flex w-full items-center gap-1.5 border-t border-line bg-editor px-3 py-2 text-left text-[14px] font-semibold text-ink">
-                    {closed.has(g.key) ? <ChevronRight size={14} /> : <ChevronDown size={14} />} {g.label} <span className="font-normal text-ink-3">{g.tasks.length}</span>
-                  </button>
-                )}
-                {!closed.has(g.key) && g.tasks.map((t) => <TaskTableRow key={t.guid} task={t} noteTitle={noteTitle(t.noteGuid)} />)}
-              </div>
-            ))}
+            <div className="mx-1.5 mb-1.5 flex-1 rounded-lg bg-editor px-1.5 py-0.5">
+              {groups.map((g) => (
+                <div key={g.key} role="rowgroup">
+                  {g.label && (
+                    <button onClick={() => setClosed((c) => { const n = new Set(c); if (n.has(g.key)) n.delete(g.key); else n.add(g.key); return n; })}
+                      className="flex w-full items-center gap-1.5 border-b border-line/60 px-1.5 py-2 text-left text-[13px] font-semibold text-ink">
+                      {closed.has(g.key) ? <ChevronRight size={14} /> : <ChevronDown size={14} />} {g.label} <span className="font-normal text-ink-3">{g.tasks.length}</span>
+                    </button>
+                  )}
+                  {!closed.has(g.key) && g.tasks.map((t) => <TaskTableRow key={t.guid} task={t} noteTitle={noteTitle(t.noteGuid)} />)}
+                </div>
+              ))}
+              {tab !== 'delegated' && (
+                <form onSubmit={(e) => { e.preventDefault(); void quickAdd(); }} className="flex items-center gap-2 px-1.5 py-1">
+                  <Plus size={15} className="text-ink-3" />
+                  <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={tab === 'today' ? '오늘 할 작업 추가' : '작업 추가'} aria-label="작업 추가" className="h-8 flex-1 bg-transparent text-[13px] text-ink outline-none placeholder:text-ink-3" />
+                </form>
+              )}
+            </div>
           </div>
         )}
         {total === 0 && tab !== 'assigned' && (
@@ -189,7 +191,7 @@ export function TasksPane({ assigned }: { assigned?: AssignedHook }) {
   );
 }
 
-const COLS = 'grid grid-cols-[minmax(0,1fr)_150px_minmax(0,200px)_150px] max-md:grid-cols-[minmax(0,1fr)_110px]';
+const COLS = 'grid grid-cols-[minmax(0,1.95fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.6fr)] max-md:grid-cols-[minmax(0,1fr)_110px]';
 
 /** 작업 표 한 줄: 체크·제목(아이콘) │ 마감일 │ 노트 │ 담당자 */
 function TaskTableRow({ task, noteTitle }: { task: Task; noteTitle?: string }) {
@@ -198,8 +200,8 @@ function TaskTableRow({ task, noteTitle }: { task: Task; noteTitle?: string }) {
   const done = !!task.completed;
   return (
     <div role="row" tabIndex={0} onClick={() => planner?.openTask(task.guid)} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) planner?.openTask(task.guid); }}
-      className={`${COLS} cursor-pointer border-t border-line bg-editor text-[13px] hover:bg-surface/60`}>
-      <div role="cell" className="flex min-w-0 items-center gap-2.5 px-3 py-2.5">
+      className={`${COLS} cursor-pointer border-b border-line/60 text-[13px] hover:bg-surface/60`}>
+      <div role="cell" className="flex min-w-0 items-center gap-2 px-1.5 py-2.5">
         <TaskCheck task={task} />
         <span className={`truncate font-medium ${done ? 'text-ink-3 line-through' : 'text-ink'}`}>{task.title || '제목 없는 작업'}</span>
         {task.repeat && <RepeatIcon size={12} className="shrink-0 text-ink-3" aria-label="반복" />}
