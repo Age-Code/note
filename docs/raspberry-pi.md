@@ -22,7 +22,7 @@ sudo usermod -aG docker $USER   # 다시 로그인하면 sudo 없이 docker 사�
 ### 2. 코드 받기와 설정
 
 ```bash
-git clone https://github.com/Age-Code/evernote.git note
+git clone https://github.com/Age-Code/note.git note
 cd note
 cp server/.env.example server/.env
 nano server/.env      # 필요한 것만 고치기 (아래 '설정' 참고). 그대로 둬도 뜹니다.
@@ -89,7 +89,7 @@ docker compose pull && docker compose up -d
 
 ### 예전 버전으로 되돌리기
 
-이미지는 `latest` 와 함께 커밋마다 `sha-<커밋 7자리>` 태그로도 남습니다(GitHub 저장소 → Packages → evernote 에서 목록 확인).
+이미지는 `latest` 와 함께 커밋마다 `sha-<커밋 7자리>` 태그로도 남습니다(GitHub 저장소 → Packages → evernote 에서 목록 확인. 저장소 이름은 note로 바뀌었지만 이미지 이름은 evernote 그대로).
 저장소 맨 위 `.env` 에 `NOTE_IMAGE_TAG=sha-abc1234` 를 넣고 `docker compose up -d` 하면 그 버전으로 고정됩니다(자동 업데이트도 그 태그만 봅니다).
 줄을 지우면 다시 최신을 따라갑니다. 데이터는 볼륨에 남아 있어 그대로 이어집니다.
 
@@ -100,7 +100,7 @@ docker compose pull && docker compose up -d
 ```bash
 sudo apt install -y python3-venv git nodejs npm   # nodejs는 20 이상 필요. 낮으면 NodeSource로 설치
 sudo useradd --system --home /var/lib/note --create-home note
-sudo git clone https://github.com/Age-Code/evernote.git /opt/note
+sudo git clone https://github.com/Age-Code/note.git /opt/note
 sudo chown -R $USER /opt/note
 cd /opt/note
 npm ci && npm run build                          # 화면 빌드 → /opt/note/dist

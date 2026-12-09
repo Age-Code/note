@@ -43,6 +43,7 @@ permissions:
   contents: read
 
 env:
+  # 저장소 이름은 note로 바뀌었지만 Pi가 받는 이미지 이름은 evernote로 고정한다(바꾸면 Pi 자동 업데이트가 끊긴다)
   IMAGE: ghcr.io/age-code/evernote
 
 jobs:

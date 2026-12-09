@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "note 데스크톱 앱"
 authors = ["Age-Code"]
 license = ""
-repository = "https://github.com/Age-Code/evernote"
+repository = "https://github.com/Age-Code/note"
 edition = "2021"
 rust-version = "1.80"
 
