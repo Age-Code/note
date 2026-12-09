@@ -111,3 +111,102 @@ def test_mail_respects_quota_and_retries(make_client, tmp_path, monkeypatch):
         assert not (drop / "b.eml").exists() and (drop / "b.failed").exists()
     finally:
         conn.close()
+
+
+def test_gmail_style_korean_mail(make_client, tmp_path):
+    """Gmail처럼 제목은 =?UTF-8?B?…?=, 본문은 multipart/alternative + base64인 한국어 메일"""
+    drop = tmp_path / "drop"
+    drop.mkdir()
+    c = make_client(mailin_address="note@example.com", mailin_dir=str(drop), mailin_minutes=0)
+    t = signup(c)["token"]
+    tag = str(uuid.uuid4())
+    put(c, t, "tag", {"guid": tag, "name": "메일", "parentGuid": None})
+    addr = c.get("/api/mailin", headers=h(t)).json()["address"]
+    raw = gmail_raw(addr)
+    (drop / "g.eml").write_bytes(raw)
+    conn = db.connect(c.app.state.settings.database)
+    try:
+        assert mailin.poll(conn, c.app.state.settings) == 1
+    finally:
+        conn.close()
+    n = c.get("/api/sync/chunk?afterUsn=0&kinds=note", headers=h(t)).json()["items"][0]["entity"]
+    assert n["title"] == "테스트" and n["tagGuids"] == [tag]
+    assert n["contentText"] == "테스트 본문입니다"
+
+
+def gmail_raw(addr):
+    import base64
+    b64 = lambda s: base64.b64encode(s.encode()).decode()  # noqa: E731
+    return (
+        f"Delivered-To: {addr}\nMIME-Version: 1.0\nSubject: =?UTF-8?B?{b64('테스트 #메일')}?=\n"
+        f"From: =?UTF-8?B?{b64('보낸 사람')}?= <x@gmail.com>\nTo: {addr}\n"
+        'Content-Type: multipart/alternative; boundary="b1"\n\n'
+        '--b1\nContent-Type: text/plain; charset="UTF-8"\nContent-Transfer-Encoding: base64\n\n'
+        f"{b64('테스트 본문입니다' + chr(13) + chr(10))}\n"
+        '--b1\nContent-Type: text/html; charset="UTF-8"\nContent-Transfer-Encoding: base64\n\n'
+        f"{b64('<div dir=\"ltr\">테스트 본문입니다</div>')}\n--b1--\n"
+    ).replace("\n", "\r\n").encode()
+
+
+class FakeImap:
+    """imaplib.IMAP4_SSL 대신: SEARCH·FETCH(헤더/전체)·STORE·EXPUNGE만"""
+
+    def __init__(self, box):
+        self.box = box  # {id: {"raw": bytes, "flags": set}}
+        self.searched = None
+
+    def login(self, *a):
+        return "OK", [b""]
+
+    def select(self, *a):
+        return "OK", [b"1"]
+
+    def search(self, charset, *crit):
+        self.searched = crit
+        ids = [k for k, v in self.box.items() if "\\Deleted" not in v["flags"]]
+        return "OK", [" ".join(ids).encode()]
+
+    def fetch(self, i, what):
+        raw = self.box[i.decode()]["raw"]
+        if "HEADER.FIELDS" in what:
+            head = raw.split(b"\r\n\r\n", 1)[0]
+            keep = [ln for ln in head.split(b"\r\n") if ln.split(b":")[0].lower() in (b"to", b"cc", b"delivered-to")]
+            raw = b"\r\n".join(keep) + b"\r\n\r\n"
+        assert "PEEK" in what  # 읽음 표시를 바꾸지 않는다
+        return "OK", [(f"{i.decode()} (BODY[] {{{len(raw)}}}".encode(), raw), b")"]
+
+    def store(self, i, op, flag):
+        self.box[i.decode()]["flags"].add(flag)
+        return "OK", [b""]
+
+    def expunge(self):
+        for k in [k for k, v in self.box.items() if "\\Deleted" in v["flags"]]:
+            del self.box[k]
+        return "OK", [b""]
+
+    def logout(self):
+        return "BYE", [b""]
+
+
+def test_imap_reads_seen_mail_and_leaves_others(make_client, monkeypatch):
+    c = make_client(mailin_address="note@example.com", mailin_imap_host="imap.example.com", mailin_imap_user="u", mailin_imap_password="p", mailin_minutes=0)
+    t = signup(c)["token"]
+    addr = c.get("/api/mailin", headers=h(t)).json()["address"]
+    box = {
+        # 사람이 메일함에서 먼저 열어 본(읽음) 메일도 들어와야 한다
+        "1": {"raw": gmail_raw(addr), "flags": {"\\Seen"}},
+        # 코드가 없는 다른 메일은 건드리지 않는다
+        "2": {"raw": make("someone@example.com", "개인 메일", text="지우면 안 됨").replace(b"\n", b"\r\n"), "flags": set()},
+    }
+    fake = FakeImap(box)
+    monkeypatch.setattr(mailin.imaplib, "IMAP4_SSL", lambda *a, **k: fake)
+    conn = db.connect(c.app.state.settings.database)
+    try:
+        assert mailin.poll(conn, c.app.state.settings) == 1
+    finally:
+        conn.close()
+    assert "UNSEEN" not in fake.searched
+    assert list(box) == ["2"] and box["2"]["flags"] == set()
+    n = c.get("/api/sync/chunk?afterUsn=0&kinds=note", headers=h(t)).json()["items"]
+    n = [i["entity"] for i in n if i["kind"] == "note"][0]
+    assert n["title"] == "테스트" and n["contentText"] == "테스트 본문입니다"
