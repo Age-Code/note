@@ -9,7 +9,18 @@ export interface Tab {
   view: View;
   selected: string | null;
   pinned: boolean;
+  /** 뒤로·앞으로 이동 기록 (Evernote 탭 줄 ← →, Alt+←/→). 저장하지 않는다 */
+  back?: Nav[];
+  fwd?: Nav[];
 }
+
+/** 탭 안에서 본 자리 하나 */
+export interface Nav {
+  view: View;
+  selected: string | null;
+}
+
+const HISTORY_MAX = 50;
 
 export interface TabsState {
   tabs: Tab[];
@@ -99,9 +110,48 @@ export function move(s: TabsState, id: string, toIndex: number): TabsState {
   return { ...s, tabs };
 }
 
-/** 지금 탭의 화면·노트 바꾸기 */
+/**
+ * 지금 탭의 화면·노트 바꾸기. 다른 화면으로 가거나 다른 노트로 바꾸면 뒤로 이동 기록에 남긴다.
+ * (화면을 바꾼 직후 첫 노트를 자동으로 여는 것처럼 '노트 없음 → 노트'는 같은 자리로 본다)
+ */
 export function updateActive(s: TabsState, patch: Partial<Pick<Tab, 'view' | 'selected'>>): TabsState {
-  return { ...s, tabs: s.tabs.map((t) => (t.id === s.active ? { ...t, ...patch } : t)) };
+  return {
+    ...s,
+    tabs: s.tabs.map((t) => {
+      if (t.id !== s.active) return t;
+      const next = { ...t, ...patch };
+      const viewChanged = patch.view !== undefined && JSON.stringify(patch.view) !== JSON.stringify(t.view);
+      const noteChanged = patch.selected !== undefined && patch.selected !== t.selected && t.selected != null && patch.selected != null;
+      if (!viewChanged && !noteChanged) return next;
+      return { ...next, back: [...(t.back ?? []), { view: t.view, selected: t.selected }].slice(-HISTORY_MAX), fwd: [] };
+    }),
+  };
+}
+
+export const canGoBack = (s: TabsState) => !!activeTab(s).back?.length;
+export const canGoForward = (s: TabsState) => !!activeTab(s).fwd?.length;
+
+/** 뒤로(-1)·앞으로(+1) 이동 */
+export function goHistory(s: TabsState, dir: -1 | 1): TabsState {
+  const t = activeTab(s);
+  const from = (dir < 0 ? t.back : t.fwd) ?? [];
+  if (!from.length) return s;
+  const to = from[from.length - 1];
+  const here: Nav = { view: t.view, selected: t.selected };
+  const rest = from.slice(0, -1);
+  const moved: Tab = dir < 0
+    ? { ...t, ...to, back: rest, fwd: [...(t.fwd ?? []), here] }
+    : { ...t, ...to, fwd: rest, back: [...(t.back ?? []), here] };
+  return { ...s, tabs: s.tabs.map((x) => (x.id === t.id ? moved : x)) };
+}
+
+/** 이 탭 오른쪽 탭 모두 닫기 (고정 탭은 남김) */
+export function closeRight(s: TabsState, id: string): TabsState {
+  const i = s.tabs.findIndex((t) => t.id === id);
+  if (i < 0) return s;
+  const tabs = s.tabs.filter((t, j) => j <= i || t.pinned);
+  const active = tabs.some((t) => t.id === s.active) ? s.active : id;
+  return { tabs, active };
 }
 
 /** 영구 삭제 등으로 사라진 노트를 가리키는 탭은 노트 없이 남긴다 */
