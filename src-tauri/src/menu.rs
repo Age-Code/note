@@ -16,10 +16,18 @@ use tauri::{
 /// 노트를 열었을 때만 켜는 항목·체크 항목 (화면 쪽이 상태를 알려 줌)
 pub struct MenuHandles {
     note_items: Vec<MenuItem<Wry>>,
+    logout: MenuItem<Wry>,
+    sidebar: MenuItem<Wry>,
+    sidebar_recent: CheckMenuItem<Wry>,
+    back: MenuItem<Wry>,
+    forward: MenuItem<Wry>,
+    theme_system: CheckMenuItem<Wry>,
     theme_dark: CheckMenuItem<Wry>,
     theme_light: CheckMenuItem<Wry>,
     width_read: CheckMenuItem<Wry>,
     width_full: CheckMenuItem<Wry>,
+    slash_on: CheckMenuItem<Wry>,
+    slash_off: CheckMenuItem<Wry>,
 }
 
 /// (id, 이름, Windows·Linux 단축키, Mac 단축키). Mac에서 ⌥ 하나만 쓰는 조합은 글자 입력(⌥T = †)과 겹쳐 뺀다.
@@ -41,6 +49,7 @@ const FILE_IO: &[Def] = &[
 ];
 const VIEW_NAV: &[Def] = &[
     ("reload", "새로 고침", Some("Ctrl+R"), Some("Cmd+R")),
+    ("force-reload", "강제 새로 고침", None, None), // Ctrl+Shift+R은 편집기 오른쪽 정렬
     ("back", "뒤로 이동", Some("Alt+Left"), Some("Cmd+[")),
     ("forward", "앞으로 이동", Some("Alt+Right"), Some("Cmd+]")),
 ];
@@ -50,14 +59,21 @@ const VIEW_ZOOM: &[Def] = &[
     ("zoom-out", "축소", Some("Ctrl+-"), Some("Cmd+-")),
     ("fullscreen", "전체 화면 켜기/끄기", Some("F11"), Some("Ctrl+Cmd+F")),
 ];
+const EDIT_FIND: &[Def] = &[
+    ("search", "노트 검색…", Some("Ctrl+K"), Some("Cmd+K")),
+    ("switch", "전환…", Some("Ctrl+Q"), None),
+    ("scratch", "스크래치 패드 전환…", Some("Ctrl+Shift+N"), None),
+];
 const NOTE_OPEN: &[Def] = &[
     ("note-window", "새 창에서 열기", Some("Alt+O"), None),
     ("note-tab", "새 탭에서 열기", Some("Alt+Shift+O"), None),
+    ("note-prev", "노트 보기 이전으로 섞기", Some("Ctrl+Alt+Left"), Some("Cmd+Alt+Left")),
+    ("note-next", "노트 보기 다음으로 섞기", Some("Ctrl+Alt+Right"), Some("Cmd+Alt+Right")),
 ];
 const NOTE_SHARE: &[Def] = &[("note-share", "노트 공유…", Some("Alt+S"), None)];
 const NOTE_ORG: &[Def] = &[
     ("note-move", "노트 이동…", Some("Alt+Shift+M"), None),
-    ("note-copy", "다른 노트북에 복사…", None, None),
+    ("note-copy", "다음으로 복사…", None, None),
     ("note-duplicate", "노트 복제", None, None),
 ];
 const NOTE_TAGS: &[Def] = &[("note-tags", "태그 편집…", Some("Ctrl+Alt+T"), Some("Cmd+Alt+T"))];
@@ -82,9 +98,14 @@ const WINDOW_END: &[Def] = &[
     ("minimize", "최소화", Some("Ctrl+M"), Some("Cmd+M")),
 ];
 const HELP: &[Def] = &[
-    ("help", "도움말", None, None),
-    ("shortcuts", "단축키", Some("Ctrl+/"), Some("Cmd+/")),
-    ("whats-new", "새 소식", None, None),
+    ("help", "도움말 및 학습", None, None),
+    ("support", "지원 요청 제출", None, None),
+    ("feedback", "새로운 기능 제안", None, None),
+];
+const HELP_KEYS: &[Def] = &[("shortcuts", "단축키", Some("Ctrl+/"), Some("Cmd+/"))];
+const HELP_ABOUT: &[Def] = &[
+    ("check-update", "업데이트 확인…", None, None),
+    ("whats-new", "릴리즈 노트", None, None),
 ];
 
 fn accel(d: &Def) -> Option<&'static str> {
@@ -130,11 +151,11 @@ pub fn build(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuHandles)> {
     let mut io: Vec<Box<dyn IsMenuItem<Wry>>> = vec![Box::new(file_io[0].clone())];
     io.extend(note(file_io[1..].to_vec()));
     let mut file_groups = vec![boxed(items(app, FILE)?), io];
-    let mut last: Vec<Box<dyn IsMenuItem<Wry>>> = vec![Box::new(MenuItem::with_id(app, "logout", "로그아웃", true, None::<&str>)?)];
+    let logout = MenuItem::with_id(app, "logout", "로그아웃", true, None::<&str>)?;
+    file_groups.push(vec![Box::new(logout.clone())]);
     if !mac {
-        last.push(Box::new(MenuItem::with_id(app, "quit", "note 종료", true, None::<&str>)?));
+        file_groups.push(vec![Box::new(MenuItem::with_id(app, "quit", "note 종료", true, None::<&str>)?)]);
     }
-    file_groups.push(last);
     let file = submenu(app, "파일", file_groups)?;
 
     // 편집: 잘라내기·복사·붙여넣기는 운영체제 기본 항목이어야 웹뷰에서 동작한다
@@ -147,25 +168,30 @@ pub fn build(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuHandles)> {
                 Box::new(PredefinedMenuItem::cut(app, Some("잘라내기"))?),
                 Box::new(PredefinedMenuItem::copy(app, Some("복사"))?),
                 Box::new(PredefinedMenuItem::paste(app, Some("붙여넣기"))?),
+                Box::new(MenuItem::with_id(app, "paste-plain", "현재 서식에 맞게 붙여넣기", true, Some(if mac { "Cmd+Alt+Shift+V" } else { "Ctrl+Shift+V" }))?),
             ],
             vec![Box::new(PredefinedMenuItem::select_all(app, Some("모두 선택"))?)],
-            vec![Box::new(MenuItem::with_id(app, "search", "노트 검색…", true, Some(if mac { "Cmd+K" } else { "Ctrl+K" }))?)],
+            boxed(items(app, EDIT_FIND)?),
         ],
     )?;
 
     // 보기
+    let theme_system = CheckMenuItem::with_id(app, "theme-system", "시스템 설정 사용", true, false, None::<&str>)?;
     let theme_dark = CheckMenuItem::with_id(app, "theme-dark", "다크 모드", true, false, None::<&str>)?;
     let theme_light = CheckMenuItem::with_id(app, "theme-light", "라이트 모드", true, false, None::<&str>)?;
-    let theme = Submenu::with_items(app, "테마 모드", true, &[&theme_dark, &theme_light])?;
-    let sidebar = MenuItem::with_id(app, "sidebar", "사이드바 숨기기/보이기", true, Some(if mac { "Cmd+Alt+S" } else { "F10" }))?;
+    let theme = Submenu::with_items(app, "테마 모드", true, &[&theme_system, &theme_dark, &theme_light])?;
+    let sidebar = MenuItem::with_id(app, "sidebar", "사이드바 숨기기", true, Some(if mac { "Cmd+Alt+S" } else { "F10" }))?;
+    let sidebar_recent = CheckMenuItem::with_id(app, "sidebar-recent", "사이드바에 최근 노트 표시", true, true, None::<&str>)?;
+    let nav = items(app, &VIEW_NAV[2..])?;
+    let (back, forward) = (nav[0].clone(), nav[1].clone());
     let view = submenu(
         app,
         "보기",
         vec![
-            boxed(items(app, &VIEW_NAV[..1])?),
-            boxed(items(app, &VIEW_NAV[1..])?),
+            boxed(items(app, &VIEW_NAV[..2])?),
+            boxed(nav),
             boxed(items(app, VIEW_ZOOM)?),
-            boxed(vec![sidebar]),
+            vec![Box::new(sidebar.clone()), Box::new(sidebar_recent.clone())],
             vec![Box::new(theme)],
         ],
     )?;
@@ -174,8 +200,12 @@ pub fn build(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuHandles)> {
     let width_read = CheckMenuItem::with_id(app, "width-read", "가독성 최적화", true, true, None::<&str>)?;
     let width_full = CheckMenuItem::with_id(app, "width-full", "창에 맞게", true, false, None::<&str>)?;
     let width = Submenu::with_items(app, "노트 폭", true, &[&width_read, &width_full])?;
+    let slash_on = CheckMenuItem::with_id(app, "slash-hint-on", "인라인 힌트 표시", true, true, None::<&str>)?;
+    let slash_off = CheckMenuItem::with_id(app, "slash-hint-off", "인라인 힌트 숨기기", true, false, None::<&str>)?;
+    let slash = Submenu::with_items(app, "슬래시 명령어", true, &[&slash_on, &slash_off])?;
     let mut tools = note(items(app, NOTE_TOOLS)?);
     tools.push(Box::new(width));
+    tools.push(Box::new(slash));
     tools.extend(note(items(app, NOTE_INFO)?));
     let note_menu = submenu(
         app,
@@ -218,7 +248,16 @@ pub fn build(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuHandles)> {
 
     // 도움말
     let about = tauri::menu::AboutMetadata { name: Some("note".into()), version: Some(app.package_info().version.to_string()), ..Default::default() };
-    let help = submenu(app, "도움말", vec![boxed(items(app, HELP)?), vec![Box::new(PredefinedMenuItem::about(app, Some("note 정보"), Some(about.clone()))?)]])?;
+    let help = submenu(
+        app,
+        "도움말",
+        vec![
+            boxed(items(app, HELP)?),
+            boxed(items(app, HELP_KEYS)?),
+            boxed(items(app, HELP_ABOUT)?),
+            vec![Box::new(PredefinedMenuItem::about(app, Some("note 정보"), Some(about.clone()))?)],
+        ],
+    )?;
 
     let menu = if mac {
         let app_menu = Submenu::with_items(
@@ -246,18 +285,31 @@ pub fn build(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuHandles)> {
     for i in &note_items {
         i.set_enabled(false)?;
     }
-    Ok((menu, MenuHandles { note_items, theme_dark, theme_light, width_read, width_full }))
+    Ok((menu, MenuHandles { note_items, logout, sidebar, sidebar_recent, back, forward, theme_system, theme_dark, theme_light, width_read, width_full, slash_on, slash_off }))
 }
 
 /// 화면 쪽이 알려 주는 상태: 노트를 열었는지, 테마, 노트 너비
 #[tauri::command]
-pub fn set_menu_state(app: AppHandle, note_open: bool, theme: String, full_width: bool) {
+#[allow(clippy::too_many_arguments)]
+pub fn set_menu_state(app: AppHandle, note_open: bool, theme: String, full_width: bool, user: Option<String>, sidebar_hidden: bool, slash_hint: bool, recent_shown: bool, can_back: bool, can_forward: bool) {
     let Some(h) = app.try_state::<MenuHandles>() else { return };
     for i in &h.note_items {
         let _ = i.set_enabled(note_open);
     }
+    // theme: "system" | "dark" | "light" (시스템 설정 사용이면 그것만 체크)
+    let _ = h.theme_system.set_checked(theme == "system");
     let _ = h.theme_dark.set_checked(theme == "dark");
     let _ = h.theme_light.set_checked(theme == "light");
+    let _ = h.logout.set_text(match user.as_deref() {
+        Some(u) if !u.is_empty() => format!("{u} 로그아웃"),
+        _ => "로그아웃".into(),
+    });
+    let _ = h.sidebar.set_text(if sidebar_hidden { "사이드바 보이기" } else { "사이드바 숨기기" });
+    let _ = h.sidebar_recent.set_checked(recent_shown);
+    let _ = h.back.set_enabled(can_back);
+    let _ = h.forward.set_enabled(can_forward);
+    let _ = h.slash_on.set_checked(slash_hint);
+    let _ = h.slash_off.set_checked(!slash_hint);
     let _ = h.width_read.set_checked(!full_width);
     let _ = h.width_full.set_checked(full_width);
 }

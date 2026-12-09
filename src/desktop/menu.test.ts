@@ -72,6 +72,10 @@ describe('메뉴 단축키 표', () => {
     expect(menuCommandFor(ev({ metaKey: true, ctrlKey: true, code: 'Digit3' }), true)).toBe('tab-3');
     expect(menuCommandFor(ev({ code: 'F10', key: 'F10' }), false)).toBe('sidebar');
     expect(menuCommandFor(ev({ ctrlKey: true, shiftKey: true, code: 'Equal' }), false)).toBe('zoom-in');
+    expect(menuCommandFor(ev({ ctrlKey: true, code: 'KeyQ' }), false)).toBe('switch');
+    expect(menuCommandFor(ev({ ctrlKey: true, altKey: true, code: 'ArrowRight' }), false)).toBe('note-next');
+    // 서식 없이 붙여넣기는 편집기가 직접 처리 (메뉴를 누를 때만 명령)
+    expect(menuCommandFor(ev({ ctrlKey: true, shiftKey: true, code: 'KeyV' }), false)).toBeNull();
     // 검색(⌘K)은 앱 단축키가 처리한다
     expect(menuCommandFor(ev({ ctrlKey: true, code: 'KeyK' }), false)).toBeNull();
     // Mac에서 ⌥T는 글자 입력(†)이라 명령이 아니다

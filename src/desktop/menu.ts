@@ -26,6 +26,8 @@ export interface MenuKey {
   mac?: string;
   /** 앱 단축키(core/shortcuts.ts)가 이미 처리하는 것: 키 처리에서는 건너뛰고 목록에만 보여 준다 */
   app?: boolean;
+  /** 웹뷰가 스스로 처리하는 키(서식 없이 붙여넣기): 키 처리에서는 건너뛰고, 메뉴를 눌렀을 때만 명령으로 */
+  native?: boolean;
 }
 
 export const MENU_KEYS: MenuKey[] = [
@@ -38,7 +40,10 @@ export const MENU_KEYS: MenuKey[] = [
   { id: 'new-tag', label: '새 태그', win: 'Mod+Shift+T' },
   { id: 'note-print', label: '노트 인쇄', win: 'Mod+P', mac: 'Mod+P' },
   // 편집
+  { id: 'paste-plain', label: '현재 서식에 맞게 붙여넣기', win: 'Mod+Shift+V', mac: 'Mod+Alt+Shift+V', native: true },
   { id: 'search', label: '노트 검색', win: 'Mod+K', mac: 'Mod+K', app: true },
+  { id: 'switch', label: '빠른 전환', win: 'Mod+Q' },
+  { id: 'scratch', label: '스크래치 패드 전환', win: 'Mod+Shift+N' },
   // 보기
   { id: 'reload', label: '새로 고침', win: 'Mod+R', mac: 'Mod+R' },
   { id: 'back', label: '뒤로 이동', win: 'Alt+←', mac: 'Mod+[' },
@@ -47,10 +52,12 @@ export const MENU_KEYS: MenuKey[] = [
   { id: 'zoom-in', label: '확대', win: 'Mod+=', mac: 'Mod+=' },
   { id: 'zoom-out', label: '축소', win: 'Mod+-', mac: 'Mod+-' },
   { id: 'fullscreen', label: '전체 화면 켜기/끄기', win: 'F11', mac: 'Mod+Ctrl+F' },
-  { id: 'sidebar', label: '사이드바 숨기기/보이기', win: 'F10', mac: 'Mod+Alt+S' },
+  { id: 'sidebar', label: '사이드바 숨기기·보이기', win: 'F10', mac: 'Mod+Alt+S' },
   // 노트
   { id: 'note-window', label: '새 창에서 노트 열기', win: 'Alt+O' },
   { id: 'note-tab', label: '새 탭에서 노트 열기', win: 'Alt+Shift+O' },
+  { id: 'note-prev', label: '목록의 이전 노트', win: 'Mod+Alt+←', mac: 'Mod+Alt+←' },
+  { id: 'note-next', label: '목록의 다음 노트', win: 'Mod+Alt+→', mac: 'Mod+Alt+→' },
   { id: 'note-share', label: '노트 공유', win: 'Alt+S' },
   { id: 'note-move', label: '노트 이동', win: 'Alt+Shift+M' },
   { id: 'note-tags', label: '태그 편집', win: 'Mod+Alt+T', mac: 'Mod+Alt+T' },
@@ -73,7 +80,7 @@ export function menuCommandFor(e: Pick<KeyboardEvent, 'metaKey' | 'ctrlKey' | 'a
   const combo = comboFromEvent(e, isMac);
   if (!combo) return null;
   if (combo === 'Mod+Shift+=') return 'zoom-in'; // Ctrl++ (Shift+=)도 확대
-  const hit = MENU_KEYS.find((k) => !k.app && (isMac ? k.mac : k.win) === combo);
+  const hit = MENU_KEYS.find((k) => !k.app && !k.native && (isMac ? k.mac : k.win) === combo);
   return hit?.id ?? null;
 }
 

@@ -25,7 +25,7 @@ import { authMessage, confirmEmail, finishGoogleWeb, mailAvailable, resendConfir
 import { GOOGLE_ERROR_PARAM } from './core/googleLogin';
 import type { ListMode, SortKey, View } from './ui/view';
 import { isDesktop, isMac, windowKind } from './desktop/platform';
-import { applyZoom, minimizeWindow, onDesktopEvent, onMenuCommand, openExternal, openNoteWindow, setGlobalShortcuts, setMenuBarVisible, setMenuState, setWindowTitle, toggleFullscreen, zoom } from './desktop/bridge';
+import { applyZoom, minimizeWindow, onDesktopEvent, onMenuCommand, openExternal, openNoteWindow, setGlobalShortcuts, setMenuBarVisible, setMenuState, setWindowTheme, setWindowTitle, toggleFullscreen, zoom, type MenuState } from './desktop/bridge';
 import { isNoteCommand, menuCommandFor, runOnce, sendNoteCommand } from './desktop/menu';
 import { ShortcutsPanel } from './ui/ShortcutsPanel';
 import { useOrgMenus } from './ui/orgMenus';
@@ -50,10 +50,12 @@ import { PREF_GUIDS, dailySettings, dayStart } from './core/templates';
 import type { Alert } from './core/tasks';
 import { DesktopSettings, ServerSetup, globalShortcutsOn, menuBarHidden, newTabStart, serverChosen } from './desktop/Settings';
 import { desktopServer } from './db/server';
+import { QuickSwitch } from './desktop/QuickSwitch';
+import { scratchToDoc } from './core/home';
 import { TabBar, useTabTitle, type TabActions } from './desktop/TabBar';
 import {
   activate as activateTab, activeTab, closeOthers as closeOtherTabs, closeTab, cycle as cycleTabs, duplicate as duplicateTab,
-  closeRight, goHistory, initialTabs, type StartView, move as moveTab, nth as nthTab, openTab, parseTabs, togglePin, updateActive, type TabsState,
+  canGoBack, canGoForward, closeRight, goHistory, initialTabs, type StartView, move as moveTab, nth as nthTab, openTab, parseTabs, togglePin, updateActive, type TabsState,
 } from './desktop/tabs';
 
 type Theme = 'dark' | 'light';
@@ -451,6 +453,9 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
   };
   // 새 탭: Evernote처럼 '새 탭에서 열기…' 빠른 열기 창부터 (고른 것을 새 탭으로). 데스크톱 설정에서 홈·노트·노트북으로 바꿀 수 있다
   const [tabSearch, setTabSearch] = useState(false);
+  const [quickSwitch, setQuickSwitch] = useState(false);
+  const [slashHint, setSlashHint] = useStored('slashHint', true);
+  useEffect(() => { document.documentElement.dataset.slashHint = slashHint ? 'on' : 'off'; }, [slashHint]);
   const newTab = () => {
     const start = newTabStart();
     if (start === 'quick') { setSearchOpen(false); setTabSearch(true); return; }
@@ -535,6 +540,12 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
   /** 메뉴 막대 명령 (메뉴를 누르거나 단축키). 키와 메뉴가 둘 다 오면 한 번만 */
   function runMenu(id: string) {
     if (!runOnce(id)) return;
+    hideAltMenu();
+    if (id === 'note-prev' || id === 'note-next') return stepNote(id === 'note-next' ? 1 : -1);
+    if (id === 'paste-plain') {
+      if (notesView && selected) sendNoteCommand(id);
+      return;
+    }
     if (isNoteCommand(id)) {
       if (notesView && selected) sendNoteCommand(id);
       return;
@@ -551,7 +562,9 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
       case 'import': return importEnexFiles({ toast, safe: safeRun, setView });
       case 'logout': return account.kind === 'user' ? account.onSignOut() : toast('로그인하지 않았습니다.');
       case 'search': return focusSearch();
-      case 'reload': {
+      case 'switch': return setQuickSwitch(true);
+      case 'scratch': return void scratchToNote();
+      case 'reload': case 'force-reload': {
         // 저장 대기 중인 입력이 있으면 먼저 저장하고 새로 고친다 (최대 2초)
         const jobs: Promise<unknown>[] = [];
         window.dispatchEvent(new CustomEvent('sn:flush', { detail: jobs }));
@@ -565,8 +578,19 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
       case 'zoom-out': return void zoom(-1);
       case 'fullscreen': return void toggleFullscreen();
       case 'sidebar': return setCollapsed((c) => !c);
-      case 'theme-dark': if (theme !== 'dark') toggleTheme(); return void syncMenu(true);
-      case 'theme-light': if (theme !== 'light') toggleTheme(); return void syncMenu(true);
+      case 'theme-system': setFollowSystem(true); return void syncMenu(true);
+      case 'theme-dark': case 'theme-light':
+        setFollowSystem(false);
+        if (theme !== (id === 'theme-dark' ? 'dark' : 'light')) flipTheme();
+        return void syncMenu(true);
+      case 'sidebar-recent':
+        void saveSettings((c) => {
+          const hide = new Set(c.sidebar?.hide ?? []);
+          if (hide.has('recent')) hide.delete('recent'); else hide.add('recent');
+          return { ...c, sidebar: { ...c.sidebar, hide: [...hide] } };
+        });
+        return void syncMenu(true);
+      case 'slash-hint-on': case 'slash-hint-off': setSlashHint(id === 'slash-hint-on'); return void syncMenu(true);
       case 'width-read': case 'width-full':
         void saveSettings((c) => ({ ...c, editor: { ...c.editor, fullWidth: id === 'width-full' } }));
         return void syncMenu(true);
@@ -579,10 +603,58 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
       case 'desktop-settings': return setSettingsOpen(true);
       case 'settings': return setPrefsOpen('editor');
       case 'help': return void openExternal('https://github.com/Age-Code/note#readme');
+      case 'support': return void openExternal('https://github.com/Age-Code/note/issues/new');
+      case 'feedback': return void openExternal('https://github.com/Age-Code/note/discussions');
+      case 'check-update': return void openExternal('https://github.com/Age-Code/note/releases');
       case 'shortcuts': return toggleShortcuts();
       case 'whats-new': return setPrefsOpen('news');
     }
   }
+  /** 노트 › 노트 보기 이전·다음으로: 목록에서 지금 노트의 앞·뒤 노트를 연다 */
+  function stepNote(dir: 1 | -1) {
+    if (!notesView) return;
+    const cards = [...document.querySelectorAll<HTMLElement>('[data-note-guid]')];
+    const i = cards.findIndex((c) => c.dataset.noteGuid === selected);
+    const next = cards[i < 0 ? 0 : i + dir];
+    if (!next) return;
+    setSelected(next.dataset.noteGuid!);
+    next.scrollIntoView({ block: 'nearest' });
+  }
+  /** 편집 › 스크래치 패드 전환: 홈 스크래치 패드 내용을 노트로 바꾼다 (첫 줄이 제목) */
+  async function scratchToNote() {
+    const cur = (await db.prefs.get(PREF_GUIDS.scratch))?.value as { text?: string; color?: string } | undefined;
+    const text = (cur?.text ?? '').trim();
+    if (!text) { setView({ type: 'home' }); return toast('스크래치 패드가 비어 있습니다.'); }
+    const [first, ...rest] = text.split('\n');
+    const n = await safeRun(() => repo.createNote(undefined, { title: first.slice(0, 120), content: scratchToDoc(rest.join('\n').trim()) }));
+    if (!n) return;
+    await safeRun(() => repo.setPref('scratch', { text: '', color: cur?.color ?? 'yellow' }));
+    openNote(n.guid);
+    toast('스크래치 패드를 노트로 만들었습니다.');
+  }
+  // 메뉴 막대를 숨겼을 때 Alt를 혼자 눌렀다 떼면 잠깐 보인다 (Evernote·Windows 앱과 같이). 메뉴를 쓰거나 화면을 누르면 다시 숨김
+  const altMenu = useRef(false);
+  const hideAltMenu = () => { if (altMenu.current) { altMenu.current = false; void setMenuBarVisible(false).catch(() => undefined); } };
+  useEffect(() => {
+    if (!isDesktop || isMac) return;
+    let alone = false;
+    const down = (e: KeyboardEvent) => {
+      alone = e.key === 'Alt' && !e.repeat && !e.ctrlKey && !e.shiftKey && !e.metaKey;
+      if (e.key === 'Escape') hideAltMenu();
+    };
+    const up = (e: KeyboardEvent) => {
+      if (e.key === 'Alt' && alone && menuBarHidden()) {
+        altMenu.current = !altMenu.current;
+        void setMenuBarVisible(altMenu.current).catch(() => undefined);
+      }
+      alone = false;
+    };
+    const press = () => hideAltMenu();
+    window.addEventListener('keydown', down, true);
+    window.addEventListener('keyup', up, true);
+    window.addEventListener('pointerdown', press, true);
+    return () => { window.removeEventListener('keydown', down, true); window.removeEventListener('keyup', up, true); window.removeEventListener('pointerdown', press, true); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const runMenuRef = useRef(runMenu);
   runMenuRef.current = runMenu;
   useEffect(() => onMenuCommand((id) => runMenuRef.current(id)), []);
@@ -590,22 +662,28 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
   // 메뉴 막대 상태: 노트를 열었을 때만 '노트' 메뉴 켜기, 테마·노트 폭 체크 (체크 항목은 누르면 저절로 뒤집혀서 다시 맞춘다)
   const noteOpen = notesView && !!selected;
   const syncMenu = (later = false) => {
-    const run = () => setMenuState({ noteOpen: menuState.current.noteOpen, theme: menuState.current.theme, fullWidth: menuState.current.fullWidth }).catch(() => undefined);
+    const run = () => setMenuState(menuState.current).catch(() => undefined);
     if (later) setTimeout(run, 50); else void run();
   };
-  const menuState = useRef({ noteOpen, theme: theme as string, fullWidth: appSettings.editor.fullWidth });
-  menuState.current = { noteOpen, theme, fullWidth: appSettings.editor.fullWidth };
-  useEffect(() => { if (isDesktop) syncMenu(); }, [noteOpen, theme, appSettings.editor.fullWidth]);
+  const menuUser = account.kind === 'user' ? account.email.split('@')[0] : null;
+  const recentShown = !(appSettings.sidebar?.hide ?? []).includes('recent');
+  const [canBack, canForward] = [canGoBack(tabs), canGoForward(tabs)];
+  const menuNow: MenuState = { noteOpen, theme: followSystem ? 'system' : theme, fullWidth: appSettings.editor.fullWidth, user: menuUser, sidebarHidden: collapsed, slashHint, recentShown, canBack, canForward };
+  const menuState = useRef(menuNow);
+  menuState.current = menuNow;
+  useEffect(() => { if (isDesktop) syncMenu(); }, [noteOpen, theme, followSystem, appSettings.editor.fullWidth, menuUser, collapsed, slashHint, recentShown, canBack, canForward]);
+  // 창 제목 줄·메뉴 막대도 앱 테마를 따른다
+  useEffect(() => { void setWindowTheme(theme).catch(() => undefined); }, [theme]);
   // 앱을 켤 때: 지난번 화면 배율, 메뉴 막대 숨김
   useEffect(() => {
     if (!isDesktop) return;
     void applyZoom().catch(() => undefined);
     if (menuBarHidden()) void setMenuBarVisible(false).catch(() => undefined);
   }, []);
-  // Evernote처럼 창이 좁아지거나(760px 미만) AI 비서를 열면 사이드바를 아이콘 레일로 접는다 (넓혀도 접힌 채, F10으로 펼침)
+  // Evernote처럼 창이 좁아지거나(1000px 미만: 캡처 기준 폭 720 창 = 실제 약 950px에서 레일) AI 비서를 열면 사이드바를 아이콘 레일로 접는다 (넓혀도 접힌 채, F10으로 펼침)
   useEffect(() => {
     if (!isDesktop) return;
-    const m = window.matchMedia('(max-width: 759px)');
+    const m = window.matchMedia('(max-width: 999px)');
     const on = () => { if (m.matches) setCollapsed(true); };
     on();
     m.addEventListener('change', on);
@@ -766,6 +844,7 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
       {org.colorDialog}
       {prefsOpen && <SettingsDialog initial={prefsOpen} email={user?.email ?? null} appearance={{ theme, system: followSystem, setSystem: setFollowSystem, setTheme: (t) => { setFollowSystem(false); if (t !== theme) flipTheme(); } }} onClose={() => setPrefsOpen(null)} />}
       {assistantOpen && user && narrow && <AssistantPanel key={askText ?? ''} initial={askText} noteGuid={selected} onOpenNote={openNote} onClose={() => { setAssistantOpen(false); setAskText(undefined); }} />}
+      {quickSwitch && <QuickSwitch onClose={() => setQuickSwitch(false)} openNote={openNote} setView={setView} />}
       {tabSearch && (
         <SearchDialog newTab shared={!!user} onClose={() => setTabSearch(false)} actions={{
           search: (q) => { openInNewTab({ view: { type: 'search', query: q } }); setQuery(q); },

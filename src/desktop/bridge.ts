@@ -71,9 +71,30 @@ export function onMenuCommand(fn: (id: string) => void): () => void {
 }
 
 /** 메뉴 막대 상태 맞추기: 노트 메뉴 켜기·끄기, 테마·노트 폭 체크 */
-export async function setMenuState(s: { noteOpen: boolean; theme: string; fullWidth: boolean }) {
+export interface MenuState {
+  noteOpen: boolean;
+  /** 'system' | 'dark' | 'light' (보기 › 테마 모드 체크) */
+  theme: string;
+  fullWidth: boolean;
+  /** 파일 › '{이름} 로그아웃' */
+  user: string | null;
+  sidebarHidden: boolean;
+  slashHint: boolean;
+  /** 보기 › 사이드바에 최근 노트 표시 */
+  recentShown: boolean;
+  /** 보기 › 뒤로·앞으로 이동 (기록이 없으면 흐림) */
+  canBack: boolean;
+  canForward: boolean;
+}
+export async function setMenuState(s: MenuState) {
   if (!isDesktop) return;
-  await (await core()).invoke('set_menu_state', { noteOpen: s.noteOpen, theme: s.theme, fullWidth: s.fullWidth });
+  await (await core()).invoke('set_menu_state', { ...s });
+}
+
+/** 창 제목 줄·메뉴 막대 색을 앱 테마에 맞춘다 (Evernote: 라이트 모드면 제목 줄도 밝게) */
+export async function setWindowTheme(theme: 'dark' | 'light') {
+  if (!isDesktop) return;
+  await (await win()).getCurrentWindow().setTheme(theme);
 }
 
 /** Windows·리눅스 메뉴 막대 숨기기 (데스크톱 설정) */

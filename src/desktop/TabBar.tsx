@@ -99,8 +99,8 @@ function TabItem({ tab, active, index, actions, onMenu, dragging, setDragging }:
       onMouseDown={(e) => { if (e.button === 0) actions.activate(tab.id); }}
       onAuxClick={(e) => { if (e.button === 1 && !tab.pinned) { e.preventDefault(); actions.close(tab.id); } }}
       onContextMenu={(e) => { e.preventDefault(); onMenu(tab, e.clientX, e.clientY); }}
-      className={`group relative flex h-[30px] shrink-0 cursor-default select-none items-center gap-1.5 rounded-full px-3 text-[13px] ${
-        tab.pinned ? 'w-10 justify-center' : 'w-[156px] min-w-[96px] shrink'
+      className={`group relative flex h-[33px] shrink-0 cursor-default select-none items-center gap-1.5 rounded-full px-3 text-[13px] ${
+        tab.pinned ? 'w-10 justify-center' : 'w-[195px] min-w-[96px] shrink'
       } ${active ? 'bg-editor text-ink' : 'text-ink-2 hover:bg-surface/70 hover:text-ink'} ${over ? 'ring-1 ring-accent' : ''}`}
     >
       <Icon size={13} className="shrink-0" />
@@ -144,13 +144,13 @@ export function TabBar({ state, actions }: { state: TabsState; actions: TabActio
         { label: '오른쪽 탭 닫기', disabled: state.tabs.findIndex((t) => t.id === menu.tab.id) === state.tabs.length - 1, onSelect: () => actions.closeRight(menu.tab.id) },
       ]
     : [];
-  const navBtn = 'flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-ink-2 hover:bg-surface hover:text-ink disabled:pointer-events-none disabled:opacity-35';
+  const navBtn = 'flex h-[33px] w-7 shrink-0 items-center justify-center rounded-full text-ink-2 hover:bg-surface hover:text-ink disabled:pointer-events-none disabled:opacity-35';
 
   return (
-    <div className="flex h-10 shrink-0 items-center gap-1 px-2 pt-1">
+    <div className="flex h-[45px] shrink-0 items-start px-2 pt-1">
       <button aria-label="뒤로" title={`뒤로 (${keyLabel('⌘[', 'Alt+←')})`} disabled={!canGoBack(state)} onClick={actions.back} className={navBtn}><ArrowLeft size={16} /></button>
       <button aria-label="앞으로" title={`앞으로 (${keyLabel('⌘]', 'Alt+→')})`} disabled={!canGoForward(state)} onClick={actions.forward} className={navBtn}><ArrowRight size={16} /></button>
-    <div role="tablist" aria-label="탭" className="flex min-w-0 flex-1 items-center gap-1 sn-noscrollbar overflow-x-auto pl-1" onDoubleClick={(e) => e.target === e.currentTarget && actions.newTab()}>
+    <div role="tablist" aria-label="탭" className="flex min-w-0 flex-1 items-center gap-1 sn-noscrollbar overflow-x-auto pl-2" onDoubleClick={(e) => e.target === e.currentTarget && actions.newTab()}>
       {state.tabs.map((t, i) => (
         <TabItem key={t.id} tab={t} index={i} active={t.id === state.active} actions={actions} onMenu={(tab, x, y) => setMenu({ tab, x, y })} dragging={dragging} setDragging={setDragging} />
       ))}

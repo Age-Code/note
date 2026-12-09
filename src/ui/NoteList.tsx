@@ -181,7 +181,7 @@ export function NoteList({ view, selected, onSelect, onOpenInNewTab, sort, setSo
   const highlightWords = view.type === 'search' ? parseQuery(view.query).terms.filter((t) => t.kind === 'word' && !t.negate).map((t) => t.value.replace(/\*$/, '')) : [];
 
   return (
-    <section className={`flex shrink-0 flex-col ${narrow ? 'w-full px-3' : top ? 'mx-2 h-[42%] min-h-[220px] w-auto' : 'ml-2 w-[348px]'}`} aria-label="노트 목록">
+    <section className={`flex shrink-0 flex-col ${narrow ? 'w-full px-3' : top ? 'mx-2 h-[42%] min-h-[220px] w-auto' : 'ml-2 w-[clamp(264px,calc(100vw-556px),348px)]'}`} aria-label="노트 목록">
       <header className="pb-2 pt-5">
         <div className="flex items-baseline gap-2 px-1">
           <h1 className="truncate text-[22px] font-semibold leading-8 text-ink">{title}</h1>
@@ -322,6 +322,7 @@ export function NoteCard({ note: n, selected, mode, meta, tasks, tags, highlight
       onClick={onClick}
       onAuxClick={onAuxClick}
       onContextMenu={onContextMenu}
+      data-note-guid={n.guid}
       aria-current={selected ? 'true' : undefined}
       className={`rounded-lg bg-editor p-4 text-left outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-accent ${selected ? 'ring-1 ring-accent/70' : 'hover:ring-1 hover:ring-line'} ${mode === 'cards' ? 'min-h-[150px]' : ''}`}
     >

@@ -64,8 +64,11 @@ export const myFiles = localFileSource(() => (getSession() ? fileApi : null));
 
 export const download = (name: string, text: string, type = 'text/markdown;charset=utf-8') => saveText(name, text, type);
 
+/** 빈 줄에 보이는 안내 (노트 › 슬래시 명령어 › 인라인 힌트 표시·숨기기, html data-slash-hint) */
+const SLASH_HINT = '요소를 삽입하려면 "/"를 누르세요';
+
 /** 노트 본문 에디터 확장 (내 노트·공유 노트·링크 페이지가 같은 모양으로 그린다) */
-export function noteExtensions(placeholder: string, files: { source: FileSource | null; onError(message: string): void; ai?: boolean } = { source: null, onError: () => {} }, rich: RichOptions = {}) {
+export function noteExtensions(placeholder: string | ((p: { editor: { isEmpty: boolean } }) => string), files: { source: FileSource | null; onError(message: string): void; ai?: boolean } = { source: null, onError: () => {} }, rich: RichOptions = {}) {
   return [
     StarterKit.configure({ link: { openOnClick: false, autolink: true } }),
     TaskList,
@@ -326,7 +329,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
   };
 
   const editor = useEditor({
-    extensions: [...noteExtensions('내용을 입력하세요. / 로 요소 넣기 · [[ 로 노트 링크 · @ 로 사람 언급', { source: myFiles, onError: (m) => toast(m), ai: true }, rich), FindInNote],
+    extensions: [...noteExtensions(({ editor: ed }) => (ed.isEmpty ? '내용을 입력하세요. / 로 요소 넣기 · [[ 로 노트 링크 · @ 로 사람 언급' : SLASH_HINT), { source: myFiles, onError: (m) => toast(m), ai: true }, rich), FindInNote],
     content: note.content as object,
     shouldRerenderOnTransaction: true,
     editable: canEdit,
@@ -444,6 +447,10 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
   const noteCmd = (id: string) => {
     if (readOnly) return id === 'note-print' && print();
     switch (id) {
+      case 'paste-plain':
+        // 편집 › 현재 서식에 맞게 붙여넣기 (메뉴를 눌렀을 때. Ctrl+Shift+V는 편집기가 바로 처리)
+        void navigator.clipboard.readText().then((t) => { if (t && editor) { editor.commands.focus(); editor.view.pasteText(t); } }, () => toast(`${keyLabel('⌥⇧⌘V', 'Ctrl+Shift+V')}로 붙여넣어 주세요.`));
+        return;
       case 'note-window': if (desktop?.openInWindow) { void flush(); desktop.openInWindow(note.guid); } return;
       case 'note-tab': if (desktop?.openInNewTab) { flush(); desktop.openInNewTab(note.guid); } return;
       case 'note-share': if (share) { flush(); share.open(note.guid); } else toast('공유는 서버에 로그인했을 때 쓸 수 있습니다.'); return;
