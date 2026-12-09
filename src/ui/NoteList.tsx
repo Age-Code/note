@@ -7,7 +7,9 @@ import { db } from '../db/db';
 import { repo } from '../db/repo';
 import type { Note, Tag, Task } from '../core/types';
 import { applyFilter, pinnedFirst } from '../core/noteFilter';
-import { useListPrefs } from './listPrefs';
+import { useListPrefs, type ListShow } from './listPrefs';
+import { groupNotes, type GroupBy } from '../core/noteGroups';
+import { myFiles } from './Editor';
 import { NoteContextMenu, NoteFilterBar, NoteFilterButton, PinMark } from './NoteFilter';
 import { setListPrefs } from './listPrefs';
 import { EMPTY_FILTER } from '../core/noteFilter';
@@ -143,7 +145,7 @@ export function NoteList({ view, selected, onSelect, onOpenInNewTab, sort, setSo
   const settings = useAppSettings();
   const [organize, setOrganize] = useState(false);
   const { notes, data, pinnedCount } = useVisibleNotes(view, sort);
-  const { dir } = useListPrefs();
+  const { dir, show, group } = useListPrefs();
   const shortcuts = useLiveQuery(() => repo.getShortcuts(), []) ?? [];
   const [ctx, setCtx] = useState<null | { note: Note; x: number; y: number }>(null);
   // 다른 목록으로 가면 필터를 비운다 (Evernote처럼 목록마다 새로)
@@ -165,10 +167,21 @@ export function NoteList({ view, selected, onSelect, onOpenInNewTab, sort, setSo
     : view.type === 'tag' ? `# ${data?.tags.find((t) => t.guid === view.guid)?.name ?? ''}`
     : '검색 결과';
 
+  const top = mode === 'top' && !narrow;
+  const listMode: ListMode = mode === 'top' && narrow ? 'side' : mode;
+  const timeOf = (n: Note) => (sort === 'created' ? n.created : n.updated);
+  const groups = useMemo(() => {
+    const rest = notes.slice(pinnedCount);
+    const gs = groupNotes(rest, group, { time: timeOf, notebook: (n) => nbName(n.notebookGuid) });
+    if (pinnedCount > 0 && gs.length === 1 && !gs[0].label) gs[0].label = '노트';
+    return [...(pinnedCount > 0 ? [{ key: 'pinned', label: `고정됨 ${pinnedCount}`, items: notes.slice(0, pinnedCount) }] : []), ...gs.filter((g) => g.items.length)];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [notes, pinnedCount, group, sort, data]);
+
   const highlightWords = view.type === 'search' ? parseQuery(view.query).terms.filter((t) => t.kind === 'word' && !t.negate).map((t) => t.value.replace(/\*$/, '')) : [];
 
   return (
-    <section className={`flex shrink-0 flex-col ${narrow ? 'w-full px-3' : 'ml-2 w-[348px]'}`} aria-label="노트 목록">
+    <section className={`flex shrink-0 flex-col ${narrow ? 'w-full px-3' : top ? 'mx-2 h-[42%] min-h-[220px] w-auto' : 'ml-2 w-[348px]'}`} aria-label="노트 목록">
       <header className="pb-2 pt-5">
         <div className="flex items-baseline gap-2 px-1">
           <h1 className="truncate text-[22px] font-semibold leading-8 text-ink">{title}</h1>
@@ -215,9 +228,10 @@ export function NoteList({ view, selected, onSelect, onOpenInNewTab, sort, setSo
             </div>
           )}
           <div className="[&>div>button]:h-8 [&>div>button]:w-8">
-            <Menu label="보기 옵션" trigger={<SlidersHorizontal size={17} />} items={[
-              { label: (mode === 'snippets' ? '✓ ' : '   ') + '스니펫 (목록)', onSelect: () => setMode('snippets') },
-              { label: (mode === 'cards' ? '✓ ' : '   ') + '카드', onSelect: () => setMode('cards') },
+<Menu label="보기 옵션" trigger={<SlidersHorizontal size={17} />} items={[
+              ...(narrow ? MODES.filter(([m]) => m !== 'top') : MODES).map(([m, l], i) => ({ label: (mode === m ? '✓ ' : '   ') + l, separatorBefore: i === 0 ? false : undefined, onSelect: () => setMode(m) })),
+              ...SHOW_ITEMS.map(([k, l], i) => ({ label: (show[k] ? '☑ ' : '☐ ') + l, separatorBefore: i === 0, disabled: (mode === 'side' || mode === 'top') && k !== 'date' && k !== 'tags' && k !== 'image', onSelect: () => setListPrefs({ show: { ...show, [k]: !show[k] } }) })),
+              ...GROUPS.map(([g, l], i) => ({ label: (group === g ? '✓ ' : '   ') + l, separatorBefore: i === 0, onSelect: () => setListPrefs({ group: g }) })),
             ]} />
           </div>
         </div>
@@ -255,7 +269,7 @@ export function NoteList({ view, selected, onSelect, onOpenInNewTab, sort, setSo
         </div>
       )}
 
-      <div className={`flex-1 overflow-y-auto pb-4 ${mode === 'cards' && notes.length > 0 ? 'grid auto-rows-min grid-cols-2 gap-2' : 'flex flex-col gap-2'}`}>
+      <div className={`flex-1 overflow-y-auto pb-4 ${listMode === 'cards' && notes.length > 0 ? 'grid auto-rows-min grid-cols-2 gap-2' : listMode === 'snippets' ? 'flex flex-col gap-2' : 'flex flex-col'}`}>
         {notes.length === 0 && (
           <div className="col-span-2 flex flex-1 flex-col items-center justify-center px-6 pb-16 text-center">
             {view.type !== 'search' && view.type !== 'trash' && <EmptyNotesArt className="mb-6 h-[124px] w-[156px]" />}
@@ -268,17 +282,35 @@ export function NoteList({ view, selected, onSelect, onOpenInNewTab, sort, setSo
             )}
           </div>
         )}
-        {notes.map((n, i) => (
-          <Fragment key={n.guid}>
-          {pinnedCount > 0 && (i === 0 || i === pinnedCount) && (
-            <div className="col-span-2 px-1 pt-1 text-[12px] font-semibold text-ink-2">{i === 0 ? `고정됨 ${pinnedCount}` : '노트'}</div>
-          )}
-          <NoteCard note={n} selected={selected === n.guid} mode={mode} pinned={n.attributes.pinned != null && view.type !== 'trash'}
-            meta={`${view.type === 'notebook' ? '' : `${nbName(n.notebookGuid)} · `}${view.type === 'trash' && n.deleted ? `${relTime(n.deleted)} 삭제` : relTime(sort === 'created' ? n.created : n.updated)}`}
-            tasks={taskCount.get(n.guid)} tags={n.tagGuids.map((g) => data?.tags.find((t) => t.guid === g)).filter((t): t is Tag => !!t)} highlight={highlightWords}
-            onContextMenu={(e) => { if (view.type === 'trash') return; e.preventDefault(); setCtx({ note: n, x: e.clientX, y: e.clientY }); }}
-            onClick={(e) => ((e.metaKey || e.ctrlKey) && onOpenInNewTab ? onOpenInNewTab(n.guid) : onSelect(n.guid))}
-            onAuxClick={(e) => { if (e.button === 1 && onOpenInNewTab) { e.preventDefault(); onOpenInNewTab(n.guid); } }} />
+        {top && notes.length > 0 && (
+          <div className="sticky top-0 z-[1] grid grid-cols-[minmax(0,3fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,1.4fr)_minmax(0,1.6fr)] gap-3 border-b border-line bg-app px-3 py-1.5 text-[12px] font-semibold text-ink-3" role="row">
+            <span>제목</span><span>{sort === 'created' ? '만든 날짜' : '수정한 날짜'}</span><span>{sort === 'created' ? '수정한 날짜' : '만든 날짜'}</span><span>노트북</span><span>태그</span>
+          </div>
+        )}
+        {groups.map((g) => (
+          <Fragment key={g.key}>
+            {g.label && (
+              <div className={`col-span-2 px-1 text-[12px] font-semibold text-ink-2 ${listMode === 'snippets' || listMode === 'cards' ? 'pt-1' : 'pb-1 pt-3'}`}>
+                {g.key === 'pinned' && <PinMark />} {g.label}{g.key !== 'pinned' && group !== 'none' && <span className="ml-1 font-normal text-ink-3">{g.items.length}</span>}
+              </div>
+            )}
+            {g.items.map((n) => {
+              const tags = n.tagGuids.map((t) => data?.tags.find((x) => x.guid === t)).filter((t): t is Tag => !!t);
+              const pinned = n.attributes.pinned != null && view.type !== 'trash';
+              const when = view.type === 'trash' && n.deleted ? `${relTime(n.deleted)} 삭제` : relTime(timeOf(n));
+              const common = {
+                onContextMenu: (e: React.MouseEvent) => { if (view.type === 'trash') return; e.preventDefault(); setCtx({ note: n, x: e.clientX, y: e.clientY }); },
+                onClick: (e: React.MouseEvent) => ((e.metaKey || e.ctrlKey) && onOpenInNewTab ? onOpenInNewTab(n.guid) : onSelect(n.guid)),
+                onAuxClick: (e: React.MouseEvent) => { if (e.button === 1 && onOpenInNewTab) { e.preventDefault(); onOpenInNewTab(n.guid); } },
+              };
+              if (top) return <TopRow key={n.guid} note={n} selected={selected === n.guid} pinned={pinned} first={when} second={relTime(sort === 'created' ? n.updated : n.created)} notebook={nbName(n.notebookGuid)} tags={tags} show={show} {...common} />;
+              if (listMode === 'side') return <SideRow key={n.guid} note={n} selected={selected === n.guid} pinned={pinned} when={when} tags={tags} show={show} highlight={highlightWords} {...common} />;
+              return (
+                <NoteCard key={n.guid} note={n} selected={selected === n.guid} mode={listMode} pinned={pinned} show={show}
+                  meta={[view.type === 'notebook' ? '' : nbName(n.notebookGuid), show.date ? when : ''].filter(Boolean).join(' · ')}
+                  tasks={taskCount.get(n.guid)} tags={tags} highlight={highlightWords} {...common} />
+              );
+            })}
           </Fragment>
         ))}
       </div>
@@ -297,8 +329,8 @@ function Highlight({ text, words }: { text: string; words: string[] }) {
  * 1줄 '노트북 · 시간'(12/500 보조색) → 제목(13/600) → 미리보기 2줄(13 보조색) → 체크리스트·작업·리마인더 배지 → 태그.
  * '보기 방식'(카드·스니펫·옆 목록·위 목록)에서도 이 카드를 그대로 쓴다.
  */
-export function NoteCard({ note: n, selected, mode, meta, tasks, tags, highlight, onClick, onAuxClick, onContextMenu, pinned }: {
-  note: Note; selected: boolean; mode: ListMode; meta: string; pinned?: boolean; onContextMenu?(e: React.MouseEvent): void;
+export function NoteCard({ note: n, selected, mode, meta, tasks, tags, highlight, onClick, onAuxClick, onContextMenu, pinned, show = DEFAULT_SHOW_ALL }: {
+  note: Note; selected: boolean; mode: ListMode; meta: string; pinned?: boolean; onContextMenu?(e: React.MouseEvent): void; show?: ListShow;
   tasks?: { open: number; done: number }; tags: Tag[]; highlight: string[];
   onClick(e: React.MouseEvent): void; onAuxClick?(e: React.MouseEvent): void;
 }) {
@@ -310,11 +342,19 @@ export function NoteCard({ note: n, selected, mode, meta, tasks, tags, highlight
       aria-current={selected ? 'true' : undefined}
       className={`rounded-lg bg-editor p-4 text-left outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-accent ${selected ? 'ring-1 ring-accent/70' : 'hover:ring-1 hover:ring-line'} ${mode === 'cards' ? 'min-h-[150px]' : ''}`}
     >
-      <div className="mb-1 flex items-center gap-1 truncate text-[12px] font-medium text-ink-2">{pinned && <PinMark />}{meta}</div>
-      <div className="truncate text-[13px] font-semibold text-ink">{n.title || '제목 없음'}</div>
-      <p className={`mt-1 text-[13px] leading-[18px] text-ink-2 ${mode === 'cards' ? 'line-clamp-5' : 'line-clamp-2'}`}>
-        <Highlight text={n.contentText.slice(0, 300) || ' '} words={highlight} />
-      </p>
+      {show.image && mode === 'cards' && <Thumb note={n} className="-mx-4 -mt-4 mb-3 h-[96px] rounded-t-lg" />}
+      <div className="flex gap-3">
+        <div className="min-w-0 flex-1">
+          {(meta || pinned) && <div className="mb-1 flex items-center gap-1 truncate text-[12px] font-medium text-ink-2">{pinned && <PinMark />}{meta}</div>}
+          <div className="truncate text-[13px] font-semibold text-ink">{n.title || '제목 없음'}</div>
+          {show.body && (
+            <p className={`mt-1 text-[13px] leading-[18px] text-ink-2 ${mode === 'cards' ? 'line-clamp-5' : 'line-clamp-2'}`}>
+              <Highlight text={n.contentText.slice(0, 300) || ' '} words={highlight} />
+            </p>
+          )}
+        </div>
+        {show.image && mode !== 'cards' && <Thumb note={n} className="h-[64px] w-[64px] shrink-0 rounded-md" />}
+      </div>
       {((n.todoTotal ?? 0) > 0 || tasks || hasOpenReminder(n)) && (
         <div className="mt-2 flex flex-wrap gap-1">
           {tasks && (
@@ -334,7 +374,7 @@ export function NoteCard({ note: n, selected, mode, meta, tasks, tags, highlight
           )}
         </div>
       )}
-      {tags.length > 0 && (
+      {show.tags && tags.length > 0 && (
         <div className="mt-2 flex flex-wrap gap-1">
           {tags.slice(0, 3).map((t) => (
             <span key={t.guid} className="rounded-full bg-surface px-2 py-0.5 text-[11px] text-ink-2" style={tagChipStyle(t)}>{t.name}</span>
@@ -342,6 +382,55 @@ export function NoteCard({ note: n, selected, mode, meta, tasks, tags, highlight
           {tags.length > 3 && <span className="text-[11px] text-ink-3">+{tags.length - 3}</span>}
         </div>
       )}
+    </button>
+  );
+}
+
+const MODES: [ListMode, string][] = [['snippets', '스니펫'], ['cards', '카드'], ['side', '옆 목록'], ['top', '위 목록']];
+const SHOW_ITEMS: [keyof ListShow, string][] = [['image', '사진'], ['body', '본문 미리보기'], ['date', '날짜'], ['tags', '태그']];
+const GROUPS: [GroupBy, string][] = [['none', '묶지 않기'], ['date', '날짜로 묶기'], ['notebook', '노트북으로 묶기']];
+const DEFAULT_SHOW_ALL: ListShow = { image: true, body: true, date: true, tags: true };
+
+/** 노트의 첫 사진 (없으면 아무것도 그리지 않는다) */
+function Thumb({ note, className }: { note: Note; className: string }) {
+  const img = note.resources?.find((r) => r.mime.startsWith('image/'));
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!img) return;
+    let alive = true;
+    myFiles.url(img.hash, img.mime).then((u) => alive && setUrl(u), () => {});
+    return () => { alive = false; };
+  }, [img?.hash, img?.mime]);
+  if (!img || !url) return null;
+  return <img src={url} alt="" loading="lazy" className={`object-cover ${className}`} />;
+}
+
+type RowProps = { note: Note; selected: boolean; pinned: boolean; tags: Tag[]; show: ListShow; onClick(e: React.MouseEvent): void; onAuxClick(e: React.MouseEvent): void; onContextMenu(e: React.MouseEvent): void };
+const rowCls = (selected: boolean) => `w-full border-b border-line/60 text-left outline-none focus-visible:ring-2 focus-visible:ring-accent ${selected ? 'bg-editor ring-1 ring-inset ring-accent/70' : 'hover:bg-editor/60'}`;
+
+/** 옆 목록: 한 줄에 제목과 날짜 (Evernote Side list) */
+function SideRow({ note: n, selected, pinned, when, tags, show, highlight, onClick, onAuxClick, onContextMenu }: RowProps & { when: string; highlight: string[] }) {
+  return (
+    <button onClick={onClick} onAuxClick={onAuxClick} onContextMenu={onContextMenu} aria-current={selected ? 'true' : undefined} className={`${rowCls(selected)} flex items-center gap-2 rounded-md px-3 py-2`}>
+      {show.image && <Thumb note={n} className="h-7 w-7 shrink-0 rounded" />}
+      {pinned && <PinMark />}
+      <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink"><Highlight text={n.title || '제목 없음'} words={highlight} /></span>
+      {show.tags && tags[0] && <span className="max-w-[72px] shrink-0 truncate rounded-full bg-surface px-2 py-0.5 text-[11px] text-ink-2" style={tagChipStyle(tags[0])}>{tags[0].name}</span>}
+      {show.date && <span className="shrink-0 text-[12px] text-ink-3">{when}</span>}
+    </button>
+  );
+}
+
+/** 위 목록: 편집기 위에 표 (제목·날짜 둘·노트북·태그) */
+function TopRow({ note: n, selected, pinned, first, second, notebook, tags, show, onClick, onAuxClick, onContextMenu }: RowProps & { first: string; second: string; notebook: string }) {
+  return (
+    <button onClick={onClick} onAuxClick={onAuxClick} onContextMenu={onContextMenu} aria-current={selected ? 'true' : undefined} role="row"
+      className={`${rowCls(selected)} grid grid-cols-[minmax(0,3fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,1.4fr)_minmax(0,1.6fr)] items-center gap-3 px-3 py-1.5 text-[13px]`}>
+      <span className="flex min-w-0 items-center gap-2">{show.image && <Thumb note={n} className="h-6 w-6 shrink-0 rounded" />}{pinned && <PinMark />}<span className="truncate font-medium text-ink">{n.title || '제목 없음'}</span></span>
+      <span className="truncate text-ink-2">{show.date ? first : ''}</span>
+      <span className="truncate text-ink-2">{show.date ? second : ''}</span>
+      <span className="truncate text-ink-2">{notebook}</span>
+      <span className="truncate text-ink-3">{show.tags ? tags.map((t) => t.name).join(', ') : ''}</span>
     </button>
   );
 }

@@ -590,12 +590,12 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
       )}
       {notesView ? (
         // 노트 목록은 바탕 위에, 편집기는 따로 둥근 판 위에 (명세 ④ 3단 배치)
-        <main className="flex min-w-0 flex-1 overflow-hidden">
+        <main className={`flex min-w-0 flex-1 overflow-hidden ${mode === 'top' && !narrow ? 'flex-col' : ''}`}>
           {!(narrow && selected) && !(!narrow && (lay.listHidden || lay.expanded)) && (
             <NoteList view={view} selected={selected} onSelect={setSelected} onOpenInNewTab={isDesktop ? openNoteInNewTab : undefined} sort={sort} setSort={setSort} mode={mode} setMode={setMode} onNewNote={newNote} narrow={narrow} />
           )}
           {(!narrow || selected) && (
-            <div className={`flex min-w-0 flex-1 overflow-hidden bg-editor ${narrow ? '' : 'my-1.5 ml-2 mr-1.5 rounded-lg border border-line/70 shadow-pop'}`}>
+            <div className={`flex min-h-0 min-w-0 flex-1 overflow-hidden bg-editor ${narrow ? '' : mode === 'top' ? 'mx-1.5 mb-1.5 mt-1 rounded-lg border border-line/70 shadow-pop' : 'my-1.5 ml-2 mr-1.5 rounded-lg border border-line/70 shadow-pop'}`}>
               {selected ? <NoteEditor guid={selected} focusTitle={selected === freshGuid} onClosed={() => setSelected(null)} share={share} desktop={isDesktop ? { openInNewTab: openNoteInNewTab, openInWindow: openSelectedInWindow } : undefined} /> : <Empty onNewNote={newNote} />}
             </div>
           )}

@@ -18,7 +18,7 @@ export type View =
   | { type: 'tags' };
 
 export type SortKey = 'updated' | 'created' | 'title';
-export type ListMode = 'snippets' | 'cards';
+export type ListMode = 'snippets' | 'cards' | 'side' | 'top';
 
 export function relTime(t: number, now = Date.now()): string {
   const diff = now - t;
