@@ -21,11 +21,11 @@ const keptFor = (who: string | null) => (kept.who === who ? kept.msgs : (kept = 
 
 const firstLine = (s: string) => s.replace(/[#*>`-]/g, '').trim().split('\n')[0].slice(0, 60);
 
-export function AssistantPanel({ noteGuid, onOpenNote, onClose }: { noteGuid: string | null; onOpenNote(guid: string): void; onClose(): void }) {
+export function AssistantPanel({ noteGuid, onOpenNote, onClose, initial }: { noteGuid: string | null; onOpenNote(guid: string): void; onClose(): void; initial?: string }) {
   const settings = useAppSettings();
   const { refresh } = useAi();
   const [msgs, setMsgs] = useState<ChatMessage[]>(() => keptFor(getSession()?.user.id ?? null));
-  const [input, setInput] = useState('');
+  const [input, setInput] = useState(initial ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [withNote, setWithNote] = useState(true);

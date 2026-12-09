@@ -168,7 +168,7 @@ export function NoteInfoDialog({ note, title: curTitle, notebook, tags, readOnly
 }
 
 /** 글자색·형광펜 고르기 (툴바·떠 있는 툴바 공용) */
-export function ColorPalette({ editor, onDone }: { editor: Editor; onDone(): void }) {
+export function ColorPalette({ editor, onDone, groups = 'both' }: { editor: Editor; onDone(): void; groups?: 'both' | 'pastel' | 'bright' }) {
   const cur = editor.getAttributes('textStyle').color as string | undefined;
   const hl = editor.getAttributes('highlight').color as string | undefined;
   const sw = 'flex h-6 w-6 items-center justify-center rounded-md ring-1 ring-line hover:ring-ink-2';
@@ -186,7 +186,7 @@ export function ColorPalette({ editor, onDone }: { editor: Editor; onDone(): voi
           </button>
         ))}
       </div>
-      {(['파스텔', '선명'] as const).map((g) => (
+      {(groups === 'pastel' ? (['파스텔'] as const) : groups === 'bright' ? (['선명'] as const) : (['파스텔', '선명'] as const)).map((g) => (
         <div key={g}>
           <div className="mb-1 px-0.5 text-[11px] font-semibold text-ink-3">형광펜 · {g}</div>
           <div className="mb-2 flex flex-wrap gap-1.5">

@@ -282,10 +282,11 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
   };
   const usnRef = useRef(note.usn);
   usnRef.current = note.usn;
+  const people = useMemo(() => peopleFinder(() => (getSession() && usnRef.current > 0 ? getSession()!.user.id : null), note.guid, () => getSession()?.user.email ?? null), [note.guid]);
   const rich = useMemo<RichOptions>(() => ({
     findNotes: (q) => findMyNotes(q, note.guid),
     openNote: (g) => openNoteRef.current(g),
-    findPeople: peopleFinder(() => (getSession() && usnRef.current > 0 ? getSession()!.user.id : null), note.guid, () => getSession()?.user.email ?? null),
+    get findPeople() { return settingsRef.current.editor.mention !== false ? people : undefined; },
     get peopleEmpty() {
       return !getSession() ? '로그인하고 노트를 공유하면 @로 그 사람을 언급할 수 있습니다' : usnRef.current > 0 ? '이 노트를 공유한 사람이 없습니다. 공유하면 @로 언급하고 알릴 수 있습니다' : '동기화된 뒤에 @로 언급할 수 있습니다';
     },
@@ -298,7 +299,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
     },
     linkPreview: getSession() ? (url) => linkPreviewApi(url) : undefined,
     editMath: (latex, block) => prompt({ title: block ? '수식 블록 (LaTeX)' : '수식 (LaTeX)', label: '예: x^2 + y^2 = r^2, \\frac{a}{b}, \\sqrt{x} · 비우면 지웁니다', initial: latex }),
-  }), [note.guid]);
+  }), [note.guid, people]);
 
   // 슬래시 메뉴 상태
   const [slash, setSlash] = useState<{ query: string; top: number; left: number } | null>(null);
@@ -342,7 +343,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
     },
     onUpdate: ({ editor: ed }) => schedule('content', ed.getJSON()),
     onTransaction: ({ editor: ed }) => {
-      const q = slashQuery(ed);
+      const q = settingsRef.current.editor.slash === false ? null : slashQuery(ed);
       if (!q) { if (slashRef.current.slash) setSlash(null); return; }
       const c = ed.view.coordsAtPos(q.from);
       const host = hostRef.current!.getBoundingClientRect();
@@ -576,7 +577,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
           <Sep />
           <Popover label="글자색·형광펜"
             trigger={<span className="flex items-center gap-0.5 px-1"><span className={`h-4 w-4 rounded-full ring-1 ring-line ${editor.getAttributes('textStyle').color ? '' : 'bg-ink'}`} style={{ background: (editor.getAttributes('textStyle').color as string | undefined) ?? undefined }} /><ChevronDown size={11} /></span>}>
-            {(close) => <ColorPalette editor={editor} onDone={close} />}
+            {(close) => <ColorPalette editor={editor} onDone={close} groups={settings.notes?.highlight} />}
           </Popover>
           <TB label={`굵게 (${keyLabel('⌘B', 'Ctrl+B')})`} active={editor.isActive('bold')} onClick={() => editor.chain().focus().toggleBold().run()}><Bold size={16} /></TB>
           <TB label={`기울임 (${keyLabel('⌘I', 'Ctrl+I')})`} active={editor.isActive('italic')} onClick={() => editor.chain().focus().toggleItalic().run()}><Italic size={16} /></TB>
@@ -607,7 +608,10 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
 
       <div ref={hostRef} className="relative flex-1 overflow-y-auto">
         <div className="flex justify-center">
-        <div className={`min-w-0 flex-1 pb-24 pt-6 max-lg:px-8 ${settings.editor.fullWidth ? 'px-12' : 'max-w-[840px] px-[86px]'}`}>
+        <div
+          className={`min-w-0 flex-1 pb-24 pt-6 max-lg:px-8 ${settings.editor.fullWidth ? 'px-12' : 'max-w-[840px] px-[86px]'} ${settings.editor.strikeDone === false ? 'sn-nostrike' : ''}`}
+          style={{ ['--sn-font' as string]: settings.notes?.font ?? undefined, ['--sn-size' as string]: settings.notes?.size && settings.notes.size !== 16 ? `${settings.notes.size}px` : undefined }}
+        >
           <div className="mb-1 flex min-w-0 items-center gap-1.5 text-[13px] text-ink-2">
             {!canEdit && <span className="shrink-0">{relTime(note.updated)} 수정</span>}
             {note.attributes.sourceURL && /^https?:\/\//i.test(note.attributes.sourceURL) && (
@@ -675,13 +679,13 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
         )}
       </div>
 
-      {editor && canEdit && (
+      {editor && canEdit && !settings.editor.hideBubble && (
         <BubbleMenu editor={editor} className="flex items-center gap-0.5 rounded-lg bg-app p-0.5 shadow-pop ring-1 ring-line">
           <TB label="굵게" active={editor.isActive('bold')} onClick={() => editor.chain().focus().toggleBold().run()}><Bold size={15} /></TB>
           <TB label="기울임" active={editor.isActive('italic')} onClick={() => editor.chain().focus().toggleItalic().run()}><Italic size={15} /></TB>
           <TB label="밑줄" active={editor.isActive('underline')} onClick={() => editor.chain().focus().toggleUnderline().run()}><UnderlineIcon size={15} /></TB>
           <TB label="취소선" active={editor.isActive('strike')} onClick={() => editor.chain().focus().toggleStrike().run()}><Strikethrough size={15} /></TB>
-          <Popover label="글자색·형광펜" trigger={<span className="flex items-center px-1.5"><Highlighter size={15} /></span>}>{(close) => <ColorPalette editor={editor} onDone={close} />}</Popover>
+          <Popover label="글자색·형광펜" trigger={<span className="flex items-center px-1.5"><Highlighter size={15} /></span>}>{(close) => <ColorPalette editor={editor} onDone={close} groups={settings.notes?.highlight} />}</Popover>
           <Sep />
           <HeadingMenu editor={editor} onToggle={() => void insertToggle(editor)} />
           <TB label="링크" active={editor.isActive('link')} onClick={setLink}><LinkIcon size={15} /></TB>

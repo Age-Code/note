@@ -30,7 +30,19 @@ export interface AppSettings {
     floatToc: boolean;
     /** 노트 너비: 창 너비에 맞춰 넓게 (끄면 읽기 좋은 너비) */
     fullWidth: boolean;
+    /** '/' 로 넣기 메뉴 */
+    slash: boolean;
+    /** '@' 로 사람 언급 */
+    mention: boolean;
+    /** 체크리스트에서 끝낸 항목에 취소선 */
+    strikeDone: boolean;
+    /** 글을 고르면 뜨는 서식 도구 숨기기 */
+    hideBubble: boolean;
   };
+  /** 노트 기본 글꼴·크기·형광펜 팔레트 (Evernote 설정 › 노트) */
+  notes?: { font: string | null; size: number; highlight: 'both' | 'pastel' | 'bright' };
+  /** 작업: 마감일을 정하면 자동으로 달 알림(마감 몇 분 전, 최대 5개) */
+  tasks?: { autoReminders: boolean; reminders: number[] };
   /** 바꾼 앱 단축키 (''는 끔) */
   keys?: Partial<Record<ShortcutId, string>>;
   /** 새 소식에서 마지막으로 본 판 */
@@ -72,12 +84,20 @@ export function addMemory(list: string[] | undefined, fact: string): string[] {
 
 export const DEFAULT_SETTINGS: AppSettings = {
   ai: { edit: true, search: true, ocr: true, dictation: true, organize: true, assistant: true },
-  editor: { inlineCalc: true, hashTags: true, emoji: true, floatToc: false, fullWidth: false },
+  editor: { inlineCalc: true, hashTags: true, emoji: true, floatToc: false, fullWidth: false, slash: true, mention: true, strikeDone: true, hideBubble: false },
+  notes: { font: null, size: 16, highlight: 'both' },
+  tasks: { autoReminders: false, reminders: [0] },
 };
 
 export function appSettings(v: unknown): AppSettings {
   const o = (v ?? {}) as Partial<AppSettings>;
-  return { ...DEFAULT_SETTINGS, ...o, ai: { ...DEFAULT_SETTINGS.ai, ...(o.ai ?? {}) }, editor: { ...DEFAULT_SETTINGS.editor, ...(o.editor ?? {}) } };
+  return {
+    ...DEFAULT_SETTINGS, ...o,
+    ai: { ...DEFAULT_SETTINGS.ai, ...(o.ai ?? {}) },
+    editor: { ...DEFAULT_SETTINGS.editor, ...(o.editor ?? {}) },
+    notes: { ...DEFAULT_SETTINGS.notes!, ...(o.notes ?? {}) },
+    tasks: { ...DEFAULT_SETTINGS.tasks!, ...(o.tasks ?? {}) },
+  };
 }
 
 export const AI_LABELS: Record<keyof AppSettings['ai'], [string, string]> = {
@@ -94,4 +114,11 @@ export const EDITOR_LABELS: Record<keyof AppSettings['editor'], [string, string]
   emoji: [':이모지', "':웃음' 처럼 쓰면 이모지 고르기"],
   floatToc: ['떠 있는 목차', '넓은 화면에서 본문 오른쪽에 제목 목차를 띄움'],
   fullWidth: ['노트 너비 넓게', '본문을 창 너비에 맞춰 넓게 (끄면 읽기 좋은 너비)'],
+  slash: ["'/' 로 넣기", "빈 줄에서 '/' 를 치면 넣을 것 목록"],
+  mention: ["'@' 로 언급", "'@' 를 치면 공유한 사람을 언급"],
+  strikeDone: ['끝낸 체크리스트에 취소선', '체크한 항목을 줄 그어 흐리게'],
+  hideBubble: ['떠 있는 서식 도구 숨기기', '글을 골라도 작은 서식 도구를 띄우지 않음'],
 };
+
+/** 작업 기본 알림 고르기 (Evernote: 마감 시각·5분·10분·30분·1시간·1일·1주 전) */
+export const TASK_REMINDER_CHOICES: [number, string][] = [[0, '마감 시각에'], [5, '5분 전'], [10, '10분 전'], [30, '30분 전'], [60, '1시간 전'], [1440, '1일 전'], [10080, '1주 전']];

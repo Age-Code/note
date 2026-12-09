@@ -255,15 +255,23 @@ export function createRepo(db: NoteDB = defaultDb) {
   }
 
   // ── 작업 ──
+  /** 환경설정 '작업 → 기본 알림': 마감이 처음 생겼는데 알림이 비어 있으면 기본 알림을 채운다 */
+  async function defaultReminders(prevDue: number | null, t: Partial<Task>): Promise<Partial<Task>> {
+    if (prevDue != null || t.due == null || (t.reminders && t.reminders.length)) return t;
+    const st = (await db.prefs.get(PREF_GUIDS.settings))?.value as { tasks?: { autoReminders?: boolean; reminders?: number[] } } | undefined;
+    const r = st?.tasks;
+    return r?.autoReminders && Array.isArray(r.reminders) && r.reminders.length ? { ...t, reminders: r.reminders } : t;
+  }
   async function createTask(init: Partial<Task> = {}): Promise<Task> {
-    const t = makeTask(init, now());
+    const t = makeTask(await defaultReminders(null, init), now());
     await db.tasks.add(t);
     return t;
   }
   async function updateTask(guid: Guid, patch: Partial<Task>) {
     const cur = await db.tasks.get(guid);
     if (!cur) return;
-    const next = normalizeTask({ ...cur, ...stripSync(patch), updated: now(), dirty: true });
+    const p = 'due' in patch && !('reminders' in patch && patch.reminders?.length) && !cur.reminders.length ? await defaultReminders(cur.due, { ...patch, reminders: [] }) : patch;
+    const next = normalizeTask({ ...cur, ...stripSync(p), updated: now(), dirty: true });
     await db.tasks.put(next);
   }
   async function setTaskDone(guid: Guid, done: boolean) {

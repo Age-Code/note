@@ -3,6 +3,7 @@ import { ArrowLeft, Loader2, Menu as MenuIcon, Plus, Sparkles } from 'lucide-rea
 import { useAi } from './ui/ai/AiContext';
 import { Sidebar, SidebarRail } from './ui/Sidebar';
 import { NoteList, useVisibleNotes } from './ui/NoteList';
+import { SearchDialog } from './ui/SearchDialog';
 import { useNoteLayout } from './ui/noteLayout';
 import { NotebooksPane, TagsPane } from './ui/OrgPanes';
 import { Empty, NoteEditor, type ShareHook } from './ui/Editor';
@@ -28,7 +29,7 @@ import { isDesktop, isMac, windowKind } from './desktop/platform';
 import { onDesktopEvent, openNoteWindow, setGlobalShortcuts, setWindowTitle, toggleFullscreen } from './desktop/bridge';
 import { NoteWindow, QuickNoteWindow } from './desktop/Windows';
 import { AppLockGate, lockNow } from './ui/AppLock';
-import { SettingsDialog, useAppSettings } from './ui/Settings';
+import { SettingsDialog, useAppSettings, type SettingsTab } from './ui/Settings';
 import { comboFromEvent, effectiveShortcuts, type ShortcutId } from './core/shortcuts';
 import { LATEST_RELEASE } from './core/whatsNew';
 import { PlannerProvider, usePlanner, type PlannerCtx } from './ui/planner/Planner';
@@ -250,7 +251,7 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
   const { toast, prompt: ask } = useDialogs();
   const safeRun = useSafe();
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [prefsOpen, setPrefsOpen] = useState<null | 'ai' | 'keys' | 'news' | 'connect'>(null);
+  const [prefsOpen, setPrefsOpen] = useState<null | SettingsTab>(null);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const appSettings = useAppSettings();
   // 휴대폰 웹·좁은 창: 사이드바는 서랍으로, 노트 목록과 편집기는 한 번에 하나만
@@ -406,10 +407,10 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
     if (r.created) toast('오늘 노트를 만들었습니다.');
   };
 
-  const focusSearch = () => {
-    if (searchRef.current) searchRef.current.focus();
-    else { setCollapsed(false); setTimeout(() => searchRef.current?.focus()); }
-  };
+  // 검색: Evernote처럼 가운데 큰 검색 창 (⌘K / Ctrl+K, 사이드바 검색 칸)
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [askText, setAskText] = useState<string | undefined>(undefined);
+  const focusSearch = () => setSearchOpen(true);
 
   // 탭 바꾸기: 검색창 글자도 그 탭의 검색어로
   const switchTabs = (next: (s: TabsState) => TabsState) => {
@@ -583,7 +584,7 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
           </div>
         )
       ) : lay.expanded ? null : collapsed ? (
-        <SidebarRail setView={setView} onExpand={() => setCollapsed(false)} onNewNote={newNote} onSearch={() => { setCollapsed(false); setTimeout(() => searchRef.current?.focus()); }} />
+        <SidebarRail setView={setView} onExpand={() => setCollapsed(false)} onNewNote={newNote} onSearch={focusSearch} />
       ) : (
         sidebar(false)
       )}
@@ -635,7 +636,16 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
     </div>
       {settingsOpen && <DesktopSettings onClose={() => setSettingsOpen(false)} />}
       {prefsOpen && <SettingsDialog initial={prefsOpen} onClose={() => setPrefsOpen(null)} />}
-      {assistantOpen && user && <AssistantPanel noteGuid={selected} onOpenNote={openNote} onClose={() => setAssistantOpen(false)} />}
+      {assistantOpen && user && <AssistantPanel key={askText ?? ''} initial={askText} noteGuid={selected} onOpenNote={openNote} onClose={() => { setAssistantOpen(false); setAskText(undefined); }} />}
+      {searchOpen && (
+        <SearchDialog initial={query} shared={!!user} onClose={() => setSearchOpen(false)} actions={{
+          search: (q) => { setQuery(q); setViewRaw({ type: 'search', query: q }); setSelected(null); },
+          openNote,
+          newNote: async (title) => { const n = await safeRun(() => repo.createNote(undefined, { title })); if (n) { setViewRaw({ type: 'all' }); setSelected(n.guid); } },
+          setView,
+          ask: user && appSettings.ai.assistant ? (q) => { setAskText(q); setAssistantOpen(true); } : undefined,
+        }} />
+      )}
       {!assistantOpen && !(narrow && drawer) && <AiFab raised={notesView && !!selected} onAssistant={user ? () => setAssistantOpen(true) : undefined} onPrefs={() => setPrefsOpen('ai')} />}
       {picker && (
         <TemplatePicker onClose={() => setPicker(false)} onPick={(id) => { setPicker(false); void newFromTemplate(id); }} />
