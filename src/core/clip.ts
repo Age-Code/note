@@ -12,7 +12,7 @@ import type { PMNode } from './enex';
 import { normalizeNoteTitle, validateTagName } from './validate';
 import type { Note, Notebook, Tag } from './types';
 
-export type ClipMode = 'article' | 'page' | 'selection' | 'bookmark' | 'screenshot';
+export type ClipMode = 'article' | 'page' | 'selection' | 'bookmark' | 'screenshot' | 'email' | 'pdf';
 
 export const MODE_LABEL: Record<ClipMode, string> = {
   article: '본문만',
@@ -20,7 +20,35 @@ export const MODE_LABEL: Record<ClipMode, string> = {
   selection: '선택 영역',
   bookmark: '북마크',
   screenshot: '화면 캡처',
+  email: '메일',
+  pdf: 'PDF 파일',
 };
+
+/** 이 주소가 PDF 파일로 보이는가 (브라우저 PDF 보기 화면) */
+export const isPdfUrl = (url: string) => /^https?:\/\/[^?#]+\.pdf([?#].*)?$/i.test(url);
+/** 메일 화면 (지금은 Gmail) */
+export const isMailUrl = (url: string) => /^https:\/\/mail\.google\.com\//i.test(url);
+
+/** PDF 저장: 파일 첨부 + 원래 주소 */
+export function pdfDoc(o: { url: string; hash: string; size: number; fileName: string }): PMNode {
+  return {
+    type: 'doc',
+    content: [
+      { type: 'attachment', attrs: { hash: o.hash, mime: 'application/pdf', size: o.size, fileName: o.fileName } },
+      { type: 'paragraph', content: [{ type: 'text', text: o.url, marks: [{ type: 'link', attrs: { href: o.url } }] }] },
+    ],
+  };
+}
+
+/** 주소 끝의 파일 이름 (없으면 '문서.pdf') */
+export function pdfFileName(url: string): string {
+  try {
+    const last = decodeURIComponent(new URL(url).pathname.split('/').pop() ?? '');
+    return last && /\.pdf$/i.test(last) ? last.slice(0, 120) : '문서.pdf';
+  } catch {
+    return '문서.pdf';
+  }
+}
 
 export const CLIP_SOURCE = 'web.clip';
 export const DEFAULT_NOTEBOOK_NAME = '내 노트북';

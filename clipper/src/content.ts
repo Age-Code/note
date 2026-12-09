@@ -7,7 +7,7 @@ import type { ClipMode } from '../../src/core/clip';
 
 declare global {
   interface Window {
-    __noteClip?: (mode: Exclude<ClipMode, 'screenshot'>) => unknown;
+    __noteClip?: (mode: Exclude<ClipMode, 'screenshot' | 'pdf'>) => unknown;
     __noteHasSelection?: () => boolean;
   }
 }

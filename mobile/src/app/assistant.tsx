@@ -10,23 +10,25 @@ import type { ChatMessage } from '@core/ai';
 import { appSettings } from '@core/settings';
 import { textToDoc } from '@core/textDoc';
 import { aiApi, refreshAi } from '../lib/ai';
-import { authMessage, sync } from '../lib/server';
+import { authMessage, getSession, sync } from '../lib/server';
 import { createNote, getPref } from '../lib/store';
 import { useTheme } from '../lib/theme';
 import { toast } from '../ui/dialogs';
 import { Header } from '../ui/kit';
 
-let kept: ChatMessage[] = [];
+// 대화는 로그인한 사람별로만 남긴다 — 로그아웃 뒤 같은 기기의 다른 계정에 보이지 않게
+let kept: { who: string | null; msgs: ChatMessage[] } = { who: null, msgs: [] };
+const keptFor = (who: string | null) => (kept.who === who ? kept.msgs : (kept = { who, msgs: [] }).msgs);
 
 export default function AssistantScreen() {
   const t = useTheme();
-  const [msgs, setMsgs] = useState<ChatMessage[]>(kept);
+  const [msgs, setMsgs] = useState<ChatMessage[]>(() => keptFor(getSession()?.user.id ?? null));
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const scroll = useRef<{ scrollToEnd(o?: { animated?: boolean }): void } | null>(null);
   const s = appSettings(getPref('settings'));
 
-  const update = (m: ChatMessage[]) => { kept = m; setMsgs(m); };
+  const update = (m: ChatMessage[]) => { kept = { who: getSession()?.user.id ?? null, msgs: m }; setMsgs(m); };
 
   const send = async (text = input) => {
     const q = text.trim();

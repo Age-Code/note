@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import { JSDOM } from 'jsdom';
-import { bookmarkDoc, buildClipNote, imageFileName, imageSources, normalizeServerUrl, replaceImages, resolveTags, splitTags } from './clip';
+import { bookmarkDoc, buildClipNote, imageFileName, imageSources, isMailUrl, isPdfUrl, normalizeServerUrl, pdfDoc, pdfFileName, replaceImages, resolveTags, splitTags } from './clip';
 import { extractPage } from './clipPage';
 import type { PMNode } from './enex';
 
@@ -96,5 +96,37 @@ describe('웹 클리퍼: 노트 만들기', () => {
     expect(normalizeServerUrl(' 192.168.0.10:8000/ ')).toBe('http://192.168.0.10:8000');
     expect(imageFileName('https://a.com/p/%EA%B7%B8%EB%A6%BC.png?x=1', 'image/png', 1)).toBe('그림.png');
     expect(imageFileName('https://a.com/img?id=3', 'image/jpeg', 2)).toBe('이미지 2.jpg');
+  });
+});
+
+describe('웹 클리퍼: 메일·PDF', () => {
+  const GMAIL = `<html><head><title>Gmail</title></head><body>
+  <h2 class="hP">다음 주 회의 일정</h2>
+  <div class="adn"><span class="gD" name="김철수" email="kim@example.com">김철수</span><span class="g3" title="2026년 12월 9일 오전 10:00">10:00</span>
+    <div class="a3s"><p>화요일 3시 어때요?</p><img src="/mail/img.png"><div class="gmail_quote">예전 인용</div><script>x()</script></div></div>
+  <div class="adn"><span class="gD" name="이영희" email="lee@example.com">이영희</span><div class="a3s"><p>좋아요</p></div></div>
+  </body></html>`;
+  it('Gmail 대화: 제목, 보낸 사람, 본문(인용·스크립트 빼고), 그림 절대 주소', () => {
+    const r = extractPage(page(GMAIL, 'https://mail.google.com/mail/u/0/#inbox/abc'), 'email');
+    expect(r.title).toBe('다음 주 회의 일정');
+    const t = texts(r.doc);
+    expect(t).toContain('김철수 <kim@example.com>');
+    expect(t).toContain('화요일 3시 어때요?');
+    expect(t).toContain('좋아요');
+    expect(t).not.toContain('예전 인용');
+    expect(imageSources(r.doc)).toEqual(['https://mail.google.com/mail/img.png']);
+    expect(r.fellBack).toBeUndefined();
+  });
+  it('메일 화면이 아니면 본문만으로', () => {
+    expect(extractPage(page(ARTICLE), 'email').fellBack).toBe(true);
+  });
+  it('PDF 주소·파일 이름·문서', () => {
+    expect(isPdfUrl('https://a.com/files/report.PDF?x=1')).toBe(true);
+    expect(isPdfUrl('https://a.com/report.pdf.html')).toBe(false);
+    expect(isMailUrl('https://mail.google.com/mail/u/0/')).toBe(true);
+    expect(pdfFileName('https://a.com/f/%EB%B3%B4%EA%B3%A0%EC%84%9C.pdf')).toBe('보고서.pdf');
+    expect(pdfFileName('https://a.com/download?id=3')).toBe('문서.pdf');
+    const d = pdfDoc({ url: 'https://a.com/r.pdf', hash: 'a'.repeat(32), size: 10, fileName: 'r.pdf' });
+    expect(d.content![0].type).toBe('attachment');
   });
 });

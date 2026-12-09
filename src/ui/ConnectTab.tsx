@@ -5,7 +5,8 @@
 import { useEffect, useState } from 'react';
 import { Copy, KeyRound, Trash2 } from 'lucide-react';
 import type { ApiToken } from '../core/ai';
-import { aiApi, apiUrl, getSession } from '../db/server';
+import { aiApi, apiUrl, getSession, mailInApi } from '../db/server';
+import type { MailIn } from '../core/mailin';
 
 const when = (t: number | null) => (t ? new Date(t).toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' }) : '아직 안 씀');
 
@@ -30,9 +31,12 @@ export function ConnectTab() {
 
   return (
     <div className="text-[13px]">
+      <MailInSection />
+      <h3 className="mb-1 mt-5 font-semibold text-ink-2">외부 AI 연결 (MCP)</h3>
       <p className="mb-3 leading-5 text-ink-3">
         MCP를 지원하는 AI 도구(Claude 데스크톱·Claude Code 등)에 아래 주소와 토큰을 넣으면, 그 AI가 내 노트를 찾아 읽을 수 있습니다.
         '쓰기 허락'을 켠 토큰은 새 노트를 만들고 노트 끝에 글을 덧붙일 수도 있습니다. 노트를 지우거나 바꿀 수는 없습니다.
+        로그아웃해도 토큰은 그대로 살아 있으니, 더 쓰지 않는 토큰은 여기서 지우세요. 비밀번호를 재설정하면 모든 토큰이 함께 지워집니다.
       </p>
       <div className="mb-3 flex items-center gap-2 rounded-lg bg-panel px-3 py-2">
         <span className="shrink-0 text-ink-3">서버 주소</span>
@@ -86,5 +90,32 @@ export function ConnectTab() {
       </form>
       {error && <p role="alert" className="mt-2 text-[12px] text-danger">{error}</p>}
     </div>
+  );
+}
+
+/** 메일로 노트 넣기: 내 받는 주소 */
+function MailInSection() {
+  const [m, setM] = useState<MailIn | null>(null);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => { void mailInApi.get().then(setM, () => setM({ enabled: false, address: null })); }, []);
+  return (
+    <section>
+      <h3 className="mb-1 font-semibold text-ink-2">메일로 노트 넣기</h3>
+      {!m ? null : !m.enabled ? (
+        <p className="text-[12px] leading-5 text-ink-3">이 서버에는 받는 메일함이 설정되지 않았습니다. 서버 관리자가 NOTE_MAILIN_ADDRESS와 메일함(IMAP)을 넣으면 쓸 수 있습니다.</p>
+      ) : (
+        <>
+          <p className="mb-2 text-[12px] leading-5 text-ink-3">이 주소로 메일을 보내거나 전달하면 노트가 됩니다. 제목이 노트 제목이고, 제목 끝에 '@노트북 #태그'를 붙이면 그곳에 넣습니다. 첨부도 같이 들어옵니다.</p>
+          <div className="flex items-center gap-2 rounded-lg bg-panel px-3 py-2">
+            <code className="min-w-0 flex-1 truncate font-mono text-[12px]" aria-label="내 노트 받는 주소">{m.address}</code>
+            <button aria-label="받는 주소 복사" onClick={() => void navigator.clipboard?.writeText(m.address ?? '').then(() => setCopied(true), () => {})} className="text-ink-2 hover:text-ink"><Copy size={14} /></button>
+          </div>
+          <div className="mt-1 flex items-center gap-3 text-[12px]">
+            {copied && <span className="text-accent">복사했습니다.</span>}
+            <button onClick={() => { if (window.confirm('새 주소를 만들면 지금 주소로 보낸 메일은 더 이상 노트가 되지 않습니다. 바꿀까요?')) void mailInApi.reset().then(setM); }} className="text-ink-2 hover:underline">주소 새로 만들기</button>
+          </div>
+        </>
+      )}
+    </section>
   );
 }

@@ -18,6 +18,7 @@ import type { Note } from '../core/types';
 import { useDialogs, useSafe } from './dialogs';
 import { RelatedNotes } from './SemanticNotes';
 import { saveSettings, useAppSettings } from './Settings';
+import { PeerAvatars, usePresence } from './presence';
 import { headingsOf, type Heading as TocHeading } from './editorKit';
 import { linkPreviewApi } from '../db/server';
 import { Menu } from './Menu';
@@ -336,6 +337,9 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
     onClosed();
   };
 
+  // 공유 중인 내 노트: 같이 연 사람들의 커서 이름표
+  const peers = usePresence(editor, me && note.usn > 0 && share?.isShared(note.guid) ? { owner: me, guid: note.guid } : null);
+
   const addLinkCard = async (ed: TEditor) => {
     if (!rich.linkPreview) return toast('링크 카드는 서버에 로그인했을 때 쓸 수 있습니다.');
     const url = (await prompt({ title: '링크 카드', label: '웹 페이지 주소', initial: 'https://' }))?.trim();
@@ -399,6 +403,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
           </>
         ) : (
           <>
+          <PeerAvatars peers={peers} />
           {share && (
             <button
               onClick={() => { flush(); share.open(note.guid); }}

@@ -1000,3 +1000,29 @@ mark.sn-hit {
 @media print {
   .sn-image-align, .sn-linkcard-back, .sn-float-toc { display: none !important; }
 }
+
+/* 함께 편집: 다른 사람 커서와 이름표 */
+.sn-peer-caret {
+  position: relative;
+  margin-left: -1px;
+  margin-right: -1px;
+  border-left: 2px solid;
+  pointer-events: none;
+  word-break: normal;
+}
+.sn-peer-tag {
+  position: absolute;
+  top: -1.35em;
+  left: -2px;
+  padding: 0 5px;
+  border-radius: 4px 4px 4px 0;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  user-select: none;
+}
+@media print {
+  .sn-peer-caret { display: none !important; }
+}

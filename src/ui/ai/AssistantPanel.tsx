@@ -10,19 +10,21 @@ import { Bot, Brain, Copy, FilePlus2, Loader2, Send, Trash2, X } from 'lucide-re
 import type { ChatMessage } from '../../core/ai';
 import { addMemory } from '../../core/settings';
 import { textToDoc } from '../../core/textDoc';
-import { aiApi } from '../../db/server';
+import { aiApi, getSession } from '../../db/server';
 import { repo } from '../../db/repo';
 import { saveSettings, useAppSettings } from '../Settings';
 import { useAi } from './AiContext';
 
-let kept: ChatMessage[] = [];
+// 대화는 로그인한 사람별로만 남긴다 — 로그아웃 뒤 같은 기기의 다른 계정에 보이지 않게
+let kept: { who: string | null; msgs: ChatMessage[] } = { who: null, msgs: [] };
+const keptFor = (who: string | null) => (kept.who === who ? kept.msgs : (kept = { who, msgs: [] }).msgs);
 
 const firstLine = (s: string) => s.replace(/[#*>`-]/g, '').trim().split('\n')[0].slice(0, 60);
 
 export function AssistantPanel({ noteGuid, onOpenNote, onClose }: { noteGuid: string | null; onOpenNote(guid: string): void; onClose(): void }) {
   const settings = useAppSettings();
   const { refresh } = useAi();
-  const [msgs, setMsgs] = useState<ChatMessage[]>(kept);
+  const [msgs, setMsgs] = useState<ChatMessage[]>(() => keptFor(getSession()?.user.id ?? null));
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -35,7 +37,7 @@ export function AssistantPanel({ noteGuid, onOpenNote, onClose }: { noteGuid: st
   const memory = settings.aiMemory ?? [];
   const prompts = settings.prompts ?? [];
 
-  useEffect(() => { kept = msgs; }, [msgs]);
+  useEffect(() => { kept = { who: getSession()?.user.id ?? null, msgs }; }, [msgs]);
   useEffect(() => { listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' }); }, [msgs, busy]);
   useEffect(() => { inputRef.current?.focus(); }, []);
   useEffect(() => {

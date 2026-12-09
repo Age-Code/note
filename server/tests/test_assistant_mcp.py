@@ -111,3 +111,16 @@ def test_text_to_nodes():
     nodes = mcp.text_to_nodes("1. 하나\n2. 둘\n\n- 가\n일반")
     assert [n["type"] for n in nodes] == ["orderedList", "paragraph", "bulletList", "paragraph"]
     assert mcp.summarize({"type": "doc", "content": nodes})["contentText"] == "하나\n둘\n가\n일반"
+
+
+def test_password_reset_revokes_tokens(client):
+    from test_auth import last_link
+    t = signup(client)["token"]
+    tok = client.post("/api/tokens", json={"name": "x"}, headers=h(t)).json()["token"]
+    assert rpc(client, tok, "ping").status_code == 200
+    client.post("/api/auth/reset", json={"email": "a@example.com"})
+    r = client.post("/api/auth/reset/confirm", json={"token": last_link(client, "reset"), "password": "newpass1"})
+    assert r.status_code == 200
+    # 비밀번호를 재설정하면 외부 AI 연결 토큰도 끊긴다
+    assert rpc(client, tok, "ping").status_code == 401
+    assert client.get("/api/tokens", headers=h(r.json()["token"])).json()["tokens"] == []

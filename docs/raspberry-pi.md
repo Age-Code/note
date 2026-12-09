@@ -231,6 +231,30 @@ docker compose exec note python -m app.cli set-password me@example.com      # �
 
 3. `docker compose up -d`
 
+### 메일로 노트 넣기 (선택)
+
+사람마다 `note+코드@도메인` 주소가 생기고, 그 주소로 보낸 메일이 노트가 됩니다(제목 끝 `@노트북 #태그`, 첨부 포함). 서버는 메일함 하나를 5분마다 읽고 처리한 메일은 지웁니다.
+
+1. 노트 전용 메일 계정을 하나 만듭니다(예: Gmail `내노트받기@gmail.com`). Gmail은 `+` 별칭이 같은 메일함으로 옵니다.
+2. 그 계정에서 IMAP을 켜고 **앱 비밀번호**를 만듭니다.
+3. `server/.env`:
+
+   ```
+   NOTE_MAILIN_ADDRESS=내노트받기@gmail.com
+   NOTE_MAILIN_IMAP_HOST=imap.gmail.com
+   NOTE_MAILIN_IMAP_USER=내노트받기@gmail.com
+   NOTE_MAILIN_IMAP_PASSWORD=앱비밀번호16자리
+   # NOTE_MAILIN_MINUTES=5
+   ```
+
+4. `docker compose up -d` 뒤 앱 **환경설정 → 연결**에 내 주소가 보입니다. 주소가 새어 나갔으면 같은 곳에서 새로 만드세요.
+
+> 이 메일함에는 노트로 만들 메일만 오게 하세요. 받는 주소에 맞는 코드가 없는 메일은 버려집니다.
+
+### 외부 AI 연결 (MCP)
+
+설정할 것은 없습니다. 각 사람이 앱 **환경설정 → 연결**에서 토큰을 만들고 `https://<서버>/mcp`를 Claude 데스크톱·Claude Code 같은 도구에 넣습니다. Cloudflare Tunnel 뒤에서도 그대로 됩니다(같은 주소의 `/mcp`). 토큰은 서버에 해시로만 남고, 그 사람이 언제든 지울 수 있습니다.
+
 ---
 
 ## 밖에서 접속하기 (HTTPS)

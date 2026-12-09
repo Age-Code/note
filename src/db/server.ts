@@ -2,6 +2,7 @@
  * 자체 서버 연결. 기본은 화면과 같은 주소(서버가 화면도 내줌)이고, 다른 주소면 .env.local의 VITE_API_URL로 정한다.
  * 서버가 없으면(정적 호스팅·개발 중 서버 미실행) 로그인 없이 이 브라우저에만 저장하는 모드로 동작한다.
  */
+import { MailInApi } from '../core/mailin';
 import { SpacesApi } from '../core/spaces';
 import { AssignApi } from '../core/assign';
 import { AiApi } from '../core/ai';
@@ -119,6 +120,7 @@ export const calFeedApi = new CalFeedApi(http);
 export const calSyncApi = new CalSyncApi(http);
 /** 링크 카드: 주소의 제목·설명·그림 (server/app/linkpreview.py) */
 export const linkPreviewApi = async (url: string) => (await http('GET', `/api/link-preview?url=${encodeURIComponent(url)}`)) as import('../ui/editorExtras').LinkPreview;
+export const mailInApi = new MailInApi(http);
 export const fileApi = new FileApi(http, createBinHttp(httpOptions));
 /** AI는 답이 길게 걸릴 수 있어 3분까지 기다린다 */
 export const aiApi = new AiApi(createHttp({ ...httpOptions, timeoutMs: 180_000 }));

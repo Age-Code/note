@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
-SCHEMA_VERSION = 15
+SCHEMA_VERSION = 16
 ALL_KINDS = ("note", "notebook", "tag", "search", "task", "event", "template", "pref")
 
 SCHEMA = """
@@ -297,6 +297,11 @@ create table if not exists api_tokens (
   last_used_at integer
 );
 create index if not exists api_tokens_user on api_tokens (user_id);
+create table if not exists mailin_codes (
+  user_id text primary key references users (id) on delete cascade,
+  code text not null unique,
+  created_at integer not null
+);
 """
 
 
