@@ -10,3 +10,5 @@ __pycache__
 
 # Pi마다 다른 docker compose 값 (NOTE_BIND, NOTE_IMAGE_TAG)
 /.env
+# 자동 업데이트 잠금 (deploy/note-up.sh)
+/.note-update.lock
