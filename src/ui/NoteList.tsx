@@ -1,10 +1,15 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { tagChipStyle } from './tagStyle';
-import { useMemo, useState } from 'react';
-import { ArrowDownWideNarrow, Bell, Sparkles, CheckCircle2, CheckSquare, ChevronDown, ChevronRight, LayoutGrid, List, Plus, Save } from 'lucide-react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
+import { ArrowDownWideNarrow, ArrowUpNarrowWide, Bell, Sparkles, CheckCircle2, CheckSquare, ChevronDown, ChevronRight, LayoutGrid, List, Plus, Save } from 'lucide-react';
 import { db } from '../db/db';
 import { repo } from '../db/repo';
-import type { Note, Task } from '../core/types';
+import type { Note, Tag, Task } from '../core/types';
+import { applyFilter, pinnedFirst } from '../core/noteFilter';
+import { useListPrefs } from './listPrefs';
+import { NoteContextMenu, NoteFilterBar, NoteFilterButton, PinMark } from './NoteFilter';
+import { setListPrefs } from './listPrefs';
+import { EMPTY_FILTER } from '../core/noteFilter';
 import { compareReminders, hasOpenReminder } from '../core/tasks';
 import { reminderText } from './planner/ReminderButton';
 import { matchNote, parseQuery } from '../core/search';
@@ -44,8 +49,20 @@ export function taskCounts(tasks: Task[]): Map<string, { open: number; done: num
   return m;
 }
 
+/** 태그와 그 아래 모든 하위 태그 */
+export function tagWithChildren(tags: Tag[], guid: string): Set<string> {
+  const ids = new Set([guid]);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const t of tags) if (t.parentGuid && ids.has(t.parentGuid) && !ids.has(t.guid)) { ids.add(t.guid); grew = true; }
+  }
+  return ids;
+}
+
 export function useVisibleNotes(view: View, sort: SortKey) {
   const ai = useAi();
+  const { dir, filter } = useListPrefs();
   const data = useLiveQuery(async () => ({
     notes: await db.notes.toArray(),
     notebooks: await db.notebooks.toArray(),
@@ -54,7 +71,7 @@ export function useVisibleNotes(view: View, sort: SortKey) {
     eventNotes: new Set((await db.events.toArray()).map((e) => e.noteGuid).filter(Boolean) as string[]),
   }), []);
   return useMemo(() => {
-    if (!data) return { notes: [] as Note[], data };
+    if (!data) return { notes: [] as Note[], data, pinnedCount: 0 };
     const nbMap = new Map(data.notebooks.map((n) => [n.guid, n]));
     const tagMap = new Map(data.tags.map((t) => [t.guid, t]));
     const taskCount = taskCounts(data.tasks);
@@ -71,12 +88,7 @@ export function useVisibleNotes(view: View, sort: SortKey) {
         break;
       case 'tag': {
         // 하위 태그의 노트도 포함
-        const ids = new Set([view.guid]);
-        let grew = true;
-        while (grew) {
-          grew = false;
-          for (const t of data.tags) if (t.parentGuid && ids.has(t.parentGuid) && !ids.has(t.guid)) { ids.add(t.guid); grew = true; }
-        }
+        const ids = tagWithChildren(data.tags, view.guid);
         list = data.notes.filter((n) => n.active && n.tagGuids.some((g) => ids.has(g)));
         break;
       }
@@ -103,16 +115,37 @@ export function useVisibleNotes(view: View, sort: SortKey) {
       title: (a, b) => (a.title || '제목 없음').localeCompare(b.title || '제목 없음'),
     };
     if (view.type === 'trash') list.sort((a, b) => (b.deleted ?? 0) - (a.deleted ?? 0));
-    else list.sort(cmp[sort]);
-    return { notes: list, data };
-  }, [data, view, sort, ai.texts, ai.version]);
+    else {
+      list.sort(cmp[sort]);
+      if (dir === 'asc') list.reverse();
+    }
+    list = applyFilter(list, filter, {
+      notebookStack: (g) => nbMap.get(g)?.stack ?? null,
+      withChildren: (g) => tagWithChildren(data.tags, g),
+      hasTasks: (g) => taskCount.has(g),
+    });
+    // 고정한 노트는 목록 맨 위 (휴지통·검색 결과에서는 그대로)
+    let pinnedCount = 0;
+    if (view.type !== 'trash' && view.type !== 'search') {
+      const { pinned, rest } = pinnedFirst(list);
+      pinnedCount = pinned.length;
+      list = [...pinned, ...rest];
+    }
+    return { notes: list, data, pinnedCount };
+  }, [data, view, sort, dir, filter, ai.texts, ai.version]);
 }
 
 export function NoteList({ view, selected, onSelect, onOpenInNewTab, sort, setSort, mode, setMode, onNewNote }: Props) {
   const ai = useAi();
   const settings = useAppSettings();
   const [organize, setOrganize] = useState(false);
-  const { notes, data } = useVisibleNotes(view, sort);
+  const { notes, data, pinnedCount } = useVisibleNotes(view, sort);
+  const { dir } = useListPrefs();
+  const shortcuts = useLiveQuery(() => repo.getShortcuts(), []) ?? [];
+  const [ctx, setCtx] = useState<null | { note: Note; x: number; y: number }>(null);
+  // 다른 목록으로 가면 필터를 비운다 (Evernote처럼 목록마다 새로)
+  const viewKey = JSON.stringify(view);
+  useEffect(() => { setListPrefs({ filter: EMPTY_FILTER }); }, [viewKey]);
   const { prompt, confirm } = useDialogs();
   const safe = useSafe();
   const nbName = (g: string) => data?.notebooks.find((n) => n.guid === g)?.name ?? '';
@@ -166,9 +199,15 @@ export function NoteList({ view, selected, onSelect, onOpenInNewTab, sort, setSo
               <Sparkles size={14} className="text-primary" /> 정리
             </button>
           )}
+          {view.type !== 'trash' && <NoteFilterButton />}
           {view.type !== 'trash' && (
-            <Menu label="정렬" trigger={<span className="flex items-center gap-1 px-1 text-[12px]"><ArrowDownWideNarrow size={15} /> {SORT_LABEL[sort]}</span>}
-              items={(Object.keys(SORT_LABEL) as SortKey[]).map((k) => ({ label: (k === sort ? '✓ ' : '   ') + SORT_LABEL[k], onSelect: () => setSort(k) }))} />
+            <Menu label="정렬" trigger={<span className="flex items-center gap-1 px-1 text-[12px]">{dir === 'asc' ? <ArrowUpNarrowWide size={15} /> : <ArrowDownWideNarrow size={15} />} {SORT_LABEL[sort]}</span>}
+              items={[
+                ...(Object.keys(SORT_LABEL) as SortKey[]).map((k) => ({ label: (k === sort ? '✓ ' : '   ') + SORT_LABEL[k], onSelect: () => setSort(k) })),
+                ...(sort === 'title'
+                  ? [{ label: (dir === 'desc' ? '✓ ' : '   ') + '가나다순', separatorBefore: true, onSelect: () => setListPrefs({ dir: 'desc' }) }, { label: (dir === 'asc' ? '✓ ' : '   ') + '가나다 역순', onSelect: () => setListPrefs({ dir: 'asc' }) }]
+                  : [{ label: (dir === 'desc' ? '✓ ' : '   ') + '최근 것부터', separatorBefore: true, onSelect: () => setListPrefs({ dir: 'desc' }) }, { label: (dir === 'asc' ? '✓ ' : '   ') + '오래된 것부터', onSelect: () => setListPrefs({ dir: 'asc' }) }]),
+              ]} />
           )}
           <button title={mode === 'snippets' ? '카드 보기' : '스니펫 보기'} onClick={() => setMode(mode === 'snippets' ? 'cards' : 'snippets')} className="flex h-7 w-7 items-center justify-center rounded-md text-ink-2 hover:bg-surface hover:text-ink">
             {mode === 'snippets' ? <LayoutGrid size={15} /> : <List size={15} />}
@@ -176,6 +215,8 @@ export function NoteList({ view, selected, onSelect, onOpenInNewTab, sort, setSo
         </div>
       </header>
 
+      {view.type !== 'trash' && <NoteFilterBar />}
+      {ctx && <NoteContextMenu note={ctx.note} x={ctx.x} y={ctx.y} onClose={() => setCtx(null)} onOpenInNewTab={onOpenInNewTab} isShortcut={shortcuts.some((x) => x.kind === 'note' && x.id === ctx.note.guid)} />}
       {organize && <OrganizeDialog guids={notes.map((n) => n.guid)} onClose={() => setOrganize(false)} />}
       {view.type === 'search' && (
         <>
@@ -218,14 +259,19 @@ export function NoteList({ view, selected, onSelect, onOpenInNewTab, sort, setSo
             )}
           </div>
         )}
-        {notes.map((n) => (
+        {notes.map((n, i) => (
+          <Fragment key={n.guid}>
+          {pinnedCount > 0 && (i === 0 || i === pinnedCount) && (
+            <div className="col-span-2 px-1 pt-1 text-[12px] font-semibold text-ink-2">{i === 0 ? `고정됨 ${pinnedCount}` : '노트'}</div>
+          )}
           <button
-            key={n.guid}
+            onContextMenu={(e) => { if (view.type === 'trash') return; e.preventDefault(); setCtx({ note: n, x: e.clientX, y: e.clientY }); }}
             onClick={(e) => ((e.metaKey || e.ctrlKey) && onOpenInNewTab ? onOpenInNewTab(n.guid) : onSelect(n.guid))}
             onAuxClick={(e) => { if (e.button === 1 && onOpenInNewTab) { e.preventDefault(); onOpenInNewTab(n.guid); } }}
             className={`rounded-lg border p-3 pb-4 text-left transition-colors ${selected === n.guid ? 'border-accent bg-editor' : 'border-transparent bg-editor hover:border-line'} ${mode === 'cards' ? 'min-h-[150px]' : ''}`}
           >
-            <div className="mb-1 truncate text-[12px] font-medium text-ink-2">
+            <div className="mb-1 flex items-center gap-1 truncate text-[12px] font-medium text-ink-2">
+              {n.attributes.pinned != null && view.type !== 'trash' && <PinMark />}
               {nbName(n.notebookGuid)} • {view.type === 'trash' && n.deleted ? `${relTime(n.deleted)} 삭제` : relTime(sort === 'created' ? n.created : n.updated)}
             </div>
             <div className="truncate text-[13px] font-semibold text-ink">{n.title || '제목 없음'}</div>
@@ -260,6 +306,7 @@ export function NoteList({ view, selected, onSelect, onOpenInNewTab, sort, setSo
               </div>
             )}
           </button>
+          </Fragment>
         ))}
       </div>
     </section>

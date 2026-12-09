@@ -35,6 +35,8 @@ const VIEW_ICON: Record<View['type'], typeof FileText> = {
   templates: LayoutTemplate,
   files: Paperclip,
   space: Boxes,
+  notebooks: BookOpen,
+  tags: Hash,
 };
 
 /** 탭에 적을 이름: 노트를 열었으면 노트 제목, 아니면 화면 이름 */
@@ -60,6 +62,8 @@ export function useTabTitle(tab: Tab): string {
         case 'templates': return '템플릿';
         case 'files': return '첨부';
         case 'space': return '스페이스';
+        case 'notebooks': return '노트북';
+        case 'tags': return '태그';
       }
     }, [tab.selected, JSON.stringify(tab.view)]) ?? ''
   );

@@ -255,6 +255,7 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
         <Group
           title="노트북"
           icon={<BookOpen size={16} />}
+          onOpen={() => setView({ type: 'notebooks' })}
           onAdd={async () => { const n = await prompt({ title: '새 노트북', label: '이름' }); if (n) { const nb = await safe(() => repo.createNotebook(n)); if (nb) setView({ type: 'notebook', guid: nb.guid }); } }}
         >
           {[...stacks.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([stack, nbs]) => (
@@ -270,7 +271,7 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
           ))}
         </Group>
 
-        <Group title="태그" icon={<Hash size={16} />} onAdd={async () => { const n = await prompt({ title: '새 태그', label: '이름 (쉼표 불가)' }); if (n) safe(() => repo.createTag(n)); }}>
+        <Group title="태그" icon={<Hash size={16} />} onOpen={() => setView({ type: 'tags' })} onAdd={async () => { const n = await prompt({ title: '새 태그', label: '이름 (쉼표 불가)' }); if (n) safe(() => repo.createTag(n)); }}>
           {tags.length === 0 ? <p className="px-2 py-1 pl-8 text-[12px] text-ink-3">태그가 없습니다</p> : renderTags(null, 1)}
         </Group>
 
@@ -343,16 +344,26 @@ export function SidebarRail({ onExpand, onNewNote, onSearch, setView }: { onExpa
 
 const hasShortcut = (list: Shortcut[], kind: Shortcut['kind'], id: string) => list.some((s) => s.kind === kind && s.id === id);
 
-function Group({ title, icon, children, onAdd }: { title: string; icon: ReactNode; children: ReactNode; onAdd?: () => void }) {
+function Group({ title, icon, children, onAdd, onOpen }: { title: string; icon: ReactNode; children: ReactNode; onAdd?: () => void; onOpen?: () => void }) {
   const [open, setOpen] = useState(true);
   return (
     <div className="mt-1">
       <div className="group flex h-[30px] items-center rounded-md pr-1 hover:bg-surface">
-        <button onClick={() => setOpen((o) => !o)} className="flex flex-1 items-center gap-2 px-2 text-left text-[13px] text-ink">
-          <span className="text-ink-2">{icon}</span>
-          <span className="flex-1">{title}</span>
-          <span className="text-ink-3">{open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</span>
-        </button>
+        {onOpen ? (
+          <>
+            <button onClick={onOpen} title={`${title} 모두 보기`} className="flex flex-1 items-center gap-2 px-2 text-left text-[13px] text-ink">
+              <span className="text-ink-2">{icon}</span>
+              <span className="flex-1">{title}</span>
+            </button>
+            <button onClick={() => setOpen((o) => !o)} aria-label={open ? `${title} 접기` : `${title} 펼치기`} className="flex h-6 w-6 items-center justify-center rounded text-ink-3 hover:text-ink">{open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</button>
+          </>
+        ) : (
+          <button onClick={() => setOpen((o) => !o)} className="flex flex-1 items-center gap-2 px-2 text-left text-[13px] text-ink">
+            <span className="text-ink-2">{icon}</span>
+            <span className="flex-1">{title}</span>
+            <span className="text-ink-3">{open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</span>
+          </button>
+        )}
         {onAdd && (
           <button onClick={onAdd} aria-label={`새 ${title}`} title={`새 ${title}`} className="flex h-6 w-6 items-center justify-center rounded text-ink-2 opacity-0 hover:text-ink group-hover:opacity-100 focus:opacity-100">
             <Plus size={14} />

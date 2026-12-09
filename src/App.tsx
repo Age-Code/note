@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Loader2 } from 'lucide-react';
 import { Sidebar, SidebarRail } from './ui/Sidebar';
 import { NoteList, useVisibleNotes } from './ui/NoteList';
+import { NotebooksPane, TagsPane } from './ui/OrgPanes';
 import { Empty, NoteEditor, type ShareHook } from './ui/Editor';
 import { PublicNotePage, SharedPane } from './ui/SharedNotes';
 import { ShareDialog } from './ui/ShareDialog';
@@ -51,7 +52,7 @@ import {
 
 type Theme = 'dark' | 'light';
 /** 노트 목록·에디터 대신 자기 화면을 그리는 보기 */
-const NOTELESS = new Set<View['type']>(['shared', 'tasks', 'calendar', 'home', 'templates', 'files', 'space']);
+const NOTELESS = new Set<View['type']>(['shared', 'tasks', 'calendar', 'home', 'templates', 'files', 'space', 'notebooks', 'tags']);
 const load = <T,>(k: string, d: T): T => {
   try {
     const v = localStorage.getItem(`sn.${k}`);
@@ -571,6 +572,10 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
           <HomePane actions={{ openNote, setView, newNote: () => void newNote(), openDaily: () => void openDaily(), newFromTemplate: () => setPicker(true) }} />
         ) : view.type === 'files' ? (
           <FilesPane onOpenNote={openNote} />
+        ) : view.type === 'notebooks' ? (
+          <NotebooksPane setView={setView} notebookShare={notebookShare} />
+        ) : view.type === 'tags' ? (
+          <TagsPane setView={setView} />
         ) : view.type === 'templates' ? (
           <TemplatesPane onUse={(id) => void newFromTemplate(id)} />
         ) : (
