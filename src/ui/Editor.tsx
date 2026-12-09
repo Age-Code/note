@@ -644,7 +644,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
             : <button onClick={() => setUnlocked(false)} className="h-7 shrink-0 rounded-full border border-line px-3 text-[12px] font-medium text-ink hover:bg-app">다시 잠그기</button>}
         </div>
       )}
-      {find && editor && <FindBar key={find.key} editor={editor} canReplace={canEdit} onClose={() => setFind(null)} toast={(m) => toast(m)} />}
+      {find && editor && <FindBar key={find.key} editor={editor} canReplace={canEdit} replace={find.replace} onClose={() => setFind(null)} toast={(m) => toast(m)} />}
       {info && (
         <NoteInfoDialog note={note} title={title} notebook={nb} tags={tags} readOnly={!canEdit} onClose={() => setInfo(false)}
           onHistory={getSession() ? () => setHistory(true) : undefined}

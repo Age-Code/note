@@ -4,20 +4,21 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { Editor } from '@tiptap/react';
-import { ChevronDown, ChevronUp, Info, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, MoreHorizontal, Tag as TagIcon, X } from 'lucide-react';
+import { tagChipStyle } from './tagStyle';
 import type { Note, Notebook, Tag } from '../core/types';
 import { clearFind, findState, replaceAll, replaceCurrent, setFindQuery, stepFind } from './findInNote';
 import { HIGHLIGHTS, TEXT_COLORS } from './formatKit';
 import { keyLabel } from '../desktop/platform';
 
-export function FindBar({ editor, canReplace, onClose, toast }: { editor: Editor; canReplace: boolean; onClose(): void; toast(m: string): void }) {
+export function FindBar({ editor, canReplace, replace: wantReplace, onClose, toast }: { editor: Editor; canReplace: boolean; /** 바꾸기 창으로 열기 (Ctrl+H) */ replace?: boolean; onClose(): void; toast(m: string): void }) {
   const [query, setQuery] = useState(() => {
     const { from, to, empty } = editor.state.selection;
     const sel = empty ? '' : editor.state.doc.textBetween(from, to, ' ');
     return sel.length <= 80 && !sel.includes('\n') ? sel : '';
   });
   const [replace, setReplace] = useState('');
-  const [showReplace, setShowReplace] = useState(false);
+  const [showReplace, setShowReplace] = useState(!!wantReplace && canReplace);
   const [caseSensitive, setCase] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const s = findState(editor.state);
@@ -38,44 +39,75 @@ export function FindBar({ editor, canReplace, onClose, toast }: { editor: Editor
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   });
-  const btn = 'flex h-7 w-7 items-center justify-center rounded-md text-ink-2 hover:bg-surface hover:text-ink disabled:opacity-40';
+  const btn = 'flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-2 hover:bg-surface hover:text-ink disabled:opacity-40';
+  const field = 'h-9 min-w-0 rounded-md border border-line bg-editor px-2.5 text-[14px] text-ink outline-none focus:border-accent';
+  const count = query ? `${s.matches.length ? s.index + 1 : 0}/${s.matches.length}` : '';
+  const findInput = (cls: string) => (
+    <input
+      ref={inputRef}
+      value={query}
+      onChange={(e) => setQuery(e.target.value)}
+      onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); stepFind(editor, e.shiftKey ? -1 : 1); } }}
+      placeholder="노트에서 찾기"
+      aria-label="찾을 글"
+      className={`${field} ${cls}`}
+    />
+  );
+  const nav = (
+    <>
+      <button className={btn} title="이전 (Shift+Enter)" aria-label="이전 결과" disabled={!s.matches.length} onClick={() => stepFind(editor, -1)}><ChevronLeft size={17} /></button>
+      <button className={btn} title="다음 (Enter)" aria-label="다음 결과" disabled={!s.matches.length} onClick={() => stepFind(editor, 1)}><ChevronRight size={17} /></button>
+    </>
+  );
+  const closeBtn = <button className={btn} title="닫기 (Esc)" aria-label="찾기 닫기" onClick={close}><X size={15} /></button>;
+  // Evernote: 평소엔 한 줄(찾기 칸 · 4/4 · ‹ › · ⋯ · ×), ⋯를 누르면 '노트에서 찾기 / 바꿀 글' 두 칸과 대소문자·바꾸기 단추가 있는 창으로 커짐
   return (
-    <div className="absolute right-4 top-[60px] z-30 w-[360px] max-w-[calc(100%-32px)] rounded-xl bg-app p-2 shadow-pop ring-1 ring-line" role="search" aria-label="노트 안 찾기"
+    <div className={`absolute right-4 top-[60px] z-30 max-w-[calc(100%-32px)] rounded-xl border border-line/70 bg-app shadow-pop ${showReplace ? 'w-[300px] p-3' : 'p-1.5'}`} role="search" aria-label="노트 안 찾기"
       onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } }}>
-      <div className="flex items-center gap-1">
-        <input
-          ref={inputRef}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); stepFind(editor, e.shiftKey ? -1 : 1); } }}
-          placeholder="노트에서 찾기"
-          aria-label="찾을 글"
-          className="h-8 min-w-0 flex-1 rounded-md border border-line bg-editor px-2 text-[13px] text-ink outline-none focus:border-accent"
-        />
-        <span className="w-[52px] shrink-0 text-center text-[12px] tabular-nums text-ink-2" aria-live="polite">
-          {query ? (s.matches.length ? `${s.index + 1}/${s.matches.length}` : '0/0') : ''}
-        </span>
-        <button className={`${btn} text-[12px] font-semibold ${caseSensitive ? 'bg-surface text-ink' : ''}`} aria-pressed={caseSensitive} title="대소문자 구분" onClick={() => setCase((c) => !c)}>Aa</button>
-        <button className={btn} title="이전 (Shift+Enter)" aria-label="이전 결과" disabled={!s.matches.length} onClick={() => stepFind(editor, -1)}><ChevronUp size={16} /></button>
-        <button className={btn} title="다음 (Enter)" aria-label="다음 결과" disabled={!s.matches.length} onClick={() => stepFind(editor, 1)}><ChevronDown size={16} /></button>
-        <button className={btn} title="닫기 (Esc)" aria-label="찾기 닫기" onClick={close}><X size={16} /></button>
-      </div>
-      {canReplace && (showReplace ? (
-        <div className="mt-1.5 flex items-center gap-1">
-          <input
-            value={replace}
-            onChange={(e) => setReplace(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); replaceCurrent(editor, replace); } }}
-            placeholder="바꿀 글"
-            aria-label="바꿀 글"
-            className="h-8 min-w-0 flex-1 rounded-md border border-line bg-editor px-2 text-[13px] text-ink outline-none focus:border-accent"
-          />
-          <button disabled={!s.matches.length} onClick={() => replaceCurrent(editor, replace)} className="h-8 shrink-0 rounded-md px-2 text-[12px] font-medium text-ink hover:bg-surface disabled:opacity-40">바꾸기</button>
-          <button disabled={!s.matches.length} onClick={() => { const n = replaceAll(editor, replace); if (n) toast(`${n}곳을 바꿨습니다.`); inputRef.current?.focus(); }} className="h-8 shrink-0 rounded-md px-2 text-[12px] font-medium text-ink hover:bg-surface disabled:opacity-40">모두 바꾸기</button>
+      {!showReplace ? (
+        <div className="flex items-center gap-1">
+          {findInput('w-[145px] border-accent')}
+          <span className="w-[46px] shrink-0 text-center text-[12px] tabular-nums text-ink-3" aria-live="polite">{count}</span>
+          {nav}
+          <button className={btn} title={canReplace ? `찾아 바꾸기 (${keyLabel('⌥⌘F', 'Ctrl+H')})` : '찾기 옵션'} aria-label="찾기 옵션" aria-expanded={false} onClick={() => setShowReplace(true)}><MoreHorizontal size={16} /></button>
+          {closeBtn}
         </div>
       ) : (
-        <button onClick={() => setShowReplace(true)} className="mt-1 px-1 text-[12px] text-link hover:underline">바꾸기 열기 ({keyLabel('⌥⌘F', 'Ctrl+H')})</button>
-      ))}
+        <>
+          <div className="-mr-1 -mt-1 flex items-center justify-end gap-0.5">
+            <button className={`${btn} bg-surface text-ink`} aria-label="찾기 옵션" aria-expanded title="한 줄로 줄이기" onClick={() => { setShowReplace(false); inputRef.current?.focus(); }}><MoreHorizontal size={16} /></button>
+            {closeBtn}
+          </div>
+          <label className="mb-1.5 block text-[13px] font-semibold text-ink" htmlFor="sn-find-q">노트에서 찾기</label>
+          {findInput('w-full')}
+          {canReplace && (
+            <>
+              <label className="mb-1.5 mt-3.5 block text-[13px] font-semibold text-ink" htmlFor="sn-find-r">바꿀 글</label>
+              <input
+                id="sn-find-r"
+                value={replace}
+                onChange={(e) => setReplace(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); replaceCurrent(editor, replace); } }}
+                aria-label="바꿀 글"
+                className={`${field} w-full`}
+              />
+            </>
+          )}
+          <label className="mt-2.5 flex items-center gap-2 text-[13px] text-ink-2">
+            <input type="checkbox" checked={caseSensitive} onChange={(e) => setCase(e.target.checked)} className="h-3.5 w-3.5 accent-[var(--accent)]" /> 대소문자 구분
+            <span className="ml-auto tabular-nums text-ink-3" aria-live="polite">{count}</span>
+          </label>
+          <div className="mt-3 flex items-center gap-2">
+            {canReplace && (
+              <>
+                <button disabled={!s.matches.length} onClick={() => replaceCurrent(editor, replace)} className="h-8 shrink-0 rounded-lg bg-primary px-3 text-[13px] font-semibold text-on-primary disabled:opacity-40">바꾸기</button>
+                <button disabled={!s.matches.length} onClick={() => { const n = replaceAll(editor, replace); if (n) toast(`${n}곳을 바꿨습니다.`); inputRef.current?.focus(); }} className="h-8 shrink-0 rounded-lg bg-primary px-3 text-[13px] font-semibold text-on-primary disabled:opacity-40">모두 바꾸기</button>
+              </>
+            )}
+            <span className="ml-auto flex">{nav}</span>
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -113,7 +145,7 @@ export function NoteInfoDialog({ note, title: curTitle, notebook, tags, readOnly
   const [f, setF] = useState(init);
   const changed = f.title !== init.title || f.created !== init.created || f.author !== init.author || f.url !== init.url;
   const urlOk = !f.url.trim() || /^https?:\/\//i.test(f.url.trim());
-  const input = 'h-8 w-full rounded-md border border-line bg-editor px-2 text-[13px] text-ink outline-none focus:border-accent disabled:opacity-60';
+  const input = 'h-[33px] w-full rounded-md border border-line bg-editor px-2.5 text-[13px] font-semibold text-ink outline-none placeholder:font-normal placeholder:text-ink-3 focus:border-accent disabled:opacity-60';
   const save = async () => {
     if (!onSave || !changed || !urlOk) return;
     const p: NoteInfoPatch = {};
@@ -138,38 +170,35 @@ export function NoteInfoDialog({ note, title: curTitle, notebook, tags, readOnly
   const rows: [string, React.ReactNode][] = [
     ['제목', <input key="t" value={f.title} disabled={ro} onChange={(e) => setF({ ...f, title: e.target.value })} aria-label="제목" placeholder="제목 없음" className={input} />],
     ['위치', notebook ? `${notebook.stack ? `${notebook.stack} › ` : ''}${notebook.name}` : '—'],
-    ['태그', note.tagGuids.map((g) => tags.find((t) => t.guid === g)?.name).filter(Boolean).join(', ') || '—'],
+    ['태그', (() => { const ts = note.tagGuids.map((g) => tags.find((t) => t.guid === g)).filter((t): t is Tag => !!t); return ts.length ? <span key="tg" className="flex flex-wrap gap-1.5">{ts.map((t) => <span key={t.guid} className="inline-flex items-center gap-1 rounded-md bg-surface px-1.5 py-0.5 text-[13px] font-medium" style={tagChipStyle(t)}><TagIcon size={12} />{t.name}</span>)}</span> : <span className="font-normal text-ink-3">태그 없음</span>; })()],
     ['만든 날짜', <input key="c" type="datetime-local" value={f.created} disabled={ro} onChange={(e) => setF({ ...f, created: e.target.value })} aria-label="만든 날짜" className={input} />],
     ['수정한 날짜', fmtDate(note.updated)],
     ['작성자', <input key="a" value={f.author} disabled={ro} onChange={(e) => setF({ ...f, author: e.target.value })} aria-label="작성자" placeholder="작성자" className={input} />],
     ['주소', <input key="u" value={f.url} disabled={ro} onChange={(e) => setF({ ...f, url: e.target.value })} aria-label="원본 주소" placeholder="주소 넣기…" className={`${input} ${urlOk ? '' : 'border-danger'}`} />],
     ['크기', `${fmtBytes(size.body + size.files)} · 단어 ${wordCount(note.contentText).toLocaleString('ko-KR')}개 · ${note.contentLength.toLocaleString('ko-KR')}자`],
-    ['체크리스트', note.todoTotal ? `${note.todoDone ?? 0}/${note.todoTotal} 완료` : '—'],
-    ['첨부', note.resources?.length ? `${note.resources.length}개 · ${fmtBytes(size.files)}` : '없음'],
   ];
   if (a.lastEditedBy) rows.push(['마지막으로 고친 사람', a.lastEditedBy]);
   if (a.placeName) rows.push(['장소', a.placeName]);
   if (a.editProtected) rows.push(['편집 보호', '켜짐']);
   return (
     <div className="fixed inset-0 z-[70] flex items-center justify-center sn-backdrop p-4 backdrop-blur-[2px]" role="dialog" aria-modal="true" aria-label="노트 정보" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <form ref={formRef} className="w-full max-w-[560px] rounded-2xl bg-app p-6 text-ink shadow-pop" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-        <div className="mb-4 flex items-center gap-2">
-          <Info size={19} className="text-accent" />
-          <h2 className="min-w-0 flex-1 truncate text-[17px] font-semibold">노트 정보</h2>
+      <form ref={formRef} className="w-full max-w-[522px] rounded-xl border border-line/70 bg-app px-5 pb-5 pt-4 text-ink shadow-pop" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+        <div className="mb-3 flex items-center gap-2">
+          <h2 className="min-w-0 flex-1 truncate text-[15px] font-semibold">노트 정보</h2>
           <button type="button" aria-label="닫기" onClick={onClose} className="rounded-md p-1 text-ink-2 hover:bg-surface"><X size={18} /></button>
         </div>
-        <dl className="grid grid-cols-[110px_1fr] items-center gap-x-4 gap-y-2.5 text-[13px]">
+        <dl className="grid grid-cols-[120px_1fr] items-center gap-x-4 gap-y-[7px] text-[14px]">
           {rows.map(([k, v]) => (
             <div key={k} className="contents">
               <dt className="text-right text-ink-2">{k}</dt>
-              <dd className="min-w-0 text-ink">{v}</dd>
+              <dd className="flex min-h-[33px] min-w-0 items-center font-semibold text-ink">{v}</dd>
             </div>
           ))}
         </dl>
-        {onHistory && <button type="button" onClick={() => { onClose(); onHistory(); }} className="mt-3 pl-[126px] text-[13px] text-link hover:underline">노트 기록 보기</button>}
-        <div className="mt-5 flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="h-9 rounded-full border border-line px-4 text-[13px] font-medium hover:bg-surface">{ro ? '닫기' : '취소'}</button>
-          {!ro && <button type="submit" disabled={!changed || !urlOk} className="h-9 rounded-full bg-primary px-4 text-[13px] font-semibold text-on-primary disabled:opacity-40">저장</button>}
+        {onHistory && <button type="button" onClick={() => { onClose(); onHistory(); }} className="mt-4 pl-[136px] text-[14px] font-medium text-link hover:underline">노트 기록 보기</button>}
+        <div className="mt-8 flex justify-end gap-2">
+          <button type="button" onClick={onClose} className="h-[34px] min-w-[78px] rounded-lg border border-line px-4 text-[13px] font-semibold hover:bg-surface">{ro ? '닫기' : '취소'}</button>
+          {!ro && <button type="submit" disabled={!changed || !urlOk} className="h-[34px] min-w-[78px] rounded-lg bg-primary px-4 text-[13px] font-semibold text-on-primary disabled:bg-surface disabled:text-ink-3">저장</button>}
         </div>
       </form>
     </div>
