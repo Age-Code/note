@@ -78,3 +78,36 @@ def test_mail_to_note(make_client, tmp_path):
 def test_parse_subject():
     assert mailin.parse_subject("장보기 목록 @집 #마트 #주말") == ("장보기 목록", "집", ["마트", "주말"])
     assert mailin.parse_subject("이메일 a@b.com 확인") == ("이메일 a@b.com 확인", None, [])
+
+
+def test_mail_respects_quota_and_retries(make_client, tmp_path, monkeypatch):
+    drop = tmp_path / "drop"
+    drop.mkdir()
+    c = make_client(mailin_address="note@example.com", mailin_dir=str(drop), mailin_minutes=0, user_quota_mb=1)
+    t = signup(c)["token"]
+    put(c, t, "notebook", {"guid": str(uuid.uuid4()), "name": "기본", "isDefault": True})
+    addr = c.get("/api/mailin", headers=h(t)).json()["address"]
+    small, big = b"s" * 1000, b"b" * (2 * 1024 * 1024)
+    (drop / "a.eml").write_bytes(make(addr, "큰 첨부", text="본문", attach=[("작은.bin", small, "application/octet-stream"), ("큰.bin", big, "application/octet-stream")]))
+    s = c.app.state.settings
+    conn = db.connect(s.database)
+    try:
+        assert mailin.poll(conn, s) == 1
+        # 한도(1 MB)를 넘는 첨부는 저장하지 않고, 노트에 빠졌다고 남긴다
+        used = conn.execute("select coalesce(sum(size), 0) from files").fetchone()[0]
+        assert used == len(small)
+        note = c.get("/api/sync/chunk?afterUsn=0&kinds=note", headers=h(t)).json()["items"][0]["entity"]
+        assert [r["fileName"] for r in note["resources"]] == ["작은.bin"]
+        assert "빠진 첨부: 큰.bin" in note["contentText"]
+        # 처리 중 예외가 나면 메일을 지우지 않고 다음에 다시, 계속 실패하면 .failed로 남긴다
+        (drop / "b.eml").write_bytes(make(addr, "실패", text="x"))
+        def boom(*a, **k):
+            raise RuntimeError("일시 오류")
+        monkeypatch.setattr(mailin, "to_note", boom)
+        for _ in range(mailin.MAX_TRIES - 1):
+            assert mailin.poll(conn, s) == 0
+            assert (drop / "b.eml").exists()
+        mailin.poll(conn, s)
+        assert not (drop / "b.eml").exists() and (drop / "b.failed").exists()
+    finally:
+        conn.close()

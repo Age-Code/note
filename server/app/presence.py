@@ -20,6 +20,12 @@ from .deps import RateLimiter, User, conn, current_user
 from .sharing import access
 from .sync import check_guid
 
+_SALT = __import__("secrets").token_bytes(16)  # 서버를 다시 띄우면 바뀜 — presence는 메모리에만 있으니 상관없음
+
+
+def _peer_id(token_hash: str) -> str:
+    return hashlib.sha256(_SALT + token_hash.encode()).hexdigest()[:16]
+
 router = APIRouter(prefix="/api")
 
 TTL_S = 15.0
@@ -61,7 +67,7 @@ def peers(owner: str, guid: str, me: str) -> list[dict]:
 def beat(owner: str, guid: str, body: PresenceIn, user: User = Depends(current_user), c: sqlite3.Connection = Depends(conn)):
     owner, guid = _check(c, owner, guid, user)
     limit.check(user.token_hash)
-    me = user.token_hash[:16]  # 같은 사람이 두 기기로 열면 따로 보인다
+    me = _peer_id(user.token_hash)  # 같은 사람이 두 기기로 열면 따로 보인다 (세션 해시는 남에게 보내지 않음)
     name = user.email.split("@")[0]
     with _lock:
         room = _rooms.setdefault((owner, guid), {})
@@ -78,7 +84,7 @@ def leave(owner: str, guid: str, user: User = Depends(current_user)):
     with _lock:
         room = _rooms.get((owner, guid))
         if room:
-            room.pop(user.token_hash[:16], None)
+            room.pop(_peer_id(user.token_hash), None)
     return {"ok": True}
 
 

@@ -130,6 +130,16 @@ def parse_subject(subject: str) -> tuple[str, str | None, list[str]]:
     return " ".join(words).strip(), nb, tags
 
 
+def _fits_quota(c: sqlite3.Connection, s: Settings, user_id: str, h: str, size: int) -> bool:
+    """업로드(files.py)와 같은 저장 공간 한도. 이미 가진 파일(같은 해시)은 새로 차지하지 않는다."""
+    if not s.user_quota_mb:
+        return True
+    if c.execute("select 1 from files where user_id = ? and hash = ?", (user_id, h)).fetchone():
+        return True
+    used = c.execute("select coalesce(sum(size), 0) from files where user_id = ?", (user_id,)).fetchone()[0]
+    return used + size <= s.user_quota_mb * 1024 * 1024
+
+
 def _store_blob(c: sqlite3.Connection, s: Settings, user_id: str, data: bytes, mime: str) -> str:
     h = hashlib.md5(data).hexdigest()
     dest = blob_path(s, user_id, h)
@@ -184,6 +194,7 @@ def to_note(c: sqlite3.Connection, s: Settings, raw: bytes) -> dict | None:
 
     nodes = text_to_nodes(body) if body else [{"type": "paragraph"}]
     resources = []
+    skipped: list[str] = []
     for part in msg.iter_attachments():
         try:
             data = part.get_content()
@@ -191,16 +202,24 @@ def to_note(c: sqlite3.Connection, s: Settings, raw: bytes) -> dict | None:
             continue
         if isinstance(data, str):
             data = data.encode()
-        if not isinstance(data, bytes) or not data or len(data) > s.max_file_mb * 1024 * 1024:
+        if not isinstance(data, bytes) or not data:
             continue
         mime = clean_mime(part.get_content_type())
         name = (part.get_filename() or "").strip()[:200] or ("그림" if mime.startswith("image/") else "첨부 파일")
+        if len(data) > s.max_file_mb * 1024 * 1024:
+            skipped.append(f"{name} (파일 하나는 {s.max_file_mb} MB까지)")
+            continue
+        if not _fits_quota(c, s, user_id, hashlib.md5(data).hexdigest(), len(data)):
+            skipped.append(f"{name} (저장 공간 {s.user_quota_mb} MB를 다 씀)")
+            continue
         h = _store_blob(c, s, user_id, data, mime)
         if any(r["hash"] == h for r in resources):
             continue
         kind = "image" if mime in ("image/png", "image/jpeg", "image/gif", "image/webp") else "attachment"
         nodes.append({"type": kind, "attrs": {"hash": h, "mime": mime, "size": len(data), "fileName": name}})
         resources.append({"hash": h, "mime": mime, "size": len(data), "fileName": name})
+    for name in skipped:
+        nodes.append({"type": "paragraph", "content": [{"type": "text", "text": f"빠진 첨부: {name}"}]})
 
     with db.write(c):
         nbs, tags = _names(c, user_id)
@@ -235,16 +254,39 @@ def to_note(c: sqlite3.Connection, s: Settings, raw: bytes) -> dict | None:
 # ───────────────────────── 메일함 읽기 ─────────────────────────
 
 
+MAX_TRIES = 3
+_failures: dict[str, int] = {}
+
+
+def handle_mail(c: sqlite3.Connection, s: Settings, raw: bytes | None) -> str:
+    """메일 하나를 처리한다. 'note'(노트 생김) · 'done'(받을 사람이 없는 등 버려도 되는 메일) ·
+    'retry'(예외 — 지우지 말고 다음에 다시) · 'failed'(MAX_TRIES번 실패, 지우지 말고 옆에 남김)."""
+    if not raw:
+        return "done"
+    key = hashlib.sha256(raw).hexdigest()
+    try:
+        made = to_note(c, s, raw)
+    except Exception:  # noqa: BLE001
+        _failures[key] = _failures.get(key, 0) + 1
+        log.exception("메일로 노트 넣기: 메일 처리 실패 (%d/%d)", _failures[key], MAX_TRIES)
+        if _failures[key] >= MAX_TRIES:
+            _failures.pop(key, None)
+            return "failed"
+        return "retry"
+    _failures.pop(key, None)
+    return "note" if made else "done"
+
+
 def poll_dir(c: sqlite3.Connection, s: Settings) -> int:
     n = 0
     d = Path(s.mailin_dir)
     for f in sorted(d.glob("*.eml"))[:PER_RUN]:
-        try:
-            if to_note(c, s, f.read_bytes()):
-                n += 1
-        except Exception:  # noqa: BLE001
-            log.exception("메일로 노트 넣기: %s 처리 실패", f.name)
-        f.unlink(missing_ok=True)
+        r = handle_mail(c, s, f.read_bytes())
+        n += r == "note"
+        if r in ("note", "done"):
+            f.unlink(missing_ok=True)
+        elif r == "failed":
+            f.rename(f.with_suffix(".failed"))  # 계속 실패하면 지우지 않고 옆에 남겨 둔다
     return n
 
 
@@ -257,14 +299,16 @@ def poll_imap(c: sqlite3.Connection, s: Settings) -> int:
         typ, data = m.search(None, "UNSEEN")
         ids = (data[0] or b"").split()[:PER_RUN] if typ == "OK" else []
         for i in ids:
-            typ, parts = m.fetch(i, "(RFC822)")
+            # PEEK: 읽음 표시를 붙이지 않아 처리에 실패하면 다음 번에 다시 읽는다
+            typ, parts = m.fetch(i, "(BODY.PEEK[])")
             raw = next((p[1] for p in parts or [] if isinstance(p, tuple)), None)
-            try:
-                if raw and to_note(c, s, raw):
-                    n += 1
-            except Exception:  # noqa: BLE001
-                log.exception("메일로 노트 넣기: 메일 처리 실패")
-            m.store(i, "+FLAGS", "\\Deleted")
+            r = handle_mail(c, s, raw)
+            n += r == "note"
+            if r in ("note", "done"):
+                m.store(i, "+FLAGS", "\\Deleted")
+            elif r == "failed":
+                m.store(i, "+FLAGS", "\\Seen")  # 계속 실패하는 메일은 지우지 않고 읽음으로만 두어 사람이 볼 수 있게
+            # 'retry'는 그대로 두면 다음 번에 다시 읽는다
         m.expunge()
     finally:
         try:
