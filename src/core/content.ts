@@ -9,7 +9,7 @@ interface PMNode {
   content?: PMNode[];
 }
 
-const BLOCK = new Set(['paragraph', 'heading', 'blockquote', 'codeBlock', 'listItem', 'taskItem', 'tableCell', 'tableHeader', 'horizontalRule', 'blockMath', 'detailsSummary', 'mermaid']);
+const BLOCK = new Set(['paragraph', 'heading', 'blockquote', 'codeBlock', 'listItem', 'taskItem', 'tableCell', 'tableHeader', 'horizontalRule', 'blockMath', 'detailsSummary', 'mermaid', 'linkCard']);
 
 /** 글이 없는 요소(노트 링크·멘션·수식)가 검색·글자 수에 들어갈 글 */
 function atomText(n: PMNode): string | null {
@@ -18,6 +18,7 @@ function atomText(n: PMNode): string | null {
   if (n.type === 'inlineMath' || n.type === 'blockMath') return String(n.attrs?.latex ?? '');
   // 도표 글(flowchart LR A --> B …)은 목록 미리보기에 그대로 보이면 어지러워 표시만 남긴다
   if (n.type === 'mermaid') return '[도표]';
+  if (n.type === 'linkCard') return [n.attrs?.title, n.attrs?.description, n.attrs?.href].filter(Boolean).join(' ');
   return null;
 }
 

@@ -84,3 +84,10 @@ def test_build_message_structure():
 def test_render_escapes():
     out = render("<t>", {"type": "doc", "content": [{"type": "heading", "attrs": {"level": 9}, "content": [{"type": "text", "text": "x"}]}]}, set())
     assert "&lt;t&gt;" in out and "<h6>x</h6>" in out
+
+
+def test_render_link_card():
+    card = lambda href: {"type": "doc", "content": [{"type": "linkCard", "attrs": {"href": href, "title": "<b>제목</b>", "description": "설명"}}]}
+    out = render("t", card("https://e.com/x"), set())
+    assert '<a href="https://e.com/x">&lt;b&gt;제목&lt;/b&gt;</a>' in out and "설명" in out
+    assert "<a href" not in render("t", card("javascript:alert(1)"), set())

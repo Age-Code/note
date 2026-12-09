@@ -482,6 +482,13 @@ function blockEnml(n: PMNode, have: Set<string>): string {
         .split('\n')
         .map((l) => `<div>${l ? esc(xmlSafe(l)) : '<br/>'}</div>`)
         .join('')}</div>`;
+    case 'linkCard': {
+      const href = String(n.attrs?.href ?? '');
+      const ok = /^https?:\/\//i.test(href);
+      const t = esc(xmlSafe(String(n.attrs?.title || href)));
+      const d = String(n.attrs?.description ?? '');
+      return `<div style="padding:8px 12px;border:1px solid #ddd;border-radius:8px;">${ok ? `<a href="${esc(href)}">${t}</a>` : t}${d ? `<br/>${esc(xmlSafe(d))}` : ''}</div>`;
+    }
     case 'toc':
       return '';
     case 'encrypted':

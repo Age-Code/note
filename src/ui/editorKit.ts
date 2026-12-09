@@ -14,6 +14,7 @@ import { Mathematics } from '@tiptap/extension-mathematics';
 import 'katex/dist/katex.min.css';
 import { Mermaid } from './diagram';
 import { TableTools } from './tableTools';
+import { extraExtensions, type ExtraOptions } from './editorExtras';
 
 export interface NoteRef {
   guid: string;
@@ -27,7 +28,7 @@ export interface Person {
   hint?: string;
 }
 
-export interface RichOptions {
+export interface RichOptions extends ExtraOptions {
   /** [[ 뒤에 쓴 글로 노트 찾기 */
   findNotes?(query: string): Promise<NoteRef[]> | NoteRef[];
   /** 노트 링크를 눌렀을 때 */
@@ -59,7 +60,7 @@ declare module '@tiptap/core' {
 
 // ───────────────────────── 고르기 목록 (멘션·노트 링크 공통) ─────────────────────────
 
-function popupRender<I>(cfg: { label(i: I): string; hint?(i: I): string | undefined; empty(query: string): string }): SuggestionOptions<I>['render'] {
+export function popupRender<I>(cfg: { label(i: I): string; hint?(i: I): string | undefined; empty(query: string): string }): SuggestionOptions<I>['render'] {
   return () => {
     let el: HTMLDivElement | null = null;
     let props: SuggestionProps<I> | null = null;
@@ -71,10 +72,13 @@ function popupRender<I>(cfg: { label(i: I): string; hint?(i: I): string | undefi
     const draw = () => {
       if (!el || !props) return;
       el.replaceChildren();
-      if (!props.items.length) {
+      const emptyText = props.items.length ? '' : cfg.empty(props.query);
+      // 빈 말이 ''이면 제안 상자를 숨긴다 (= 계산처럼 맞는 것이 있을 때만 뜨는 제안)
+      el.style.display = !props.items.length && !emptyText ? 'none' : '';
+      if (!props.items.length && emptyText) {
         const e = document.createElement('div');
         e.className = 'sn-suggest-empty';
-        e.textContent = cfg.empty(props.query);
+        e.textContent = emptyText;
         el.append(e);
       }
       props.items.forEach((it, i) => {
@@ -651,6 +655,7 @@ export function richExtensions(rich: RichOptions = {}) {
       inlineOptions: { onClick: edit(false) },
       blockOptions: { onClick: edit(true) },
     }),
+    ...extraExtensions(rich),
   ];
 }
 

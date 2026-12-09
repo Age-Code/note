@@ -17,15 +17,17 @@ function cleaned(src: HTMLElement): HTMLElement {
   return c;
 }
 
-export function printNote(title: string, body: HTMLElement | null, meta?: string) {
+export function printNote(title: string, body: HTMLElement | null, meta?: string, many = false) {
   if (!body) return;
   document.getElementById(ROOT_ID)?.remove();
   const root = document.createElement('div');
   root.id = ROOT_ID;
-  const h = document.createElement('h1');
-  h.className = 'sn-print-title';
-  h.textContent = title || '제목 없음';
-  root.append(h);
+  if (!many) {
+    const h = document.createElement('h1');
+    h.className = 'sn-print-title';
+    h.textContent = title || '제목 없음';
+    root.append(h);
+  }
   if (meta) {
     const m = document.createElement('div');
     m.className = 'sn-print-meta';
@@ -33,7 +35,7 @@ export function printNote(title: string, body: HTMLElement | null, meta?: string
     root.append(m);
   }
   const content = cleaned(body);
-  content.classList.add('sn-prose');
+  if (!many) content.classList.add('sn-prose');
   root.append(content);
   document.body.append(root);
   const prevTitle = document.title;
@@ -59,4 +61,28 @@ export function printNote(title: string, body: HTMLElement | null, meta?: string
       setTimeout(() => { if (document.body.contains(root)) done(); }, 60_000);
     }, 50);
   });
+}
+
+/** 여러 노트를 한 번에 (노트북 전체 PDF). 노트마다 새 쪽에서 시작 */
+export function printNotes(docTitle: string, items: { title: string; meta?: string; body: HTMLElement }[]) {
+  if (!items.length) return;
+  const wrap = document.createElement('div');
+  items.forEach((it, i) => {
+    const sec = document.createElement('section');
+    if (i) sec.style.breakBefore = 'page';
+    const h = document.createElement('h1');
+    h.className = 'sn-print-title';
+    h.textContent = it.title;
+    sec.append(h);
+    if (it.meta) {
+      const m = document.createElement('div');
+      m.className = 'sn-print-meta';
+      m.textContent = it.meta;
+      sec.append(m);
+    }
+    it.body.classList.add('sn-prose');
+    sec.append(it.body);
+    wrap.append(sec);
+  });
+  printNote(docTitle, wrap, undefined, true);
 }

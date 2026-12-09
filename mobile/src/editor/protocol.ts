@@ -76,6 +76,8 @@ export type FromEditor =
   | { type: 'find'; id: number; kind: 'notes' | 'people'; query: string }
   /** 노트 링크를 눌렀다 */
   | { type: 'openNote'; guid: string }
+  /** 링크 카드를 눌렀다 (http·https만) */
+  | { type: 'openUrl'; url: string }
   /** 사람을 언급했다 (알림 보내기) */
   | { type: 'mentioned'; email: string; label: string }
   /** 새 파일 저장 (그림 위에 그린 결과) */

@@ -5,10 +5,14 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AiTextIndex, type AiStatus, type AiText } from '../../core/ai';
 import { aiApi, getSession, onSession } from '../../db/server';
+import { useAppSettings } from '../Settings';
+import type { AppSettings } from '../../core/settings';
 
 interface AiCtx {
   status: AiStatus | null;
   enabled: boolean;
+  /** 기능별로 켜졌나 (서버 AI가 켜지고 환경설정에서 끄지 않음) */
+  on: AppSettings['ai'];
   /** 첨부에서 뽑은 글 (바뀌면 version이 오른다) */
   texts: AiTextIndex;
   version: number;
@@ -16,7 +20,8 @@ interface AiCtx {
   refresh(): void;
 }
 
-const Ctx = createContext<AiCtx>({ status: null, enabled: false, texts: new AiTextIndex(), version: 0, addText: () => {}, refresh: () => {} });
+const OFF = { edit: false, search: false, ocr: false, dictation: false, organize: false, assistant: false };
+const Ctx = createContext<AiCtx>({ status: null, enabled: false, on: OFF, texts: new AiTextIndex(), version: 0, addText: () => {}, refresh: () => {} });
 export const useAi = () => useContext(Ctx);
 
 const storeKey = (userId: string) => `note.aiTexts.${userId}`;
@@ -43,6 +48,7 @@ export function AiProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AiStatus | null>(null);
   const [version, setVersion] = useState(0);
   const idx = useRef<AiTextIndex>(loadIndex(userId));
+  const settings = useAppSettings();
 
   useEffect(() => onSession((s) => setUserId(s?.user.id ?? null)), []);
 
@@ -78,8 +84,12 @@ export function AiProvider({ children }: { children: ReactNode }) {
   }, [userId]);
 
   const value = useMemo<AiCtx>(
-    () => ({ status, enabled: !!status?.enabled, texts: idx.current, version, addText, refresh }),
-    [status, version, addText, refresh],
+    () => {
+      const enabled = !!status?.enabled;
+      const on = Object.fromEntries(Object.entries(settings.ai).map(([k, v]) => [k, enabled && v])) as AppSettings['ai'];
+      return { status, enabled, on, texts: idx.current, version, addText, refresh };
+    },
+    [status, version, addText, refresh, settings.ai],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

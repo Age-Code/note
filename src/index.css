@@ -886,3 +886,117 @@ mark.sn-hit {
   outline: 2px dashed color-mix(in srgb, var(--accent) 60%, transparent);
   outline-offset: 2px;
 }
+
+/* ── 그림 배치(글 감싸기) · 링크 카드 · 떠 있는 목차 (편집기 남은 것) ── */
+.sn-prose .sn-image.sn-float-left {
+  float: left;
+  max-width: 50%;
+  margin: 4px 16px 8px 0;
+}
+.sn-prose .sn-image.sn-float-right {
+  float: right;
+  max-width: 50%;
+  margin: 4px 0 8px 16px;
+}
+.sn-prose::after {
+  content: '';
+  display: block;
+  clear: both;
+}
+.sn-prose h1, .sn-prose h2, .sn-prose h3, .sn-prose table, .sn-prose pre, .sn-prose .sn-linkcard, .sn-prose hr {
+  clear: both;
+}
+.sn-image-align {
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  z-index: 2;
+  display: flex;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(20, 20, 20, 0.72);
+  line-height: 1.4;
+}
+.sn-image-align button {
+  padding: 4px 10px;
+  font-size: 12px;
+  color: #fff;
+}
+.sn-image-align button[aria-pressed='true'] {
+  background: rgba(255, 255, 255, 0.22);
+}
+.sn-prose .sn-linkcard {
+  position: relative;
+  margin: 8px 0;
+}
+.sn-linkcard-main {
+  display: flex;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--ink) !important;
+  text-decoration: none !important;
+}
+.sn-linkcard-main:hover {
+  background: var(--surface);
+}
+.sn-linkcard-text {
+  min-width: 0;
+  flex: 1;
+  padding: 10px 14px;
+}
+.sn-linkcard-title {
+  overflow: hidden;
+  font-weight: 600;
+  font-size: 15px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.sn-linkcard-desc {
+  display: -webkit-box;
+  overflow: hidden;
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--ink-2);
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.sn-linkcard-site {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.sn-linkcard-main img {
+  width: 132px;
+  flex-shrink: 0;
+  object-fit: cover;
+}
+.sn-linkcard-back {
+  position: absolute;
+  right: 8px;
+  top: -10px;
+  display: none;
+  border-radius: 999px;
+  background: rgba(20, 20, 20, 0.72);
+  padding: 2px 10px;
+  font-size: 12px;
+  color: #fff;
+}
+.sn-linkcard:hover .sn-linkcard-back,
+.sn-linkcard.ProseMirror-selectednode .sn-linkcard-back {
+  display: block;
+}
+.sn-linkcard.ProseMirror-selectednode .sn-linkcard-main {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.sn-float-toc {
+  position: sticky;
+  top: 12px;
+  max-height: calc(100vh - 160px);
+  overflow-y: auto;
+}
+@media print {
+  .sn-image-align, .sn-linkcard-back, .sn-float-toc { display: none !important; }
+}

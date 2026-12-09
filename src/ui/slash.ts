@@ -18,6 +18,10 @@ export interface SlashContext {
   addEvent?(): void;
   /** 수식 넣기 (block: 수식 블록) */
   math?(block: boolean): void;
+  /** 빈 스케치 넣고 그리기 창 열기 */
+  sketch?(): void;
+  /** 주소를 물어 링크 카드 넣기 */
+  linkCard?(): void;
 }
 
 const today = () => {
@@ -44,6 +48,8 @@ export const SLASH_ITEMS: SlashItem[] = [
   { id: 'ol', section: '목록', label: '번호 목록', keywords: 'numbered list ol 번호', run: (e) => e.chain().focus().toggleOrderedList().run() },
   { id: 'table', section: '고급', label: '표', keywords: 'table grid 표 테이블', run: (e) => e.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
   { id: 'image', section: '첨부', label: '이미지', keywords: 'image picture photo 이미지 사진 그림', run: (_e, c) => c.pickFiles('image/*') },
+  { id: 'sketch', section: '첨부', label: '스케치 (손그림)', keywords: 'sketch draw drawing pen ink 스케치 그리기 손그림 펜', run: (_e, c) => c.sketch?.() },
+  { id: 'linkcard', section: '첨부', label: '링크 카드', keywords: 'link card preview bookmark url 링크 카드 미리보기 북마크', run: (_e, c) => c.linkCard?.() },
   { id: 'file', section: '첨부', label: '파일 첨부', keywords: 'file attachment pdf 파일 첨부', run: (_e, c) => c.pickFiles() },
   { id: 'notelink', section: '고급', label: '노트 링크', keywords: 'note link backlink wiki 노트 링크 연결 [[', run: (e) => e.chain().focus().insertContent('[[').run() },
   { id: 'mention', section: '고급', label: '사람 언급 (@)', keywords: 'mention person 멘션 언급 사람 @', run: (e) => e.chain().focus().insertContent('@').run() },

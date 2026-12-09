@@ -18,7 +18,8 @@ export function canAiFile(mime: string | null | undefined): 'ocr' | 'audio' | nu
 }
 
 export function AiFileTools({ props, hash, mime }: { props: ReactNodeViewProps; hash: string | null; mime: string | null }) {
-  const { enabled, status, texts, addText } = useAi();
+  const { on, status, texts, addText } = useAi();
+  const enabled = on.ocr;
   const kind = canAiFile(mime);
   const known = hash ? texts.get(hash) : undefined;
   const [open, setOpen] = useState(false);
@@ -26,7 +27,7 @@ export function AiFileTools({ props, hash, mime }: { props: ReactNodeViewProps; 
   const [error, setError] = useState<string | null>(null);
   const [summing, setSumming] = useState(false);
   if (!hash || !kind || !props.editor.isEditable) return null;
-  if (kind === 'ocr' ? !enabled : !status?.transcribe) return null;
+  if (kind === 'ocr' ? !enabled : !status?.transcribe || !on.dictation) return null;
 
   const run = async () => {
     setOpen(true);

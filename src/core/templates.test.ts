@@ -102,7 +102,7 @@ describe('템플릿·데일리 노트 저장소', () => {
   });
 });
 
-import { DEFAULT_LAYOUT, addWidget, canAdd, greeting, moveWidget, normalizeLayout, removeWidget, scratchToDoc } from './home';
+import { DEFAULT_LAYOUT, addWidget, canAdd, greeting, moveWidget, normalizeLayout, removeWidget, scratchToDoc, setBackground } from './home';
 
 describe('홈 위젯 배치', () => {
   it('깨진 값·모르는 위젯·겹친 위젯을 걸러 낸다', () => {
@@ -129,5 +129,17 @@ describe('홈 위젯 배치', () => {
     expect(greeting(new Date(2026, 0, 1, 8))).toBe('좋은 아침이에요');
     expect(greeting(new Date(2026, 0, 1, 20))).toBe('좋은 저녁이에요');
     expect(summarize(scratchToDoc('첫 줄\n\n셋째 줄')).contentText).toBe('첫 줄\n셋째 줄');
+  });
+});
+
+describe('홈 배경', () => {
+  it('아는 배경만 남고, 위젯을 바꿔도 유지된다', () => {
+    expect(normalizeLayout({ widgets: [], background: 'teal' }).background).toBe('teal');
+    expect(normalizeLayout({ widgets: [], background: 'url(x)' }).background).toBeUndefined();
+    const l = setBackground(normalizeLayout(null), 'coral');
+    expect(l.background).toBe('coral');
+    expect(addWidget(removeWidget(l, 'w-notes'), 'tags').background).toBe('coral');
+    expect(moveWidget(l, 'w-scratch', 1).background).toBe('coral');
+    expect(setBackground(l, null).background).toBeUndefined();
   });
 });

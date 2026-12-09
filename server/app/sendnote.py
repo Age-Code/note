@@ -117,6 +117,12 @@ class Renderer:
             return f'<pre style="background:#f6f6f6;padding:10px;border-radius:6px;white-space:pre-wrap">{_e(code)}</pre>'
         if k == "mermaid":
             return f'<pre style="background:#f6f6f6;padding:8px;border-radius:6px;white-space:pre-wrap">{_e(a.get("code"))}</pre>'
+        if k == "linkCard":
+            href = str(a.get("href") or "")
+            title = _e(a.get("title") or href)
+            desc = f'<div style="color:#666;font-size:13px">{_e(a.get("description"))}</div>' if a.get("description") else ""
+            link = f'<a href="{_e(href)}">{title}</a>' if href.startswith(("http://", "https://")) else title
+            return f'<div style="border:1px solid #ddd;border-radius:8px;padding:8px 12px;margin:0 0 8px">{link}{desc}</div>'
         if k == "blockMath":
             return f'<pre style="background:#f6f6f6;padding:8px;border-radius:6px">{_e(a.get("latex"))}</pre>'
         if k == "horizontalRule":
@@ -185,6 +191,9 @@ def plain(n: Any) -> str:
         return str(n.get("text") or "")
     if n.get("type") == "hardBreak":
         return "\n"
+    if n.get("type") == "linkCard":
+        a = n.get("attrs") or {}
+        return f"{a.get('title') or ''} {a.get('href') or ''}".strip() + "\n"
     inner = "".join(plain(c) for c in n.get("content") or [])
     if n.get("type") in ("paragraph", "heading", "codeBlock", "blockMath", "mermaid", "listItem", "taskItem", "tableRow", "detailsSummary"):
         return inner + "\n"
