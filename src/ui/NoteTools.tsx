@@ -27,9 +27,20 @@ export function FindBar({ editor, canReplace, onClose, toast }: { editor: Editor
   useEffect(() => () => clearFind(editor), [editor]);
 
   const close = () => { onClose(); editor.commands.focus(); };
+  // 버튼이 비활성으로 바뀌어 포커스가 body로 빠져도 Esc로 닫히게.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      const a = document.activeElement;
+      if (a && a !== document.body) return;
+      e.preventDefault(); close();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  });
   const btn = 'flex h-7 w-7 items-center justify-center rounded-md text-ink-2 hover:bg-surface hover:text-ink disabled:opacity-40';
   return (
-    <div className="absolute right-4 top-2 z-30 w-[360px] max-w-[calc(100%-32px)] rounded-xl bg-app p-2 shadow-pop ring-1 ring-line" role="search" aria-label="노트 안 찾기"
+    <div className="absolute right-4 top-[60px] z-30 w-[360px] max-w-[calc(100%-32px)] rounded-xl bg-app p-2 shadow-pop ring-1 ring-line" role="search" aria-label="노트 안 찾기"
       onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } }}>
       <div className="flex items-center gap-1">
         <input
@@ -60,7 +71,7 @@ export function FindBar({ editor, canReplace, onClose, toast }: { editor: Editor
             className="h-8 min-w-0 flex-1 rounded-md border border-line bg-editor px-2 text-[13px] text-ink outline-none focus:border-accent"
           />
           <button disabled={!s.matches.length} onClick={() => replaceCurrent(editor, replace)} className="h-8 shrink-0 rounded-md px-2 text-[12px] font-medium text-ink hover:bg-surface disabled:opacity-40">바꾸기</button>
-          <button disabled={!s.matches.length} onClick={() => { const n = replaceAll(editor, replace); if (n) toast(`${n}곳을 바꿨습니다.`); }} className="h-8 shrink-0 rounded-md px-2 text-[12px] font-medium text-ink hover:bg-surface disabled:opacity-40">모두 바꾸기</button>
+          <button disabled={!s.matches.length} onClick={() => { const n = replaceAll(editor, replace); if (n) toast(`${n}곳을 바꿨습니다.`); inputRef.current?.focus(); }} className="h-8 shrink-0 rounded-md px-2 text-[12px] font-medium text-ink hover:bg-surface disabled:opacity-40">모두 바꾸기</button>
         </div>
       ) : (
         <button onClick={() => setShowReplace(true)} className="mt-1 px-1 text-[12px] text-link hover:underline">바꾸기 열기 ({keyLabel('⌥⌘F', 'Ctrl+H')})</button>
