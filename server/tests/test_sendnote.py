@@ -101,6 +101,15 @@ def test_render_format_marks():
             {"type": "text", "text": "2", "marks": [{"type": "superscript"}]}]},
         {"type": "pageBreak"}]}
     out = render("t", doc, set())
-    assert "text-align:center" in out and '<span style="color:#e5484d">a</span>' in out
+    assert "text-align:center" in out and '<span style="color:#e5484d;">a</span>' in out
     assert "url(x)" not in out and '<mark style="background:#fff3a3">b</mark>' in out
     assert "<sup>2</sup>" in out and "page-break-after:always" in out
+
+
+def test_render_font_family_size():
+    doc = {"type": "doc", "content": [{"type": "paragraph", "content": [
+        {"type": "text", "text": "a", "marks": [{"type": "textStyle", "attrs": {"fontFamily": '"Noto Serif KR", serif', "fontSize": "24px"}}]},
+        {"type": "text", "text": "b", "marks": [{"type": "textStyle", "attrs": {"fontFamily": "x;background:url(y)", "fontSize": "9999px"}}]}]}]}
+    out = render("t", doc, set())
+    assert "<span style=\"font-family:'Noto Serif KR', serif;font-size:24px;\">a</span>" in out
+    assert "url(y)" not in out and "9999" not in out

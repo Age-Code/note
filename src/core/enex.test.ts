@@ -137,3 +137,15 @@ describe('링크 카드', () => {
     expect(docToEnml(bad)).not.toContain('javascript:');
   });
 });
+
+describe('글꼴·글자 크기', () => {
+  it('ENML 왕복과 위험한 값 거르기', () => {
+    const doc = enmlToDoc('<en-note><div><span style="font-family:Georgia, serif;font-size:18pt;color:#e5484d">가</span><span style="font-family:x;}body{;font-size:900px">나</span></div></en-note>');
+    const marks = (doc.content as { content: { text: string; marks?: { type: string; attrs: Record<string, unknown> }[] }[] }[])[0].content;
+    expect(marks[0].marks?.[0].attrs).toEqual({ color: '#e5484d', fontFamily: 'Georgia, serif', fontSize: '24px' });
+    expect(marks[1].marks?.[0].attrs).toEqual({ fontFamily: 'x' }); // 900px는 버리고 '}body{' 는 style로 못 넘어간다
+    const back = docToEnml(doc);
+    expect(back).toContain('font-family:Georgia, serif;');
+    expect(back).toContain('font-size:24px;');
+  });
+});

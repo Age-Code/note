@@ -94,42 +94,75 @@ export function wordCount(text: string): number {
   return (text.trim().match(/\S+/g) ?? []).length;
 }
 
-export function NoteInfoDialog({ note, notebook, tags, onClose }: { note: Note; notebook?: Notebook; tags: Tag[]; onClose(): void }) {
+const toLocalInput = (t: number) => {
+  const d = new Date(t);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+
+export type NoteInfoPatch = { title?: string; created?: number; author?: string; sourceURL?: string };
+
+/** 노트 정보 — Evernote처럼 제목·만든 날짜·작성자·원본 주소를 여기서 고칠 수 있다 */
+export function NoteInfoDialog({ note, title: curTitle, notebook, tags, readOnly, onSave, onHistory, onClose }: {
+  note: Note; title?: string; notebook?: Notebook; tags: Tag[]; readOnly?: boolean;
+  onSave?(p: NoteInfoPatch): Promise<void> | void; onHistory?(): void; onClose(): void;
+}) {
   const size = noteSize(note);
   const a = note.attributes;
+  const init = { title: curTitle ?? note.title, created: toLocalInput(note.created), author: a.author ?? '', url: a.sourceURL ?? '' };
+  const [f, setF] = useState(init);
+  const changed = f.title !== init.title || f.created !== init.created || f.author !== init.author || f.url !== init.url;
+  const urlOk = !f.url.trim() || /^https?:\/\//i.test(f.url.trim());
+  const input = 'h-8 w-full rounded-md border border-line bg-editor px-2 text-[13px] text-ink outline-none focus:border-accent disabled:opacity-60';
+  const save = async () => {
+    if (!onSave || !changed || !urlOk) return;
+    const p: NoteInfoPatch = {};
+    if (f.title !== init.title) p.title = f.title;
+    if (f.created !== init.created) { const t = new Date(f.created).getTime(); if (Number.isFinite(t)) p.created = t; }
+    if (f.author !== init.author) p.author = f.author;
+    if (f.url !== init.url) p.sourceURL = f.url;
+    await onSave(p);
+    onClose();
+  };
+  const ro = readOnly || !onSave;
   const rows: [string, React.ReactNode][] = [
-    ['노트북', notebook ? `${notebook.stack ? `${notebook.stack} › ` : ''}${notebook.name}` : '—'],
-    ['만든 날짜', fmtDate(note.created)],
-    ['수정한 날짜', fmtDate(note.updated)],
+    ['제목', <input key="t" value={f.title} disabled={ro} onChange={(e) => setF({ ...f, title: e.target.value })} aria-label="제목" placeholder="제목 없음" className={input} />],
+    ['위치', notebook ? `${notebook.stack ? `${notebook.stack} › ` : ''}${notebook.name}` : '—'],
     ['태그', note.tagGuids.map((g) => tags.find((t) => t.guid === g)?.name).filter(Boolean).join(', ') || '—'],
-    ['글자 수', `${note.contentLength.toLocaleString('ko-KR')}자 · 단어 ${wordCount(note.contentText).toLocaleString('ko-KR')}개`],
+    ['만든 날짜', <input key="c" type="datetime-local" value={f.created} disabled={ro} onChange={(e) => setF({ ...f, created: e.target.value })} aria-label="만든 날짜" className={input} />],
+    ['수정한 날짜', fmtDate(note.updated)],
+    ['작성자', <input key="a" value={f.author} disabled={ro} onChange={(e) => setF({ ...f, author: e.target.value })} aria-label="작성자" placeholder="작성자" className={input} />],
+    ['주소', <input key="u" value={f.url} disabled={ro} onChange={(e) => setF({ ...f, url: e.target.value })} aria-label="원본 주소" placeholder="주소 넣기…" className={`${input} ${urlOk ? '' : 'border-danger'}`} />],
+    ['크기', `${fmtBytes(size.body + size.files)} · 단어 ${wordCount(note.contentText).toLocaleString('ko-KR')}개 · ${note.contentLength.toLocaleString('ko-KR')}자`],
     ['체크리스트', note.todoTotal ? `${note.todoDone ?? 0}/${note.todoTotal} 완료` : '—'],
     ['첨부', note.resources?.length ? `${note.resources.length}개 · ${fmtBytes(size.files)}` : '없음'],
-    ['크기', fmtBytes(size.body + size.files)],
   ];
-  if (a.author) rows.push(['작성자', a.author]);
   if (a.lastEditedBy) rows.push(['마지막으로 고친 사람', a.lastEditedBy]);
-  if (a.sourceURL && /^https?:\/\//i.test(a.sourceURL)) rows.push(['원본 주소', <a key="u" href={a.sourceURL} target="_blank" rel="noreferrer noopener" className="break-all text-link hover:underline">{a.sourceURL}</a>]);
   if (a.placeName) rows.push(['장소', a.placeName]);
   if (a.editProtected) rows.push(['편집 보호', '켜짐']);
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4" role="dialog" aria-label="노트 정보" onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4 backdrop-blur-[2px]" role="dialog" aria-label="노트 정보" onMouseDown={(e) => e.target === e.currentTarget && onClose()}
       onKeyDown={(e) => e.key === 'Escape' && onClose()}>
-      <div className="w-full max-w-[460px] rounded-2xl bg-app p-6 text-ink shadow-pop">
+      <form className="w-full max-w-[560px] rounded-2xl bg-app p-6 text-ink shadow-pop" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <div className="mb-4 flex items-center gap-2">
           <Info size={19} className="text-accent" />
-          <h2 className="min-w-0 flex-1 truncate text-[17px] font-semibold">노트 정보 · {note.title || '제목 없음'}</h2>
-          <button autoFocus aria-label="닫기" onClick={onClose} className="rounded-md p-1 text-ink-2 hover:bg-surface"><X size={18} /></button>
+          <h2 className="min-w-0 flex-1 truncate text-[17px] font-semibold">노트 정보</h2>
+          <button type="button" aria-label="닫기" onClick={onClose} className="rounded-md p-1 text-ink-2 hover:bg-surface"><X size={18} /></button>
         </div>
-        <dl className="grid grid-cols-[120px_1fr] gap-x-3 gap-y-2 text-[13px]">
+        <dl className="grid grid-cols-[110px_1fr] items-center gap-x-4 gap-y-2.5 text-[13px]">
           {rows.map(([k, v]) => (
             <div key={k} className="contents">
-              <dt className="text-ink-2">{k}</dt>
+              <dt className="text-right text-ink-2">{k}</dt>
               <dd className="min-w-0 text-ink">{v}</dd>
             </div>
           ))}
         </dl>
-      </div>
+        {onHistory && <button type="button" onClick={() => { onClose(); onHistory(); }} className="mt-3 pl-[126px] text-[13px] text-link hover:underline">노트 기록 보기</button>}
+        <div className="mt-5 flex justify-end gap-2">
+          <button type="button" onClick={onClose} className="h-9 rounded-full border border-line px-4 text-[13px] font-medium hover:bg-surface">{ro ? '닫기' : '취소'}</button>
+          {!ro && <button type="submit" disabled={!changed || !urlOk} className="h-9 rounded-full bg-primary px-4 text-[13px] font-semibold text-on-primary disabled:opacity-40">저장</button>}
+        </div>
+      </form>
     </div>
   );
 }
@@ -142,8 +175,10 @@ export function ColorPalette({ editor, onDone }: { editor: Editor; onDone(): voi
   return (
     <div className="w-[236px] p-2" onMouseDown={(e) => e.preventDefault()}>
       <div className="mb-1 px-0.5 text-[11px] font-semibold text-ink-3">글자색</div>
-      <div className="mb-2 flex flex-wrap gap-1.5">
-        {TEXT_COLORS.map((c) => (
+      <button onClick={() => { editor.chain().focus().unsetColor().run(); onDone(); }} aria-pressed={!cur}
+        className={`mb-1.5 flex h-7 w-full items-center justify-center gap-1.5 rounded-md text-[12px] font-medium ring-1 ${!cur ? 'text-primary ring-primary' : 'text-ink-2 ring-line hover:text-ink'}`}>◐ 자동</button>
+      <div className="mb-2 grid grid-cols-7 gap-1.5">
+        {TEXT_COLORS.filter((c) => c.value).map((c) => (
           <button key={c.name} title={c.name} aria-label={`글자색 ${c.name}`} aria-pressed={(cur ?? null) === c.value}
             onClick={() => { if (c.value) editor.chain().focus().setColor(c.value).run(); else editor.chain().focus().unsetColor().run(); onDone(); }}
             className={`${sw} ${(cur ?? null) === c.value ? 'ring-2 ring-accent' : ''}`}>
@@ -211,5 +246,43 @@ export function Popover({ label, trigger, children }: { label: string; trigger: 
         document.body,
       )}
     </>
+  );
+}
+
+/** 노트북 고르기 창 (노트 이동·다른 노트북에 복사) */
+export function NotebookPickDialog({ title, notebooks, current, confirmText, onPick, onClose }: {
+  title: string; notebooks: Notebook[]; current?: string; confirmText: string; onPick(guid: string): void; onClose(): void;
+}) {
+  const [q, setQ] = useState('');
+  const [sel, setSel] = useState<string | null>(null);
+  const list = notebooks
+    .filter((n) => !q.trim() || `${n.stack ?? ''} ${n.name}`.toLocaleLowerCase().includes(q.trim().toLocaleLowerCase()))
+    .sort((a, b) => `${a.stack ?? ''}\u0000${a.name}`.localeCompare(`${b.stack ?? ''}\u0000${b.name}`));
+  return (
+    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4 backdrop-blur-[2px]" role="dialog" aria-label={title} onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+      onKeyDown={(e) => e.key === 'Escape' && onClose()}>
+      <div className="flex max-h-[80vh] w-full max-w-[440px] flex-col rounded-2xl bg-app p-5 text-ink shadow-pop">
+        <div className="mb-3 flex items-center gap-2">
+          <h2 className="min-w-0 flex-1 truncate text-[17px] font-semibold">{title}</h2>
+          <button type="button" aria-label="닫기" onClick={onClose} className="rounded-md p-1 text-ink-2 hover:bg-surface"><X size={18} /></button>
+        </div>
+        <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="노트북 찾기…" aria-label="노트북 찾기"
+          className="mb-2 h-9 rounded-md border border-line bg-editor px-3 text-[13px] text-ink outline-none focus:border-accent" />
+        <div className="min-h-0 flex-1 overflow-y-auto" role="listbox" aria-label="노트북">
+          {list.map((n) => (
+            <button key={n.guid} role="option" aria-selected={sel === n.guid} disabled={n.guid === current} onClick={() => setSel(n.guid)} onDoubleClick={() => n.guid !== current && onPick(n.guid)}
+              className={`flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-[14px] disabled:opacity-50 ${sel === n.guid ? 'bg-surface text-primary' : 'hover:bg-surface'}`}>
+              <span className="min-w-0 flex-1 truncate">{n.stack ? <span className="text-ink-3">{n.stack} › </span> : null}{n.name}</span>
+              {n.guid === current && <span className="text-[12px] text-ink-3">지금 위치</span>}
+            </button>
+          ))}
+          {list.length === 0 && <div className="px-3 py-2 text-[13px] text-ink-3">맞는 노트북이 없어요.</div>}
+        </div>
+        <div className="mt-4 flex justify-end gap-2">
+          <button type="button" onClick={onClose} className="h-9 rounded-full border border-line px-4 text-[13px] font-medium hover:bg-surface">취소</button>
+          <button type="button" disabled={!sel} onClick={() => sel && onPick(sel)} className="h-9 rounded-full bg-primary px-4 text-[13px] font-semibold text-on-primary disabled:opacity-40">{confirmText}</button>
+        </div>
+      </div>
+    </div>
   );
 }

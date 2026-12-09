@@ -3,6 +3,7 @@ import { ArrowLeft, Loader2, Menu as MenuIcon, Plus, Sparkles } from 'lucide-rea
 import { useAi } from './ui/ai/AiContext';
 import { Sidebar, SidebarRail } from './ui/Sidebar';
 import { NoteList, useVisibleNotes } from './ui/NoteList';
+import { useNoteLayout } from './ui/noteLayout';
 import { NotebooksPane, TagsPane } from './ui/OrgPanes';
 import { Empty, NoteEditor, type ShareHook } from './ui/Editor';
 import { PublicNotePage, SharedPane } from './ui/SharedNotes';
@@ -243,6 +244,7 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
   const [mode, setMode] = useStored<ListMode>('mode', 'snippets');
   const [query, setQuery] = useState('');
   const [collapsed, setCollapsed] = useStored('collapsed', false);
+  const lay = useNoteLayout();
   const searchRef = useRef<HTMLInputElement>(null);
   const { notes } = useVisibleNotes(view, sort);
   const { toast, prompt: ask } = useDialogs();
@@ -580,7 +582,7 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
             <button aria-label="메뉴 닫기" className="flex-1 bg-black/40" onClick={() => setDrawer(false)} />
           </div>
         )
-      ) : collapsed ? (
+      ) : lay.expanded ? null : collapsed ? (
         <SidebarRail setView={setView} onExpand={() => setCollapsed(false)} onNewNote={newNote} onSearch={() => { setCollapsed(false); setTimeout(() => searchRef.current?.focus()); }} />
       ) : (
         sidebar(false)
@@ -588,7 +590,7 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
       {notesView ? (
         // 노트 목록은 바탕 위에, 편집기는 따로 둥근 판 위에 (명세 ④ 3단 배치)
         <main className="flex min-w-0 flex-1 overflow-hidden">
-          {!(narrow && selected) && (
+          {!(narrow && selected) && !(!narrow && (lay.listHidden || lay.expanded)) && (
             <NoteList view={view} selected={selected} onSelect={setSelected} onOpenInNewTab={isDesktop ? openNoteInNewTab : undefined} sort={sort} setSort={setSort} mode={mode} setMode={setMode} onNewNote={newNote} narrow={narrow} />
           )}
           {(!narrow || selected) && (

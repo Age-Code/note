@@ -336,6 +336,22 @@ export function createRepo(db: NoteDB = defaultDb) {
     else delete a.editProtected;
     await db.notes.update(guid, { attributes: a, dirty: true });
   }
+  /** 노트 정보 창에서 고친 값 (제목·만든 날짜·작성자·원본 주소) */
+  async function updateNoteInfo(guid: Guid, p: { title?: string; created?: number; author?: string; sourceURL?: string }) {
+    const n = await db.notes.get(guid);
+    if (!n) return;
+    const a = { ...n.attributes };
+    for (const k of ['author', 'sourceURL'] as const) {
+      if (p[k] === undefined) continue;
+      const v = p[k]!.trim();
+      if (v) a[k] = v;
+      else delete a[k];
+    }
+    const patch: Partial<Note> = { attributes: a, dirty: true, updated: now() };
+    if (p.title !== undefined) patch.title = normalizeNoteTitle(p.title);
+    if (p.created !== undefined && Number.isFinite(p.created) && p.created > 0) patch.created = p.created;
+    await db.notes.update(guid, patch);
+  }
   /** 노트를 목록 맨 위에 고정·풀기 — 수정 날짜는 그대로 */
   async function setNotePinned(guid: Guid, on: boolean) {
     const n = await db.notes.get(guid);
@@ -455,7 +471,7 @@ export function createRepo(db: NoteDB = defaultDb) {
     createTask, updateTask, setTaskDone, deleteTask, createEvent, updateEvent, deleteEvent, createNoteForEvent,
     setNoteReminder, setNoteReminderDone, clearNoteReminder, setNoteProtected, setNotePinned,
     reconcileDefaults, ensureDefaultNotebook, createNotebook, renameNotebook, setNotebookStack, setDefaultNotebook, deleteNotebook,
-    createNote, updateNoteContent, updateNoteTitle, moveNote, duplicateNote, trashNote, restoreNote, expungeNote, emptyTrash,
+    createNote, updateNoteContent, updateNoteTitle, updateNoteInfo, moveNote, duplicateNote, trashNote, restoreNote, expungeNote, emptyTrash,
     createTag, renameTag, setTagColor, setTagParent, deleteTag, addTagToNote, removeTagFromNote,
     saveSearch, deleteSearch, getShortcuts, toggleShortcut,
   };

@@ -53,6 +53,24 @@ def _safe_color(v: Any) -> str | None:
     return s if _COLOR_RE.match(s) else None
 
 
+_FONT_RE = re.compile(r"^[\w ,\"'-]{1,120}$")
+_SIZE_RE = re.compile(r"^(\d{1,3})px$")
+
+
+def _safe_font(v: Any) -> str | None:
+    if not isinstance(v, str):
+        return None
+    s = " ".join(v.split())
+    return s.replace('"', "'") if s and _FONT_RE.match(s) else None
+
+
+def _safe_size(v: Any) -> str | None:
+    if not isinstance(v, str):
+        return None
+    m = _SIZE_RE.match(v.strip())
+    return f"{m.group(1)}px" if m and 4 <= int(m.group(1)) <= 200 else None
+
+
 def _align(a: dict) -> str:
     al = a.get("textAlign")
     return f"text-align:{al};" if al in ("center", "right", "justify") else ""
@@ -98,9 +116,11 @@ class Renderer:
                 bg = _safe_color((m.get("attrs") or {}).get("color")) or "#fff3a3"
                 t = f'<mark style="background:{bg}">{t}</mark>'
             elif k == "textStyle":
-                col = _safe_color((m.get("attrs") or {}).get("color"))
-                if col:
-                    t = f'<span style="color:{col}">{t}</span>'
+                ma = m.get("attrs") or {}
+                col, font, size = _safe_color(ma.get("color")), _safe_font(ma.get("fontFamily")), _safe_size(ma.get("fontSize"))
+                css = (f"color:{col};" if col else "") + (f"font-family:{font};" if font else "") + (f"font-size:{size};" if size else "")
+                if css:
+                    t = f'<span style="{css}">{t}</span>'
             elif k == "superscript":
                 t = f"<sup>{t}</sup>"
             elif k == "subscript":
