@@ -525,7 +525,7 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
   useAlerts((a) => toast(`🔔 ${a.title} · ${a.body}`, { label: '열기', run: () => openAlert(a) }), openAlert);
 
   const sidebar = (asDrawer: boolean) => (
-    <Sidebar ref={searchRef} view={view} drawer={asDrawer}
+    <Sidebar ref={searchRef} view={view} drawer={asDrawer} onOpenNote={(g) => { if (asDrawer) setDrawer(false); openNote(g); }}
       setView={(v) => { setView(v); if (asDrawer) setDrawer(false); }}
       onNewNote={() => { if (asDrawer) setDrawer(false); void newNote(); }}
       onNewTask={() => { if (asDrawer) setDrawer(false); planner.current?.newTask(); }}
@@ -592,13 +592,13 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
             <NoteList view={view} selected={selected} onSelect={setSelected} onOpenInNewTab={isDesktop ? openNoteInNewTab : undefined} sort={sort} setSort={setSort} mode={mode} setMode={setMode} onNewNote={newNote} narrow={narrow} />
           )}
           {(!narrow || selected) && (
-            <div className={`flex min-w-0 flex-1 overflow-hidden bg-editor ${narrow ? '' : 'my-2 mr-2 rounded-lg border border-line/70 shadow-pop'}`}>
+            <div className={`flex min-w-0 flex-1 overflow-hidden bg-editor ${narrow ? '' : 'my-1.5 ml-2 mr-1.5 rounded-lg border border-line/70 shadow-pop'}`}>
               {selected ? <NoteEditor guid={selected} focusTitle={selected === freshGuid} onClosed={() => setSelected(null)} share={share} desktop={isDesktop ? { openInNewTab: openNoteInNewTab, openInWindow: openSelectedInWindow } : undefined} /> : <Empty onNewNote={newNote} />}
             </div>
           )}
         </main>
       ) : (
-      <main className={`flex min-w-0 flex-1 overflow-hidden bg-panel ${narrow ? '' : 'my-2 mr-2 rounded-lg border border-line/70 shadow-pop'}`}>
+      <main className={`flex min-w-0 flex-1 overflow-hidden bg-panel ${narrow ? '' : 'my-1.5 ml-2.5 mr-1.5 rounded-lg border border-line/70 shadow-pop'}`}>
           {view.type === 'space' && user ? (
             <SpacePane key={view.id} api={spacesApi} shareApi={shareApi} id={view.id} me={user.userId} myEmail={user.email} onOpenMine={openNote}
               onChanged={() => void refreshSpaces()} onGone={() => setView({ type: 'home' })} beforeAddNotebook={() => user.controller.syncNow().then(() => undefined)} />
@@ -630,10 +630,11 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
           ) : null}
       </main>
       )}
+      {assistantOpen && user && !narrow && <AssistantPanel docked noteGuid={selected} onOpenNote={openNote} onClose={() => setAssistantOpen(false)} />}
     </div>
       {settingsOpen && <DesktopSettings onClose={() => setSettingsOpen(false)} />}
       {prefsOpen && <SettingsDialog initial={prefsOpen} onClose={() => setPrefsOpen(null)} />}
-      {assistantOpen && user && <AssistantPanel noteGuid={selected} onOpenNote={openNote} onClose={() => setAssistantOpen(false)} />}
+      {assistantOpen && user && narrow && <AssistantPanel noteGuid={selected} onOpenNote={openNote} onClose={() => setAssistantOpen(false)} />}
       {!assistantOpen && !(narrow && drawer) && <AiFab raised={notesView && !!selected} onAssistant={user ? () => setAssistantOpen(true) : undefined} onPrefs={() => setPrefsOpen('ai')} />}
       {picker && (
         <TemplatePicker onClose={() => setPicker(false)} onPick={(id) => { setPicker(false); void newFromTemplate(id); }} />
@@ -703,9 +704,9 @@ function AiFab({ onAssistant, onPrefs, raised }: { onAssistant?: () => void; onP
       onClick={ready ? onAssistant : onPrefs}
       title={ready ? 'AI 비서' : hint}
       aria-label={ready ? 'AI 비서 열기' : 'AI 기능 설정'}
-      className={`fixed right-5 z-30 flex h-12 w-12 ${raised ? 'bottom-[68px]' : 'bottom-5'} items-center justify-center rounded-full border border-line bg-surface text-ink shadow-pop transition hover:scale-105 hover:text-primary`}
+      className={`sn-fab fixed right-6 z-30 flex h-14 w-14 ${raised ? 'bottom-[72px]' : 'bottom-6'} items-center justify-center rounded-full shadow-pop transition hover:scale-105`}
     >
-      <Sparkles size={20} />
+      <Sparkles size={22} />
     </button>
   );
 }

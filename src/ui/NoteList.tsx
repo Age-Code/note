@@ -168,14 +168,14 @@ export function NoteList({ view, selected, onSelect, onOpenInNewTab, sort, setSo
   const highlightWords = view.type === 'search' ? parseQuery(view.query).terms.filter((t) => t.kind === 'word' && !t.negate).map((t) => t.value.replace(/\*$/, '')) : [];
 
   return (
-    <section className={`flex shrink-0 flex-col ${narrow ? 'w-full' : 'w-[356px]'}`} aria-label="노트 목록">
-      <header className="px-3 pb-2 pt-5">
-        <div className="flex items-baseline gap-2 px-2">
-          <h1 className="truncate text-[24px] font-semibold leading-8 text-ink">{title}</h1>
+    <section className={`flex shrink-0 flex-col ${narrow ? 'w-full px-3' : 'ml-2 w-[348px]'}`} aria-label="노트 목록">
+      <header className="pb-2 pt-5">
+        <div className="flex items-baseline gap-2 px-1">
+          <h1 className="truncate text-[22px] font-semibold leading-8 text-ink">{title}</h1>
           {notes.length > 0 && <span className="text-[13px] text-ink-3" aria-label={`노트 ${notes.length}개`}>{notes.length}</span>}
         </div>
-        {view.type === 'search' && <p className="mt-1 truncate px-2 text-[12px] text-ink-2">{view.query}</p>}
-        <div className="mt-3 flex items-center justify-end gap-1 px-1">
+        {view.type === 'search' && <p className="mt-1 truncate px-1 text-[12px] text-ink-2">{view.query}</p>}
+        <div className="mt-2 flex items-center justify-end gap-1">
           {view.type === 'search' && !view.savedGuid && (
             <button
               onClick={async () => { const n = await prompt({ title: '검색 저장', label: '이름', initial: view.query }); if (n) safe(() => repo.saveSearch(n, view.query)); }}
@@ -192,7 +192,7 @@ export function NoteList({ view, selected, onSelect, onOpenInNewTab, sort, setSo
                   onSelect(null);
                 }
               }}
-              className="mr-auto h-8 rounded-md px-2 text-[12px] font-medium text-danger hover:bg-surface"
+              className="h-8 rounded-md px-2 text-[13px] font-medium text-accent hover:bg-surface"
             >
               휴지통 비우기
             </button>
@@ -255,7 +255,7 @@ export function NoteList({ view, selected, onSelect, onOpenInNewTab, sort, setSo
         </div>
       )}
 
-      <div className={`flex-1 overflow-y-auto px-3 pb-4 ${mode === 'cards' && notes.length > 0 ? 'grid auto-rows-min grid-cols-2 gap-2' : 'flex flex-col gap-2'}`}>
+      <div className={`flex-1 overflow-y-auto pb-4 ${mode === 'cards' && notes.length > 0 ? 'grid auto-rows-min grid-cols-2 gap-2' : 'flex flex-col gap-2'}`}>
         {notes.length === 0 && (
           <div className="col-span-2 flex flex-1 flex-col items-center justify-center px-6 pb-16 text-center">
             {view.type !== 'search' && view.type !== 'trash' && <EmptyNotesArt className="mb-6 h-[124px] w-[156px]" />}
@@ -273,48 +273,12 @@ export function NoteList({ view, selected, onSelect, onOpenInNewTab, sort, setSo
           {pinnedCount > 0 && (i === 0 || i === pinnedCount) && (
             <div className="col-span-2 px-1 pt-1 text-[12px] font-semibold text-ink-2">{i === 0 ? `고정됨 ${pinnedCount}` : '노트'}</div>
           )}
-          <button
+          <NoteCard note={n} selected={selected === n.guid} mode={mode} pinned={n.attributes.pinned != null && view.type !== 'trash'}
+            meta={`${view.type === 'notebook' ? '' : `${nbName(n.notebookGuid)} · `}${view.type === 'trash' && n.deleted ? `${relTime(n.deleted)} 삭제` : relTime(sort === 'created' ? n.created : n.updated)}`}
+            tasks={taskCount.get(n.guid)} tags={n.tagGuids.map((g) => data?.tags.find((t) => t.guid === g)).filter((t): t is Tag => !!t)} highlight={highlightWords}
             onContextMenu={(e) => { if (view.type === 'trash') return; e.preventDefault(); setCtx({ note: n, x: e.clientX, y: e.clientY }); }}
             onClick={(e) => ((e.metaKey || e.ctrlKey) && onOpenInNewTab ? onOpenInNewTab(n.guid) : onSelect(n.guid))}
-            onAuxClick={(e) => { if (e.button === 1 && onOpenInNewTab) { e.preventDefault(); onOpenInNewTab(n.guid); } }}
-            className={`rounded-lg border p-3 pb-4 text-left transition-colors ${selected === n.guid ? 'border-accent bg-editor' : 'border-transparent bg-editor hover:border-line'} ${mode === 'cards' ? 'min-h-[150px]' : ''}`}
-          >
-            <div className="mb-1 flex items-center gap-1 truncate text-[12px] font-medium text-ink-2">
-              {n.attributes.pinned != null && view.type !== 'trash' && <PinMark />}
-              {nbName(n.notebookGuid)} • {view.type === 'trash' && n.deleted ? `${relTime(n.deleted)} 삭제` : relTime(sort === 'created' ? n.created : n.updated)}
-            </div>
-            <div className="truncate text-[13px] font-semibold text-ink">{n.title || '제목 없음'}</div>
-            <p className={`mt-1 text-[13px] leading-[18px] text-ink-2 ${mode === 'cards' ? 'line-clamp-5' : 'line-clamp-2'}`}>
-              <Highlight text={n.contentText.slice(0, 300) || ' '} words={highlightWords} />
-            </p>
-            {((n.todoTotal ?? 0) > 0 || taskCount.has(n.guid) || hasOpenReminder(n)) && (
-              <div className="mt-2 flex flex-wrap gap-1">
-                {(n.todoTotal ?? 0) > 0 && (
-                  <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${n.todoDone === n.todoTotal ? 'bg-accent/15 text-accent' : 'bg-surface text-ink-2'}`}>
-                    <CheckSquare size={11} /> {n.todoDone}/{n.todoTotal}
-                  </span>
-                )}
-                {taskCount.has(n.guid) && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-task/15 px-2 py-0.5 text-[11px] font-medium text-task" title="작업">
-                    <CheckCircle2 size={11} /> {taskCount.get(n.guid)!.done}/{taskCount.get(n.guid)!.open + taskCount.get(n.guid)!.done}
-                  </span>
-                )}
-                {hasOpenReminder(n) && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-surface px-2 py-0.5 text-[11px] text-ink-2" title="리마인더">
-                    <Bell size={11} /> {reminderText(n)}
-                  </span>
-                )}
-              </div>
-            )}
-            {n.tagGuids.length > 0 && (
-              <div className="mt-2 flex flex-wrap gap-1">
-                {n.tagGuids.slice(0, 3).map((g) => (
-                  <span key={g} className="rounded-full bg-surface px-2 py-0.5 text-[11px] text-ink-2" style={tagChipStyle(data?.tags.find((t) => t.guid === g))}>{data?.tags.find((t) => t.guid === g)?.name}</span>
-                ))}
-                {n.tagGuids.length > 3 && <span className="text-[11px] text-ink-3">+{n.tagGuids.length - 3}</span>}
-              </div>
-            )}
-          </button>
+            onAuxClick={(e) => { if (e.button === 1 && onOpenInNewTab) { e.preventDefault(); onOpenInNewTab(n.guid); } }} />
           </Fragment>
         ))}
       </div>
@@ -326,4 +290,58 @@ function Highlight({ text, words }: { text: string; words: string[] }) {
   if (!words.length) return <>{text}</>;
   const re = new RegExp(`(${words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'gi');
   return <>{text.split(re).map((part, i) => (i % 2 ? <mark key={i} className="sn-hit">{part}</mark> : part))}</>;
+}
+
+/**
+ * 노트 카드 (명세 ② 스니펫 카드): 편집기색 바탕, 모서리 8, 안쪽 16.
+ * 1줄 '노트북 · 시간'(12/500 보조색) → 제목(13/600) → 미리보기 2줄(13 보조색) → 체크리스트·작업·리마인더 배지 → 태그.
+ * '보기 방식'(카드·스니펫·옆 목록·위 목록)에서도 이 카드를 그대로 쓴다.
+ */
+export function NoteCard({ note: n, selected, mode, meta, tasks, tags, highlight, onClick, onAuxClick, onContextMenu, pinned }: {
+  note: Note; selected: boolean; mode: ListMode; meta: string; pinned?: boolean; onContextMenu?(e: React.MouseEvent): void;
+  tasks?: { open: number; done: number }; tags: Tag[]; highlight: string[];
+  onClick(e: React.MouseEvent): void; onAuxClick?(e: React.MouseEvent): void;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      onAuxClick={onAuxClick}
+      onContextMenu={onContextMenu}
+      aria-current={selected ? 'true' : undefined}
+      className={`rounded-lg bg-editor p-4 text-left outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-accent ${selected ? 'ring-1 ring-accent/70' : 'hover:ring-1 hover:ring-line'} ${mode === 'cards' ? 'min-h-[150px]' : ''}`}
+    >
+      <div className="mb-1 flex items-center gap-1 truncate text-[12px] font-medium text-ink-2">{pinned && <PinMark />}{meta}</div>
+      <div className="truncate text-[13px] font-semibold text-ink">{n.title || '제목 없음'}</div>
+      <p className={`mt-1 text-[13px] leading-[18px] text-ink-2 ${mode === 'cards' ? 'line-clamp-5' : 'line-clamp-2'}`}>
+        <Highlight text={n.contentText.slice(0, 300) || ' '} words={highlight} />
+      </p>
+      {((n.todoTotal ?? 0) > 0 || tasks || hasOpenReminder(n)) && (
+        <div className="mt-2 flex flex-wrap gap-1">
+          {tasks && (
+            <span className="sn-task-badge inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[12px] font-medium" title="작업 (완료/전체)">
+              <CheckCircle2 size={12} /> {tasks.done}/{tasks.open + tasks.done}
+            </span>
+          )}
+          {(n.todoTotal ?? 0) > 0 && (
+            <span className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[12px] font-medium ${n.todoDone === n.todoTotal ? 'bg-accent/15 text-accent' : 'bg-surface text-ink-2'}`} title="체크리스트">
+              <CheckSquare size={12} /> {n.todoDone}/{n.todoTotal}
+            </span>
+          )}
+          {hasOpenReminder(n) && (
+            <span className="inline-flex items-center gap-1 rounded-lg bg-surface px-2 py-0.5 text-[12px] text-ink-2" title="리마인더">
+              <Bell size={12} /> {reminderText(n)}
+            </span>
+          )}
+        </div>
+      )}
+      {tags.length > 0 && (
+        <div className="mt-2 flex flex-wrap gap-1">
+          {tags.slice(0, 3).map((t) => (
+            <span key={t.guid} className="rounded-full bg-surface px-2 py-0.5 text-[11px] text-ink-2" style={tagChipStyle(t)}>{t.name}</span>
+          ))}
+          {tags.length > 3 && <span className="text-[11px] text-ink-3">+{tags.length - 3}</span>}
+        </div>
+      )}
+    </button>
+  );
 }
