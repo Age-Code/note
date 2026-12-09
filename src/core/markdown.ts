@@ -45,6 +45,8 @@ function block(n: PMNode, indent = ''): string {
       return `$$\n${String(n.attrs?.latex ?? '')}\n$$`;
     case 'toc':
       return '';
+    case 'encrypted':
+      return '🔒 (암호화된 글 — note 앱에서 풀 수 있습니다)';
     case 'callout':
       return (n.content ?? []).map((c) => block(c)).join('\n\n').split('\n').map((l, i) => (i === 0 ? `> ${CALLOUT_MARK[String(n.attrs?.kind)] ?? 'ℹ️'} ${l}` : `> ${l}`)).join('\n');
     case 'details': {

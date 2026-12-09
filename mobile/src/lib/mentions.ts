@@ -57,5 +57,6 @@ export function moreSheet(post: (m: ToEditor) => void, noteLink = true) {
     { label: '목차', onPress: cmd('toc') },
     { label: '수식', onPress: cmd('math') },
     { label: '수식 블록', onPress: cmd('mathBlock') },
+    { label: '고른 글 암호화', onPress: cmd('encrypt') },
   ], '넣기');
 }

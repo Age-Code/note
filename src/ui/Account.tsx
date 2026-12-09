@@ -3,6 +3,7 @@ import { AlertCircle, Check, CloudOff, LogIn, RefreshCw } from 'lucide-react';
 import type { SyncController, SyncStatus } from '../db/syncController';
 import { Menu } from './Menu';
 import { isDesktop } from '../desktop/platform';
+import { TwoFactorDialog } from './TwoFactor';
 
 /** 사이드바 맨 아래 계정 영역에 넘기는 정보 */
 export type Account =
@@ -45,6 +46,7 @@ export function syncLabel(s: SyncStatus | null): { text: string; tone: 'ok' | 'b
 export function AccountBar({ account }: { account: Account }) {
   useTick();
   const status = useSyncStatus(account.kind === 'user' ? account.controller : null);
+  const [twoFactor, setTwoFactor] = useState(false);
 
   if (account.kind === 'local') return <div className="mt-auto px-2 pt-4 text-[11px] leading-4 text-ink-3">{isDesktop ? '이 컴퓨터에 저장됩니다' : '이 브라우저에 저장됩니다'}</div>;
 
@@ -88,10 +90,12 @@ export function AccountBar({ account }: { account: Account }) {
           items={[
             { label: '지금 동기화', onSelect: () => void account.controller.syncNow() },
             ...(account.emailConfirmed ? [] : [{ label: '확인 메일 다시 보내기', onSelect: account.onResendConfirm }]),
+            { label: '2단계 인증…', onSelect: () => setTwoFactor(true) },
             { label: '로그아웃', separatorBefore: true, onSelect: account.onSignOut },
           ]}
         />
       </div>
+      {twoFactor && <TwoFactorDialog email={account.email} onClose={() => setTwoFactor(false)} />}
     </div>
   );
 }

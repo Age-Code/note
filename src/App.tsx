@@ -5,14 +5,15 @@ import { NoteList, useVisibleNotes } from './ui/NoteList';
 import { Empty, NoteEditor, type ShareHook } from './ui/Editor';
 import { PublicNotePage, SharedPane } from './ui/SharedNotes';
 import { ShareDialog } from './ui/ShareDialog';
+import { SendMailDialog } from './ui/SendMailDialog';
 import { db } from './db/db';
 import { DialogProvider, useDialogs, useSafe } from './ui/dialogs';
 import { AuthScreen } from './ui/AuthScreen';
 import type { Account } from './ui/Account';
 import { claimLocalData, clearLocalData, pendingChanges, repo } from './db/repo';
-import { fileApi, openLive, shareApi, syncServer } from './db/server';
+import { fileApi, openLive, sendNoteApi, shareApi, syncServer } from './db/server';
 import { SyncController } from './db/syncController';
-import { authMessage, confirmEmail, finishGoogleWeb, resendConfirm, signOut, useAuth } from './db/auth';
+import { authMessage, confirmEmail, finishGoogleWeb, mailAvailable, resendConfirm, signOut, useAuth } from './db/auth';
 import { GOOGLE_ERROR_PARAM } from './core/googleLogin';
 import type { ListMode, SortKey, View } from './ui/view';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -27,6 +28,7 @@ import { useAlerts } from './ui/planner/alerts';
 import { HomePane } from './ui/home/HomePane';
 import { TemplatesPane } from './ui/templates/TemplatesPane';
 import { FilesPane } from './ui/FilesPane';
+import { TwoFactorPrompt } from './ui/TwoFactor';
 import { TemplatePicker } from './ui/templates/TemplatePicker';
 import { PREF_GUIDS, dailySettings, dayStart } from './core/templates';
 import type { Alert } from './core/tasks';
@@ -69,6 +71,7 @@ export default function App() {
   return (
     <DialogProvider>
       {shareToken ? <PublicPage token={shareToken} /> : <Gate />}
+      <TwoFactorPrompt />
     </DialogProvider>
   );
 }
@@ -248,6 +251,14 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
   const user = account.kind === 'user' ? account : null;
   const [sharedGuids, setSharedGuids] = useState<Set<string>>(new Set());
   const [shareFor, setShareFor] = useState<{ guid: string; title: string } | null>(null);
+  const [mailFor, setMailFor] = useState<{ guid: string; title: string } | null>(null);
+  const [mailOk, setMailOk] = useState(false);
+  useEffect(() => {
+    if (!user) return setMailOk(false);
+    let live = true;
+    void mailAvailable().then((ok) => live && setMailOk(ok));
+    return () => { live = false; };
+  }, [user?.userId]);
   const refreshShared = () => shareApi.myShared().then((g) => setSharedGuids(new Set(g)), () => undefined);
   const [sharedNbs, setSharedNbs] = useState<Set<string>>(new Set());
   const [shareNbFor, setShareNbFor] = useState<{ guid: string; name: string } | null>(null);
@@ -269,6 +280,14 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
   const share: ShareHook | undefined = user
     ? {
         isShared: (g) => sharedGuids.has(g),
+        mail: mailOk
+          ? async (guid) => {
+              await user.controller.syncNow();
+              const n = await db.notes.get(guid);
+              if (!n || n.usn === 0) return toast('서버에 올리지 못해 보낼 수 없습니다. 인터넷 연결을 확인한 뒤 다시 시도하세요.');
+              setMailFor({ guid, title: n.title });
+            }
+          : undefined,
         open: async (guid) => {
           // 서버에 있는 노트만 공유할 수 있으므로 먼저 올린다
           await user.controller.syncNow();
@@ -516,6 +535,9 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
       {settingsOpen && <DesktopSettings onClose={() => setSettingsOpen(false)} />}
       {picker && (
         <TemplatePicker onClose={() => setPicker(false)} onPick={(id) => { setPicker(false); void newFromTemplate(id); }} />
+      )}
+      {mailFor && user && (
+        <SendMailDialog api={sendNoteApi} owner={user.userId} guid={mailFor.guid} title={mailFor.title} onClose={() => setMailFor(null)} />
       )}
       {shareFor && user && (
         <ShareDialog api={shareApi} owner={user.userId} guid={shareFor.guid} title={shareFor.title} onClose={() => { setShareFor(null); void refreshShared(); }} />

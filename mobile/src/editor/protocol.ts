@@ -6,7 +6,7 @@ export type Command =
   | 'bulletList' | 'orderedList' | 'taskList' | 'blockquote' | 'codeBlock' | 'hr'
   | 'table' | 'undo' | 'redo' | 'indent' | 'outdent' | 'blur' | 'focusEnd'
   /** 노트 링크([[)·멘션(@)을 쓰기 시작 · 토글 · 콜아웃 · 목차 · 수식 · 수식 블록 */
-  | 'noteLink' | 'mention' | 'toggle' | 'callout' | 'toc' | 'math' | 'mathBlock';
+  | 'noteLink' | 'mention' | 'toggle' | 'callout' | 'toc' | 'math' | 'mathBlock' | 'encrypt';
 
 export interface InsertNode {
   type: 'image' | 'attachment';

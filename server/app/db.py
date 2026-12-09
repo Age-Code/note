@@ -11,10 +11,25 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 ALL_KINDS = ("note", "notebook", "tag", "search", "task", "event", "template", "pref")
 
 SCHEMA = """
+-- 2단계 인증 (twofa.py). enabled_at이 비면 설정 중. recovery는 복구 코드 sha256 목록(JSON)
+create table if not exists user_totp (
+  user_id text primary key references users (id) on delete cascade,
+  secret text not null,
+  enabled_at integer,
+  recovery text not null default '[]',
+  last_step integer
+);
+-- 로그인 2단계 표 (5분)
+create table if not exists twofa_tickets (
+  ticket_hash text primary key,
+  user_id text not null references users (id) on delete cascade,
+  expires_at integer not null,
+  tries integer not null default 0
+);
 create table if not exists users (
   id text primary key,
   email text not null unique,

@@ -6,6 +6,8 @@ import { ShareApi, shareUrl } from '@core/sharing';
 import { HistoryApi } from '@core/history';
 import { CommentApi } from '@core/comments';
 import { CalFeedApi } from '@core/ical';
+import { isEmail, MAX_MAIL_TO, parseRecipients, SendNoteApi } from '@core/sendNote';
+import { prompt, toast } from '../ui/dialogs';
 import { getServerUrl, getSession, http, sync } from './server';
 import { get } from './store';
 
@@ -13,6 +15,7 @@ export const shareApi = new ShareApi(http);
 export const historyApi = new HistoryApi(http);
 export const commentApi = new CommentApi(http);
 export const calFeedApi = new CalFeedApi(http);
+export const sendNoteApi = new SendNoteApi(http);
 
 /** 서버에 로그인돼 있어야 공유·기록을 쓸 수 있다 */
 export const online = () => !!getSession() && !!getServerUrl();
@@ -33,4 +36,25 @@ export async function ensureUploaded(kind: 'note' | 'notebook', guid: string): P
   const after = get(kind, guid);
   if (!after || after.usn <= 0) return sync.status.error ? `동기화하지 못했습니다: ${sync.status.error}` : '아직 서버에 올라가지 않았습니다. 잠시 뒤 다시 시도하세요.';
   return null;
+}
+
+/** 노트를 메일로 보내기: 받는 사람 → 함께 보낼 말 → 서버가 HTML 메일로 보낸다(그림·첨부 포함) */
+export async function sendByMail(guid: string, title: string) {
+  const raw = await prompt({ title: '메일로 보내기', message: `'${title || '제목 없음'}'을(를) 받을 메일 주소 (쉼표로 여러 명, 최대 ${MAX_MAIL_TO}명)`, placeholder: 'name@example.com', ok: '다음' });
+  if (raw == null) return;
+  const to = parseRecipients(raw);
+  const bad = to.find((t) => !isEmail(t));
+  if (!to.length) return toast('메일 주소를 적어 주세요.');
+  if (bad) return toast(`메일 주소가 올바르지 않습니다: ${bad}`);
+  if (to.length > MAX_MAIL_TO) return toast(`한 번에 ${MAX_MAIL_TO}명까지 보낼 수 있습니다.`);
+  const message = await prompt({ title: '함께 보낼 말 (선택)', placeholder: '비워 두어도 됩니다', ok: '보내기' });
+  if (message == null) return;
+  const why = await ensureUploaded('note', guid);
+  if (why) return toast(why);
+  try {
+    const r = await sendNoteApi.send(myId(), guid, to, message);
+    toast(`${r.sent}명에게 메일을 보냈습니다.${r.leftOut.length ? ` 크기 제한으로 뺀 첨부 ${r.leftOut.length}개가 있습니다.` : ''}`);
+  } catch (e) {
+    toast(e instanceof Error ? e.message : String(e));
+  }
 }

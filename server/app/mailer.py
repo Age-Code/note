@@ -6,6 +6,7 @@ import logging
 import smtplib
 import ssl
 import threading
+from dataclasses import dataclass
 from email.message import EmailMessage
 
 from .config import Settings
@@ -18,20 +19,39 @@ def configured(s: Settings) -> bool:
     return bool(s.smtp_host)
 
 
-def send(s: Settings, to: str, subject: str, body: str) -> None:
+@dataclass
+class Attachment:
+    name: str
+    mime: str
+    data: bytes
+    cid: str | None = None  # 있으면 HTML 본문 안에 그림으로 넣는다(cid:…)
+
+
+def send(
+    s: Settings,
+    to: str,
+    subject: str,
+    body: str,
+    html: str | None = None,
+    attachments: list[Attachment] | None = None,
+    reply_to: str | None = None,
+) -> None:
     # 제목에는 노트 제목처럼 남이 정한 글이 들어간다. 줄바꿈이 있으면 머리글이 깨지거나(메일 머리글 끼워 넣기) 오류가 나므로 공백으로
     subject = " ".join(subject.splitlines())[:200]
     if s.mail_outbox:
         with _lock, open(s.mail_outbox, "a", encoding="utf-8") as f:
-            f.write(json.dumps({"to": to, "subject": subject, "body": body}, ensure_ascii=False) + "\n")
+            rec: dict = {"to": to, "subject": subject, "body": body}
+            if html is not None:
+                rec["html"] = html
+            if attachments:
+                rec["attachments"] = [{"name": a.name, "mime": a.mime, "size": len(a.data), "cid": a.cid} for a in attachments]
+            if reply_to:
+                rec["replyTo"] = reply_to
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
     if not configured(s):
         log.warning("메일 서버(SMTP)가 설정되지 않아 메일 대신 로그에 남깁니다.\n받는 사람: %s\n제목: %s\n%s", to, subject, body)
         return
-    msg = EmailMessage()
-    msg["From"] = s.smtp_from
-    msg["To"] = to
-    msg["Subject"] = subject
-    msg.set_content(body)
+    msg = build(s, to, subject, body, html, attachments, reply_to)
 
     def _send() -> None:
         try:
@@ -54,3 +74,33 @@ def _login_and_send(c: smtplib.SMTP, s: Settings, msg: EmailMessage) -> None:
     if s.smtp_user:
         c.login(s.smtp_user, s.smtp_password)
     c.send_message(msg)
+
+
+def build(
+    s: Settings,
+    to: str,
+    subject: str,
+    body: str,
+    html: str | None = None,
+    attachments: list[Attachment] | None = None,
+    reply_to: str | None = None,
+) -> EmailMessage:
+    msg = EmailMessage()
+    msg["From"] = s.smtp_from
+    msg["To"] = to
+    msg["Subject"] = subject
+    if reply_to:
+        msg["Reply-To"] = reply_to
+    msg.set_content(body)
+    if html is not None:
+        msg.add_alternative(html, subtype="html")
+        alt = msg.get_payload()[-1]
+        for a in attachments or []:
+            if a.cid:
+                main, _, sub = a.mime.partition("/")
+                alt.add_related(a.data, maintype=main, subtype=sub or "octet-stream", cid=f"<{a.cid}>", filename=a.name)
+    for a in attachments or []:
+        if not a.cid:
+            main, _, sub = a.mime.partition("/")
+            msg.add_attachment(a.data, maintype=main or "application", subtype=sub or "octet-stream", filename=a.name)
+    return msg

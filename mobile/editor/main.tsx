@@ -16,7 +16,7 @@ import { TableKit } from '@tiptap/extension-table';
 import { AttachmentNode, ImageNode } from '../../src/ui/fileNodes';
 import type { FileSource } from '../../src/ui/fileSource';
 import type { ActiveState, Command, FoundItem, FromEditor, ToEditor } from '../src/editor/protocol';
-import { insertMath, insertToggle, richExtensions, type RichOptions } from '../../src/ui/editorKit';
+import { encryptSelection, insertMath, insertToggle, richExtensions, type RichOptions } from '../../src/ui/editorKit';
 import '../../src/index.css';
 import './mobile.css';
 
@@ -194,6 +194,9 @@ function run(e: Editor, name: Command) {
     case 'toc': return c.insertToc().run();
     case 'math': return void insertMath(e, false, rich);
     case 'mathBlock': return void insertMath(e, true, rich);
+    case 'encrypt':
+      if (e.state.selection.empty) return send({ type: 'error', message: '암호화할 글을 먼저 고르세요.' });
+      return void encryptSelection(e);
   }
 }
 

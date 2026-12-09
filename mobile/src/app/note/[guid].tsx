@@ -25,7 +25,7 @@ import { Empty, Header, IconBtn } from '../../ui/kit';
 import { Toolbar, type ToolAction } from '../../ui/Toolbar';
 import { prompt, safe, sheet, toast } from '../../ui/dialogs';
 import { openShare } from '../../ui/menus';
-import { ensureUploaded, myId, online } from '../../lib/share';
+import { ensureUploaded, myId, online, sendByMail } from '../../lib/share';
 import { useAiStatus } from '../../lib/ai';
 import { requestSnapshot } from '../../editor/bridge';
 import type { Snapshot } from '../../editor/protocol';
@@ -194,6 +194,7 @@ export default function NoteScreen() {
         ...(online()
           ? [
               { label: '공유', onPress: () => void openShare('note', note.guid, titleRef.current) },
+              { label: '메일로 보내기', onPress: () => void sendByMail(note.guid, titleRef.current) },
               {
                 label: '노트 기록',
                 onPress: async () => {
