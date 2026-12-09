@@ -4,19 +4,22 @@
  * 시험용으로 popup.html?tab=<탭 id> 처럼 열면 그 탭을 저장 대상으로 쓴다.
  */
 import { ApiError, createHttp } from '../../src/core/api';
-import { MODE_LABEL, normalizeServerUrl, splitTags, type ClipMode, type ClipTargets } from '../../src/core/clip';
+import { MODE_LABEL, isMailUrl, isPdfUrl, normalizeServerUrl, splitTags, type ClipMode, type ClipTargets } from '../../src/core/clip';
 import type { ClipRequest, ClipResult } from './save';
 import { api } from './save';
 import { loadSettings, saveSettings } from './settings';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const MODES: ClipMode[] = ['article', 'page', 'selection', 'bookmark', 'screenshot'];
+const BASE_MODES: ClipMode[] = ['article', 'page', 'selection', 'bookmark', 'screenshot'];
+let MODES: ClipMode[] = BASE_MODES;
 const HELP: Record<ClipMode, string> = {
   article: '광고·메뉴를 빼고 글과 그림만 저장합니다.',
   page: '페이지 전체를 저장합니다(그림은 내 서버에 함께 저장).',
   selection: '페이지에서 고른 부분만 저장합니다.',
   bookmark: '제목·설명·대표 그림과 링크만 저장합니다.',
   screenshot: '지금 보이는 화면을 그림으로 저장합니다.',
+  email: '열어 둔 메일(대화)의 제목·보낸 사람·본문·그림을 저장합니다.',
+  pdf: 'PDF 파일을 그대로 첨부로 저장합니다(찾기·글자 인식은 노트에서).',
 };
 
 let mode: ClipMode = 'article';
@@ -82,7 +85,12 @@ async function showClip() {
   } catch {
     /* 읽을 수 없는 페이지: 북마크·화면 캡처만 */
   }
-  mode = hasSelection ? 'selection' : s.lastMode === 'selection' ? 'article' : s.lastMode;
+  // PDF 보기·메일 화면이면 그에 맞는 방식을 앞에 두고 기본으로
+  const url = tab.url ?? '';
+  const special: ClipMode | null = isPdfUrl(url) ? 'pdf' : isMailUrl(url) ? 'email' : null;
+  MODES = special === 'pdf' ? ['pdf', 'bookmark', 'screenshot'] : special ? [special, ...BASE_MODES] : BASE_MODES;
+  const last = MODES.includes(s.lastMode) && s.lastMode !== 'selection' ? s.lastMode : MODES[0];
+  mode = hasSelection ? 'selection' : special ?? last;
   renderModes(hasSelection);
 
   try {

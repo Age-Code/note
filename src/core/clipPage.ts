@@ -82,7 +82,34 @@ export function selectionHtml(sel: Selection | null, base: string): string {
  * 페이지 → 노트 문서. selection은 '선택 영역'일 때 selectionHtml()의 결과.
  * 본문을 못 찾으면(짧은 페이지) 전체 페이지로 넘어간다.
  */
-export function extractPage(doc: Document, mode: Exclude<ClipMode, 'screenshot'>, selection = ''): PageClip & { fellBack?: boolean } {
+const escHtml = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+
+/**
+ * 메일 (Gmail에서 연 대화): 제목, 메일마다 보낸 사람·날짜·본문. 접힌 메일은 첫머리만 보인다.
+ * Gmail 화면 구조(class 이름)에 기대므로, 못 찾으면 null → 본문만으로 저장한다.
+ */
+export function extractEmail(doc: Document): PageClip | null {
+  const url = doc.location?.href || doc.URL;
+  const subject = doc.querySelector('h2.hP')?.textContent?.trim();
+  const msgs = [...doc.querySelectorAll('div.adn')];
+  if (!subject || !msgs.length) return null;
+  const parts: string[] = [];
+  for (const m of msgs) {
+    const from = m.querySelector('.gD');
+    const who = [from?.getAttribute('name') ?? from?.textContent ?? '', from?.getAttribute('email') ? `<${from.getAttribute('email')}>` : ''].join(' ').trim();
+    const when = m.querySelector('.g3')?.getAttribute('title') ?? m.querySelector('.g3')?.textContent ?? '';
+    const body = m.querySelector('.a3s') as HTMLElement | null;
+    const clone = body ? (body.cloneNode(true) as HTMLElement) : null;
+    if (clone) {
+      clone.querySelectorAll('.gmail_quote, .adL, script, style').forEach((e) => e.remove());
+      absolutize(clone, doc.baseURI || url);
+    }
+    parts.push(`<p><b>${escHtml(who || '보낸 사람')}</b>${when ? ` · ${escHtml(when)}` : ''}</p>${clone?.innerHTML ?? ''}<hr/>`);
+  }
+  return { title: subject.replace(/\s+/g, ' '), url, doc: fromHtml(parts.join('')) };
+}
+
+export function extractPage(doc: Document, mode: Exclude<ClipMode, 'screenshot' | 'pdf'>, selection = ''): PageClip & { fellBack?: boolean } {
   const url = doc.location?.href || doc.URL;
   const base = doc.baseURI || url;
   const title = titleOf(doc);
@@ -90,6 +117,12 @@ export function extractPage(doc: Document, mode: Exclude<ClipMode, 'screenshot'>
   if (mode === 'bookmark') {
     const image = abs(meta(doc, 'og:image', 'twitter:image'), base) ?? undefined;
     return { title, url, doc: bookmarkDoc({ url, title, description: meta(doc, 'og:description', 'description', 'twitter:description'), image, siteName: meta(doc, 'og:site_name') }) };
+  }
+
+  if (mode === 'email') {
+    const mail = extractEmail(doc);
+    if (mail) return mail;
+    return { ...extractPage(doc, 'article'), fellBack: true };
   }
 
   if (mode === 'selection') {

@@ -85,6 +85,15 @@ class Settings:
     # 연결한 구글·아웃룩 캘린더를 자동으로 맞추는 간격(분). 0이면 '지금 맞추기'를 눌렀을 때만.
     calsync_minutes: int = field(default_factory=lambda: int(os.environ.get("NOTE_CALSYNC_MINUTES", "15")))
 
+    # 메일로 노트 넣기: 받는 주소(note@도메인 → 사람마다 note+코드@도메인)와 그 메일함(IMAP) 또는 .eml 폴더
+    mailin_address: str = field(default_factory=lambda: os.environ.get("NOTE_MAILIN_ADDRESS", "").strip())
+    mailin_imap_host: str = field(default_factory=lambda: os.environ.get("NOTE_MAILIN_IMAP_HOST", "").strip())
+    mailin_imap_port: int = field(default_factory=lambda: int(os.environ.get("NOTE_MAILIN_IMAP_PORT", "993")))
+    mailin_imap_user: str = field(default_factory=lambda: os.environ.get("NOTE_MAILIN_IMAP_USER", "").strip())
+    mailin_imap_password: str = field(default_factory=lambda: os.environ.get("NOTE_MAILIN_IMAP_PASSWORD", ""))
+    mailin_dir: str = field(default_factory=lambda: os.environ.get("NOTE_MAILIN_DIR", "").strip())
+    mailin_minutes: int = field(default_factory=lambda: int(os.environ.get("NOTE_MAILIN_MINUTES", "5")))
+
     # 메일 (SMTP). 비우면 메일 대신 서버 로그에 링크를 남긴다.
     smtp_host: str = field(default_factory=lambda: os.environ.get("SMTP_HOST", ""))
     smtp_port: int = field(default_factory=lambda: int(os.environ.get("SMTP_PORT", "587")))

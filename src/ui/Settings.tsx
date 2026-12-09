@@ -96,7 +96,7 @@ export function SettingsDialog({ onClose, initial = 'ai' }: { onClose(): void; i
           {tabBtn('ai', 'AI 기능')}
           {tabBtn('editor', '편집기')}
           {tabBtn('keys', '단축키')}
-          {tabBtn('connect', '외부 AI 연결')}
+          {tabBtn('connect', '연결')}
           {tabBtn('news', '새 소식')}
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6 pt-3">

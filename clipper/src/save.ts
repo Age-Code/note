@@ -4,7 +4,7 @@
  */
 import { ApiError, createBinHttp, createHttp } from '../../src/core/api';
 import {
-  ClipApi, MAX_CLIP_IMAGES, bookmarkDoc, buildClipNote, checkImage, imageFileName, imageSources, replaceImages, resolveTags,
+  ClipApi, MAX_CLIP_IMAGES, bookmarkDoc, pdfDoc, pdfFileName, buildClipNote, checkImage, imageFileName, imageSources, replaceImages, resolveTags,
   type ClipMode, type PageClip, type StoredImage,
 } from '../../src/core/clip';
 import { IMAGE_NODE } from '../../src/core/files';
@@ -46,7 +46,7 @@ export async function api(): Promise<{ api: ClipApi; serverUrl: string }> {
 }
 
 /** 페이지 안에서 뽑기 */
-async function extract(tabId: number, mode: Exclude<ClipMode, 'screenshot'>): Promise<PageClip & { fellBack?: boolean }> {
+async function extract(tabId: number, mode: Exclude<ClipMode, 'screenshot' | 'pdf'>): Promise<PageClip & { fellBack?: boolean }> {
   await chrome.scripting.executeScript({ target: { tabId }, files: ['content.js'] });
   const [res] = await chrome.scripting.executeScript({ target: { tabId }, func: (m: string) => window.__noteClip?.(m as never), args: [mode] });
   const r = res?.result as ({ ok: true } & PageClip & { fellBack?: boolean }) | { ok: false; error: string } | undefined;
@@ -110,6 +110,18 @@ export async function clip(req: ClipRequest, page?: PageClip): Promise<ClipResul
         url: tab.url ?? '',
         doc: { type: 'doc', content: [{ type: IMAGE_NODE, attrs: { hash, mime: 'image/png', size: bytes.byteLength, fileName: '화면 캡처.png', ...d } }, { type: 'paragraph' }] },
       };
+    } else if (req.mode === 'pdf') {
+      // PDF 보기 화면: 파일을 그대로 받아 첨부로 (로그인이 필요한 PDF도 브라우저 쿠키로 받는다)
+      const tab = await chrome.tabs.get(req.tabId);
+      const url = tab.url ?? '';
+      const res = await fetch(url, { credentials: 'include', signal: AbortSignal.timeout(60_000) });
+      if (!res.ok) throw new Error(`PDF를 받지 못했습니다 (${res.status})`);
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      if (bytes.byteLength > 25 * 1024 * 1024) throw new Error('PDF가 25 MB보다 큽니다.');
+      if (String.fromCharCode(...bytes.subarray(0, 5)) !== '%PDF-') throw new Error('PDF 파일이 아닙니다.');
+      const hash = await a.uploadFile(bytes, 'application/pdf');
+      const fileName = pdfFileName(url);
+      got = { title: tab.title || fileName.replace(/\.pdf$/i, ''), url, doc: pdfDoc({ url, hash, size: bytes.byteLength, fileName }) };
     } else got = await extract(req.tabId, req.mode);
 
     const { doc, saved, failed } = await storeImages(a, got.doc);

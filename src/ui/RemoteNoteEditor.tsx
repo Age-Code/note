@@ -20,6 +20,7 @@ import { useDialogs } from './dialogs';
 import { relTime } from './view';
 import { HistoryDialog } from './HistoryDialog';
 import { CommentsPanel, selectedQuote, useComments } from './CommentsPanel';
+import { PeerAvatars, usePresence } from './presence';
 
 const SAVE_DELAY = 800;
 /** 보기 전용 말풍선: 글을 골랐을 때 (함수가 바뀌면 말풍선이 다시 만들어지므로 밖에 둔다) */
@@ -75,6 +76,9 @@ export function RemoteNoteEditor({
     editorProps: { attributes: { class: 'sn-prose', 'aria-label': '노트 본문' } },
     onUpdate: ({ editor: ed }) => schedule({ content: ed.getJSON() }),
   });
+
+  // 같은 노트를 연 사람들의 커서 이름표 (로그인해서 공유받은 노트만)
+  const peers = usePresence(editor, files.kind === 'shared' ? { owner: files.owner, guid: files.guid } : null);
 
   // 타이머 콜백은 첫 렌더의 클로저로 불리므로 에디터는 ref로 본다
   const edRef = useRef(editor);
@@ -199,8 +203,9 @@ export function RemoteNoteEditor({
       {editor && editable && editor.isActive('table') && <TableBar editor={editor} />}
       <div className="relative flex-1 overflow-y-auto">
         <div className="mx-auto max-w-[840px] px-[86px] pb-24 pt-6 max-lg:px-6">
-          <div className="mb-1 text-[13px] text-ink-2">
-            {relTime(note.updated)} 수정{note.lastEditedBy ? ` · ${note.lastEditedBy}` : ''}
+          <div className="mb-1 flex items-center gap-2 text-[13px] text-ink-2">
+            <span className="min-w-0 flex-1">{relTime(note.updated)} 수정{note.lastEditedBy ? ` · ${note.lastEditedBy}` : ''}</span>
+            <PeerAvatars peers={peers} />
           </div>
           <textarea
             value={title}
