@@ -10,6 +10,7 @@ import { assertUniqueName, normalizeNoteTitle, validateName, validateTagName, Va
 import { LIMITS } from '../core/limits';
 import { sameContent, type AnyEntity, type SyncStore } from '../core/sync';
 import { gcLocalFiles, pendingFileCount } from './files';
+import { isTagColor, type TagColor } from '../core/tagColors';
 
 export function createRepo(db: NoteDB = defaultDb) {
   const now = () => Date.now();
@@ -150,6 +151,11 @@ export function createRepo(db: NoteDB = defaultDb) {
     const n = validateTagName(name);
     assertUniqueName(n, await db.tags.toArray(), guid, '태그');
     await db.tags.update(guid, { name: n, dirty: true });
+  }
+
+  async function setTagColor(guid: Guid, color: TagColor | null) {
+    if (color != null && !isTagColor(color)) throw new ValidationError('없는 색입니다.');
+    await db.tags.update(guid, { color, dirty: true });
   }
 
   async function setTagParent(guid: Guid, parentGuid: Guid | null) {
@@ -432,7 +438,7 @@ export function createRepo(db: NoteDB = defaultDb) {
     setNoteReminder, setNoteReminderDone, clearNoteReminder,
     reconcileDefaults, ensureDefaultNotebook, createNotebook, renameNotebook, setNotebookStack, setDefaultNotebook, deleteNotebook,
     createNote, updateNoteContent, updateNoteTitle, moveNote, duplicateNote, trashNote, restoreNote, expungeNote, emptyTrash,
-    createTag, renameTag, setTagParent, deleteTag, addTagToNote, removeTagFromNote,
+    createTag, renameTag, setTagColor, setTagParent, deleteTag, addTagToNote, removeTagFromNote,
     saveSearch, deleteSearch, getShortcuts, toggleShortcut,
   };
 }

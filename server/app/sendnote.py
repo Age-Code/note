@@ -115,6 +115,8 @@ class Renderer:
         if k == "codeBlock":
             code = "".join(str(c.get("text") or "") for c in n.get("content") or [])
             return f'<pre style="background:#f6f6f6;padding:10px;border-radius:6px;white-space:pre-wrap">{_e(code)}</pre>'
+        if k == "mermaid":
+            return f'<pre style="background:#f6f6f6;padding:8px;border-radius:6px;white-space:pre-wrap">{_e(a.get("code"))}</pre>'
         if k == "blockMath":
             return f'<pre style="background:#f6f6f6;padding:8px;border-radius:6px">{_e(a.get("latex"))}</pre>'
         if k == "horizontalRule":
@@ -184,7 +186,7 @@ def plain(n: Any) -> str:
     if n.get("type") == "hardBreak":
         return "\n"
     inner = "".join(plain(c) for c in n.get("content") or [])
-    if n.get("type") in ("paragraph", "heading", "codeBlock", "blockMath", "listItem", "taskItem", "tableRow", "detailsSummary"):
+    if n.get("type") in ("paragraph", "heading", "codeBlock", "blockMath", "mermaid", "listItem", "taskItem", "tableRow", "detailsSummary"):
         return inner + "\n"
     return inner
 

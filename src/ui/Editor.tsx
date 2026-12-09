@@ -1,4 +1,5 @@
 import { useEditor, EditorContent, type Editor as TEditor } from '@tiptap/react';
+import { tagChipStyle } from './tagStyle';
 import { keyLabel } from '../desktop/platform';
 import { BubbleMenu } from '@tiptap/react/menus';
 import StarterKit from '@tiptap/starter-kit';
@@ -445,6 +446,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
               { label: '목차', onSelect: () => editor.chain().focus().insertToc().run() },
               { label: '수식', onSelect: () => void insertMath(editor, false, rich) },
               { label: '수식 블록', onSelect: () => void insertMath(editor, true, rich) },
+              { label: '도표 (Mermaid)', onSelect: () => editor.chain().focus().insertMermaid().run() },
               { label: '고른 글 암호화', onSelect: () => (editor.state.selection.empty ? toast('암호화할 글을 먼저 고르세요.') : void encryptSelection(editor)) },
             ]} />
           <Sep />
@@ -570,7 +572,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
           {note.tagGuids.map((g) => {
             const t = tags.find((x) => x.guid === g);
             return t && (
-              <span key={g} className="flex items-center gap-1 rounded-full bg-surface py-0.5 pl-2.5 pr-1 text-[12px] text-ink">
+              <span key={g} className="flex items-center gap-1 rounded-full bg-surface py-0.5 pl-2.5 pr-1 text-[12px] text-ink" style={tagChipStyle(t)}>
                 {t.name}
                 {!readOnly && <button aria-label={`${t.name} 태그 떼기`} onClick={() => safe(() => repo.removeTagFromNote(note.guid, g))} className="rounded-full p-0.5 text-ink-2 hover:text-ink"><X size={12} /></button>}
               </span>

@@ -1,4 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
+import { tagChipStyle } from './tagStyle';
 import { useMemo, useState } from 'react';
 import { ArrowDownWideNarrow, Bell, Sparkles, CheckCircle2, CheckSquare, ChevronDown, ChevronRight, LayoutGrid, List, Plus, Save } from 'lucide-react';
 import { db } from '../db/db';
@@ -251,7 +252,7 @@ export function NoteList({ view, selected, onSelect, onOpenInNewTab, sort, setSo
             {n.tagGuids.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-1">
                 {n.tagGuids.slice(0, 3).map((g) => (
-                  <span key={g} className="rounded-full bg-surface px-2 py-0.5 text-[11px] text-ink-2">{data?.tags.find((t) => t.guid === g)?.name}</span>
+                  <span key={g} className="rounded-full bg-surface px-2 py-0.5 text-[11px] text-ink-2" style={tagChipStyle(data?.tags.find((t) => t.guid === g))}>{data?.tags.find((t) => t.guid === g)?.name}</span>
                 ))}
                 {n.tagGuids.length > 3 && <span className="text-[11px] text-ink-3">+{n.tagGuids.length - 3}</span>}
               </div>

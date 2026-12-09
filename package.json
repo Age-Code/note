@@ -43,6 +43,7 @@
     "dexie-react-hooks": "^4.4.0",
     "katex": "^0.18.10",
     "lucide-react": "^1.87.0",
+    "mermaid": "^12.4.1",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.5.438",
     "qrcode": "^1.5.4",

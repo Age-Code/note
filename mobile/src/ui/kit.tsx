@@ -1,4 +1,5 @@
 /** 화면들이 같이 쓰는 조각: 머리줄, 아이콘 버튼, 노트 목록, 떠 있는 새 노트 버튼, 빈 화면, 로고 */
+import { tagColorHex } from '@core/tagColors';
 import type { ReactNode } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -112,10 +113,13 @@ export function Fab({ onPress, bottom = 20 }: { onPress(): void; bottom?: number
   );
 }
 
+/** 태그 색 칩 배경 (반투명) */
+export const tagChipColor = (c: string | null | undefined) => { const h = tagColorHex(c); return h ? `${h}40` : undefined; };
+
 function NoteRow({ note, showNotebook, trash, onPress }: { note: Note; showNotebook?: boolean; trash?: boolean; onPress(): void }) {
   const t = useTheme();
   const nb = showNotebook ? get('notebook', note.notebookGuid) : undefined;
-  const tags = note.tagGuids.map((g) => get('tag', g)?.name).filter(Boolean) as string[];
+  const tags = note.tagGuids.map((g) => get('tag', g)).filter((x) => !!x);
   const images = (note.resources ?? []).filter((r) => r.mime.startsWith('image/')).length;
   const others = (note.resources ?? []).length - images;
   const snippet = note.contentText.replace(/\s+/g, ' ').trim();
@@ -153,9 +157,9 @@ function NoteRow({ note, showNotebook, trash, onPress }: { note: Note; showNoteb
             <Text style={[s.chipText, { color: t.ink2 }]}>{others}</Text>
           </View>
         ) : null}
-        {tags.slice(0, 2).map((name) => (
-          <View key={name} style={[s.chip, { backgroundColor: t.chip }]}>
-            <Text style={[s.chipText, { color: t.ink2 }]} numberOfLines={1}>{name}</Text>
+        {tags.slice(0, 2).map((tag) => (
+          <View key={tag.guid} style={[s.chip, { backgroundColor: tagChipColor(tag.color) ?? t.chip }]}>
+            <Text style={[s.chipText, { color: t.ink2 }]} numberOfLines={1}>{tag.name}</Text>
           </View>
         ))}
         {tags.length > 2 ? <Text style={[s.chipText, { color: t.ink3 }]}>+{tags.length - 2}</Text> : null}

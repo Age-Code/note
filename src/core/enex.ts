@@ -477,6 +477,11 @@ function blockEnml(n: PMNode, have: Set<string>): string {
       return '<hr/>';
     case 'blockMath':
       return `<div style="-en-codeblock:true;"><div>${esc(xmlSafe(String(n.attrs?.latex ?? '')))}</div></div>`;
+    case 'mermaid':
+      return `<div style="-en-codeblock:true;">${String(n.attrs?.code ?? '')
+        .split('\n')
+        .map((l) => `<div>${l ? esc(xmlSafe(l)) : '<br/>'}</div>`)
+        .join('')}</div>`;
     case 'toc':
       return '';
     case 'encrypted':

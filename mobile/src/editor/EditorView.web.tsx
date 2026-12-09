@@ -3,6 +3,10 @@ import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
 import { EDITOR_HTML } from './editorHtml';
 import { handleMessage, type EditorEvents } from './bridge';
 import type { ToEditor } from './protocol';
+import { getMode, getServerUrl } from '../lib/server';
+
+/** load에 서버 주소를 붙인다 (편집기가 도표 그리기 도구를 서버에서 받는다) */
+const withServer = (m: ToEditor): ToEditor => (m.type === 'load' ? { ...m, serverUrl: getMode() === 'server' ? getServerUrl() || null : null } : m);
 import type { EditorHandle } from './EditorView';
 
 export const EditorView = forwardRef<EditorHandle, EditorEvents & { background: string }>(function EditorView(props, ref) {
@@ -12,7 +16,7 @@ export const EditorView = forwardRef<EditorHandle, EditorEvents & { background: 
   const post = (m: ToEditor) => {
     // 툴바 버튼을 누르면 포커스가 바깥으로 나오므로 iframe으로 돌려준다
     if (m.type === 'command' || m.type === 'link' || m.type === 'insert') frame.current?.focus();
-    frame.current?.contentWindow?.postMessage({ __noteIn: JSON.stringify(m) }, '*');
+    frame.current?.contentWindow?.postMessage({ __noteIn: JSON.stringify(withServer(m)) }, '*');
   };
   useImperativeHandle(ref, () => ({ post }));
   useEffect(() => {

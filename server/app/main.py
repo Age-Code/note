@@ -119,7 +119,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             # 파일이 있으면 그 파일, 없으면 index.html (공유 링크 /?share=… 등은 화면이 처리)
             f = (root / path).resolve()
             if path and f.is_file() and root in f.parents:
-                cache = "public, max-age=31536000, immutable" if path.startswith("assets/") else "no-cache"
+                cache = "public, max-age=31536000, immutable" if path.startswith("assets/") else "public, max-age=86400" if path.startswith("vendor/") else "no-cache"
                 return FileResponse(f, headers={"cache-control": cache})
             return FileResponse(index, headers={"cache-control": "no-cache"})
     elif s.static_dir:

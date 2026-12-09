@@ -12,6 +12,8 @@ import Mention from '@tiptap/extension-mention';
 import { Details, DetailsContent, DetailsSummary } from '@tiptap/extension-details';
 import { Mathematics } from '@tiptap/extension-mathematics';
 import 'katex/dist/katex.min.css';
+import { Mermaid } from './diagram';
+import { TableTools } from './tableTools';
 
 export interface NoteRef {
   guid: string;
@@ -642,6 +644,8 @@ export function richExtensions(rich: RichOptions = {}) {
     Callout,
     Toc,
     Encrypted,
+    Mermaid,
+    TableTools,
     Mathematics.configure({
       katexOptions: { throwOnError: false },
       inlineOptions: { onClick: edit(false) },

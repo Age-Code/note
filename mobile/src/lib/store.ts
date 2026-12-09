@@ -4,6 +4,7 @@
  * - 서버에 있던 것(usn>0)을 지우면 expunge 목록에 남겨 서버에서도 지운다.
  * 데이터는 메모리에 두고 바뀔 때마다 kv(SQLite)에 바로 쓴다. 화면은 version이 바뀌면 다시 그린다.
  */
+import { isTagColor, type TagColor } from '@core/tagColors';
 import { useSyncExternalStore } from 'react';
 import type { CalEvent, EntityKind, Guid, Note, Notebook, NoteTemplate, Pref, SavedSearch, Shortcut, Tag, Task } from '@core/types';
 import { DAILY_SOURCE, PREF_GUIDS, builtinById, dailySettings, dayStart, findDaily, instantiate, isBuiltin, makePref, type PrefKey } from '@core/templates';
@@ -282,6 +283,12 @@ export function renameTag(guid: Guid, name: string) {
   const n = validateTagName(name);
   assertUniqueName(n, all('tag'), guid, '태그');
   patch('tag', guid, { name: n, dirty: true });
+  changed();
+}
+
+export function setTagColor(guid: Guid, color: TagColor | null) {
+  if (color != null && !isTagColor(color)) throw new Error('없는 색입니다.');
+  patch('tag', guid, { color, dirty: true });
   changed();
 }
 

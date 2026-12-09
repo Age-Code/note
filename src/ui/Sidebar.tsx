@@ -10,6 +10,7 @@ import { Menu } from './Menu';
 import { AccountBar, type Account } from './Account';
 import { exportNotesToEnex, importEnex } from '../db/enexIO';
 import type { View } from './view';
+import { TagColorPicker, tagIconStyle } from './tagStyle';
 
 interface Props {
   view: View;
@@ -79,6 +80,7 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
   }
 
   const isActive = (v: View) => JSON.stringify(v) === JSON.stringify(view);
+  const [colorFor, setColorFor] = useState<Tag | null>(null);
 
   const notebookMenu = (nb: Notebook) => [
     { label: '이름 바꾸기', onSelect: async () => { const n = await prompt({ title: '노트북 이름 바꾸기', initial: nb.name }); if (n != null) safe(() => repo.renameNotebook(nb.guid, n)); } },
@@ -100,6 +102,7 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
   ];
 
   const tagMenu = (t: Tag) => [
+    { label: '색 정하기…', onSelect: () => setColorFor(t) },
     { label: '이름 바꾸기', onSelect: async () => { const n = await prompt({ title: '태그 이름 바꾸기', initial: t.name }); if (n != null) safe(() => repo.renameTag(t.guid, n)); } },
     { label: '하위 태그 만들기', onSelect: async () => { const n = await prompt({ title: `'${t.name}' 아래 새 태그` }); if (n) safe(() => repo.createTag(n, t.guid)); } },
     { label: '상위 태그 바꾸기', onSelect: async () => {
@@ -121,14 +124,14 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
   const renderTags = (parent: string | null, depth: number): ReactNode =>
     tags.filter((t) => t.parentGuid === parent).map((t) => (
       <div key={t.guid}>
-        <NavItem depth={depth} icon={<Hash size={14} />} label={t.name} active={isActive({ type: 'tag', guid: t.guid })} onClick={() => setView({ type: 'tag', guid: t.guid })} menu={tagMenu(t)} />
+        <NavItem depth={depth} icon={<Hash size={14} style={tagIconStyle(t)} />} label={t.name} active={isActive({ type: 'tag', guid: t.guid })} onClick={() => setView({ type: 'tag', guid: t.guid })} menu={tagMenu(t)} />
         {renderTags(t.guid, depth + 1)}
       </div>
     ));
 
   const shortcutLabel = (s: Shortcut): { label: string; view: View; icon: ReactNode } | null => {
     if (s.kind === 'notebook') { const nb = notebooks.find((n) => n.guid === s.id); return nb ? { label: nb.name, view: { type: 'notebook', guid: nb.guid }, icon: <BookOpen size={14} /> } : null; }
-    if (s.kind === 'tag') { const t = tags.find((n) => n.guid === s.id); return t ? { label: t.name, view: { type: 'tag', guid: t.guid }, icon: <Hash size={14} /> } : null; }
+    if (s.kind === 'tag') { const t = tags.find((n) => n.guid === s.id); return t ? { label: t.name, view: { type: 'tag', guid: t.guid }, icon: <Hash size={14} style={tagIconStyle(t)} /> } : null; }
     if (s.kind === 'search') { const q = searches.find((n) => n.guid === s.id); return q ? { label: q.name, view: { type: 'search', query: q.query, savedGuid: q.guid }, icon: <Search size={14} /> } : null; }
     if (s.kind === 'note') { const n = notes.find((x) => x.guid === s.id); return n ? { label: n.title || '제목 없음', view: { type: 'all' }, icon: <FileText size={14} /> } : null; }
     return null;
@@ -264,6 +267,16 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
       </nav>
 
       <AccountBar account={account} />
+      {colorFor && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onMouseDown={(e) => { if (e.target === e.currentTarget) setColorFor(null); }}
+          onKeyDown={(e) => { if (e.key === 'Escape') setColorFor(null); }} role="dialog" aria-label={`'${colorFor.name}' 태그 색`}>
+          <div className="w-[340px] rounded-xl bg-app p-4 shadow-xl">
+            <div className="mb-3 text-[15px] font-semibold text-ink">‘{colorFor.name}’ 태그 색</div>
+            <TagColorPicker value={tags.find((x) => x.guid === colorFor.guid)?.color ?? null} onPick={(c) => { const g = colorFor.guid; setColorFor(null); safe(() => repo.setTagColor(g, c)); }} />
+            <div className="mt-4 flex justify-end"><button type="button" autoFocus onClick={() => setColorFor(null)} className="h-8 rounded-md px-3 text-[13px] text-ink-2 hover:bg-surface">닫기</button></div>
+          </div>
+        </div>
+      )}
     </aside>
   );
 });

@@ -1,4 +1,5 @@
 /** 태그 목록 (중첩은 들여쓰기) */
+import { tagColorHex } from '@core/tagColors';
 import { useMemo } from 'react';
 import { ScrollView, View } from 'react-native';
 import { router } from 'expo-router';
@@ -38,7 +39,7 @@ export default function TagsScreen() {
       <ScrollView>
         {rows.length ? (
           rows.map(({ tag, depth, count }) => (
-            <ListRow key={tag.guid} indent={depth} icon={<TagIcon size={18} color={t.accent} />} label={tag.name} detail={String(count)} onPress={() => router.push({ pathname: '/tag/[guid]', params: { guid: tag.guid } })} onLongPress={() => tagMenu(tag)} />
+            <ListRow key={tag.guid} indent={depth} icon={<TagIcon size={18} color={tagColorHex(tag.color) ?? t.accent} />} label={tag.name} detail={String(count)} onPress={() => router.push({ pathname: '/tag/[guid]', params: { guid: tag.guid } })} onLongPress={() => tagMenu(tag)} />
           ))
         ) : (
           <Empty icon={<TagIcon size={40} color={t.ink3} />} title="태그가 없습니다" body="노트 아래 태그 줄에서 붙이면 여기에 생깁니다." />
