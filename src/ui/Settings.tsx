@@ -4,7 +4,7 @@
  */
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { CalendarSync, Download, KeyRound, Keyboard, Lock, ShieldCheck, Megaphone, Plug, RotateCcw, Search, Settings as Gear, SlidersHorizontal, Sparkles, Upload, X } from 'lucide-react';
+import { Bell, CalendarDays, CalendarSync, CircleCheck, Clock, Download, Eye, EyeOff, FileStack, Hash, Layers, Paperclip, Star, Users, KeyRound, Keyboard, Lock, ShieldCheck, Megaphone, Plug, RotateCcw, Search, Settings as Gear, SlidersHorizontal, Sparkles, Upload, X } from 'lucide-react';
 import { DailySettingsBody } from './home/HomePane';
 import { exportNotesToEnex, importEnex } from '../db/enexIO';
 import { useDialogs, useSafe } from './dialogs';
@@ -18,7 +18,7 @@ import { PREF_GUIDS } from '../core/templates';
 import { db } from '../db/db';
 import { repo } from '../db/repo';
 import { isDesktop, isMac } from '../desktop/platform';
-import { SIDEBAR_ITEMS } from '../core/settings';
+import { SIDEBAR_ITEMS, type SidebarItem } from '../core/settings';
 import { TwoFactorDialog } from './TwoFactor';
 import { AppLockDialog } from './AppLock';
 import { CalendarConnect } from './planner/CalendarConnect';
@@ -280,20 +280,7 @@ export function SettingsDialog({ onClose, initial = 'app', appearance, email }: 
                     <button onClick={() => setSub('calendar')} className="flex h-9 items-center gap-2 rounded-lg border border-line px-3 text-[14px] font-medium text-ink hover:bg-surface"><CalendarSync size={15} /> 캘린더 연결 관리</button>
                   </Section>
                 )}
-                {tab === 'sidebar' && (
-                  <Section title="사이드바에 보일 항목" desc="끈 항목은 사이드바에서 숨겨집니다. 홈·노트·노트북은 늘 보입니다.">
-                    <div className="flex flex-col">
-                      {SIDEBAR_ITEMS.map(([k, label]) => {
-                        const on = !(s.sidebar?.hide ?? []).includes(k);
-                        return <Toggle key={k} on={on} label={label} onChange={(v) => void saveSettings((c) => {
-                          const hide = new Set(c.sidebar?.hide ?? []);
-                          if (v) hide.delete(k); else hide.add(k);
-                          return { ...c, sidebar: { hide: [...hide] } };
-                        })} />;
-                      })}
-                    </div>
-                  </Section>
-                )}
+                {tab === 'sidebar' && <SidebarPrefs s={s} />}
                 {tab === 'security' && (
                   <>
                     <Section title="2단계 인증" desc="로그인할 때 비밀번호와 함께 인증 앱의 6자리 코드를 묻습니다.">
@@ -568,5 +555,47 @@ function MemoryEditor({ s }: { s: AppSettings }) {
         <button type="submit" disabled={!v.trim()} className="h-8 rounded-lg bg-primary px-3 text-[13px] font-semibold text-on-primary disabled:opacity-50">더하기</button>
       </form>
     </div>
+  );
+}
+
+const SIDEBAR_ICON: Partial<Record<SidebarItem, typeof Star>> = { shortcuts: Star, recent: Clock, tasks: CircleCheck, files: Paperclip, calendar: CalendarDays, templates: FileStack, tags: Hash, shared: Users, searches: Bell, spaces: Layers };
+
+/** 사이드바 (Evernote Preferences › Sidebar): 위 체크 상자들 + '항목 고르기' 줄(눈 아이콘으로 숨기기) */
+function SidebarPrefs({ s }: { s: AppSettings }) {
+  const sb = s.sidebar ?? { hide: [] };
+  const hidden = new Set(sb.hide);
+  const save = (p: Partial<NonNullable<AppSettings['sidebar']>>) => void saveSettings((c) => ({ ...c, sidebar: { hide: [], ...c.sidebar, ...p } }));
+  const setHidden = (k: SidebarItem, hide: boolean) => { const h = new Set(sb.hide); if (hide) h.add(k); else h.delete(k); save({ hide: [...h] }); };
+  const check = (on: boolean, label: string, f: (v: boolean) => void) => (
+    <label className="flex h-[33px] cursor-pointer items-center gap-2.5 text-[14px] text-ink">
+      <input type="checkbox" checked={on} onChange={(e) => f(e.target.checked)} className="h-4 w-4 accent-[var(--accent)]" /> {label}
+    </label>
+  );
+  return (
+    <>
+      <div className="flex flex-col pb-3">
+        {check(!!sb.counts, '노트 수 보이기', (v) => save({ counts: v }))}
+        {check(!hidden.has('recent'), '최근 노트 보이기', (v) => setHidden('recent', !v))}
+        {check(!hidden.has('shortcuts'), '바로가기 보이기', (v) => setHidden('shortcuts', !v))}
+        {check(sb.quick !== false, '작업·일정 만들기 단추 보이기', (v) => save({ quick: v }))}
+      </div>
+      <div className="-mx-1 border-t border-line/70 pt-4">
+        <h3 className="text-[14px] font-semibold text-ink">항목 고르기</h3>
+        <p className="mb-3 text-[13px] text-ink-2">숨긴 항목은 사이드바에서 빠집니다. 홈·노트·노트북은 늘 보입니다.</p>
+        <div className="flex flex-col gap-1.5">
+          {SIDEBAR_ITEMS.filter(([k]) => k !== 'recent' && k !== 'shortcuts').map(([k, label]) => {
+            const I = SIDEBAR_ICON[k] ?? Star;
+            const off = hidden.has(k);
+            return (
+              <div key={k} className={`flex h-[34px] items-center gap-2.5 rounded-lg bg-surface/70 px-2.5 text-[14px] font-medium ${off ? 'text-ink-3' : 'text-ink'}`}>
+                <I size={15} className="text-ink-2" /> <span className="flex-1">{label}</span>
+                <button onClick={() => setHidden(k, !off)} aria-label={off ? `${label} 보이기` : `${label} 숨기기`} aria-pressed={!off} title={off ? '보이기' : '숨기기'}
+                  className="flex h-6 w-6 items-center justify-center rounded text-ink-2 hover:bg-line hover:text-ink">{off ? <EyeOff size={15} /> : <Eye size={15} />}</button>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </>
   );
 }
