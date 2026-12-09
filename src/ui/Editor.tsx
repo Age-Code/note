@@ -17,11 +17,15 @@ import { repo } from '../db/repo';
 import type { Note } from '../core/types';
 import { useDialogs, useSafe } from './dialogs';
 import { RelatedNotes } from './SemanticNotes';
+import { saveSettings, useAppSettings } from './Settings';
+import { headingsOf, type Heading as TocHeading } from './editorKit';
+import { linkPreviewApi } from '../db/server';
 import { Menu } from './Menu';
 import { filterSlash, slashQuery, type SlashItem } from './slash';
 import { relTime } from './view';
 import { toMarkdown } from '../core/markdown';
-import { AttachmentNode, FileDrop, ImageNode, insertFiles } from './fileNodes';
+import { AttachmentNode, FileDrop, ImageNode, insertFiles, insertSketch } from './fileNodes';
+import { linkToCard } from './editorExtras';
 import { localFileSource, type FileSource } from './fileSource';
 import { fileApi, getSession } from '../db/server';
 import { TableBar } from './TableBar';
@@ -41,7 +45,7 @@ import { encryptSelection, insertMath, insertToggle, richExtensions, type NoteRe
 import { noteLinkGuids } from '../core/content';
 import { personLabel } from '../core/comments';
 import { mentionApi } from '../db/server';
-import { Link2, Lock, Sigma } from 'lucide-react';
+import { Link2, Lock, PanelTop, Sigma } from 'lucide-react';
 import { printNote } from './printNote';
 
 /** 내 노트의 첨부: 이 기기 → (로그인했으면) 서버 */
@@ -183,6 +187,9 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
   const [tplPick, setTplPick] = useState<null | 'apply' | 'save'>(null);
   // AI 편집 창 (명세 ② §9) · 녹음
   const ai = useAi();
+  const settings = useAppSettings();
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
   const [aiPanel, setAiPanel] = useState<null | { start?: AiAction; key: number }>(null);
   const openAi = (start?: AiAction) => { void flush(); setComments(null); setAiPanel({ start, key: Date.now() }); };
   // 댓글 — 서버에 올라간 내 노트 (로그인했을 때)
@@ -190,7 +197,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
   const [comments, setComments] = useState<null | { text: string | null; key: number }>(null);
   const cm = useComments(me, note.guid, !!me && note.usn > 0, { mine: true, live: !!comments || !!share?.isShared(note.guid) });
   const aiRef = useRef({ enabled: false, open: openAi });
-  aiRef.current = { enabled: ai.enabled && !readOnly, open: openAi };
+  aiRef.current = { enabled: ai.on.edit && !readOnly, open: openAi };
   const [recording, setRecording] = useState(false);
 
   const timers = useRef<{ content?: number; title?: number }>({});
@@ -245,6 +252,13 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
       return !getSession() ? '로그인하고 노트를 공유하면 @로 그 사람을 언급할 수 있습니다' : usnRef.current > 0 ? '이 노트를 공유한 사람이 없습니다. 공유하면 @로 언급하고 알릴 수 있습니다' : '동기화된 뒤에 @로 언급할 수 있습니다';
     },
     onMention: (p) => notifyMention(getSession()?.user.id ?? null, note.guid, p, toast),
+    get inlineCalc() { return settingsRef.current.editor.inlineCalc; },
+    get emoji() { return settingsRef.current.editor.emoji; },
+    findTags: async (q) => (settingsRef.current.editor.hashTags ? (await db.tags.toArray()).map((t) => t.name).filter((n) => n.toLowerCase().includes(q.toLowerCase())).sort((a, b) => a.length - b.length) : []),
+    get addTag() {
+      return settingsRef.current.editor.hashTags ? (name: string) => void repo.addTagToNote(note.guid, name).then(() => toast(`태그 '${name}'을(를) 붙였습니다.`), (e) => toast(e instanceof Error ? e.message : String(e))) : undefined;
+    },
+    linkPreview: getSession() ? (url) => linkPreviewApi(url) : undefined,
     editMath: (latex, block) => prompt({ title: block ? '수식 블록 (LaTeX)' : '수식 (LaTeX)', label: '예: x^2 + y^2 = r^2, \\frac{a}{b}, \\sqrt{x} · 비우면 지웁니다', initial: latex }),
   }), [note.guid]);
 
@@ -262,7 +276,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
   const runSlash = (ed: TEditor, item: SlashItem) => {
     const q = slashQuery(ed);
     if (q) ed.chain().focus().deleteRange({ from: q.from, to: q.to }).run();
-    item.run(ed, { pickFiles: (accept) => attach(ed, accept), addTask, addEvent, math: (block) => void insertMath(ed, block, rich) });
+    item.run(ed, { pickFiles: (accept) => attach(ed, accept), addTask, addEvent, math: (block) => void insertMath(ed, block, rich), sketch: () => void insertSketch(ed, myFiles, (m) => toast(m)), linkCard: () => void addLinkCard(ed) });
     setSlash(null);
   };
 
@@ -320,6 +334,24 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
     await repo.trashNote(note.guid);
     toast(`'${note.title || '제목 없음'}'을(를) 휴지통으로 옮겼습니다`, { label: '실행 취소', run: () => repo.restoreNote(note.guid) });
     onClosed();
+  };
+
+  const addLinkCard = async (ed: TEditor) => {
+    if (!rich.linkPreview) return toast('링크 카드는 서버에 로그인했을 때 쓸 수 있습니다.');
+    const url = (await prompt({ title: '링크 카드', label: '웹 페이지 주소', initial: 'https://' }))?.trim();
+    if (!url || url === 'https://') return;
+    if (!/^https?:\/\//i.test(url)) return toast('http, https 주소만 쓸 수 있습니다.');
+    try {
+      const p = await rich.linkPreview(url);
+      ed.chain().focus().insertLinkCard({ ...p, url: p.url || url }).run();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e));
+    }
+  };
+  const cardFromLink = async () => {
+    if (!editor) return;
+    const err = await linkToCard(editor, rich);
+    if (err) toast(err);
   };
 
   const setLink = async () => {
@@ -387,15 +419,17 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
                 const t = await safe(() => repo.saveNoteAsTemplate(note.guid, name));
                 if (t) toast(`'${t.name}' 템플릿을 저장했습니다. 사이드바 '템플릿'에서 고칠 수 있습니다.`);
               } },
-              ...(ai.enabled ? [{ label: 'AI로 노트 정리', onSelect: () => openAi('cleanup') }, { label: 'AI 회의 요약', onSelect: () => openAi('meeting') }, { label: 'AI로 제목 제안', onSelect: () => openAi('title') }] : []),
+              ...(ai.on.edit ? [{ label: 'AI로 노트 정리', onSelect: () => openAi('cleanup') }, { label: 'AI 회의 요약', onSelect: () => openAi('meeting') }, { label: 'AI로 제목 제안', onSelect: () => openAi('title') }] : []),
               { label: '복제', onSelect: () => { flush(); safe(() => repo.duplicateNote(note.guid)); } },
               { label: '노트 링크 복사', onSelect: () => copyNoteLink(note.guid, title).then(() => toast('노트 링크를 복사했습니다. 다른 노트에 붙여 넣으세요.'), () => toast('클립보드에 쓰지 못했습니다.')) },
               { label: isShortcut ? '바로가기에서 빼기' : '바로가기에 추가', onSelect: () => safe(() => repo.toggleShortcut({ kind: 'note', id: note.guid })) },
               ...(share?.mail ? [{ label: '메일로 보내기', separatorBefore: true, onSelect: () => { void flush(); share.mail!(note.guid); } }] : []),
+              { label: settings.editor.floatToc ? '떠 있는 목차 숨기기' : '떠 있는 목차 보이기', onSelect: () => void saveSettings((c) => ({ ...c, editor: { ...c.editor, floatToc: !c.editor.floatToc } })) },
               { label: '인쇄', separatorBefore: !share?.mail, onSelect: () => { void flush(); printNote(title, editor?.view.dom ?? null, printMeta()); } },
               { label: 'PDF로 내보내기', onSelect: () => { void flush(); toast("인쇄 창의 '대상'에서 'PDF로 저장'을 고르세요."); printNote(title, editor?.view.dom ?? null, printMeta()); } },
               { label: 'Markdown으로 내보내기', onSelect: () => { flush(); download(`${(title || '제목 없음').replace(/[\\/:*?"<>|]/g, '_')}.md`, toMarkdown(title, editor?.getJSON() ?? note.content)); } },
               { label: 'ENEX로 내보내기', onSelect: async () => { await flush(); await safe(() => exportNotesToEnex([note.guid], title || '제목 없음')); } },
+              { label: 'HTML로 내보내기', onSelect: async () => { await flush(); const { exportNotesHtml } = await import('./exportHtml'); await safe(() => exportNotesHtml(title || '제목 없음', [{ ...note, title, content: editor?.getJSON() ?? note.content }])); } },
               ...(getSession() ? [{ label: '노트 기록', onSelect: () => { void flush(); setHistory(true); } }] : []),
               { label: '노트 정보', onSelect: () => toast(`만든 날짜 ${new Date(note.created).toLocaleString('ko-KR')} · 수정 ${new Date(note.updated).toLocaleString('ko-KR')} · ${note.contentLength}자`) },
               { label: '휴지통으로 이동', danger: true, separatorBefore: true, onSelect: trash },
@@ -447,13 +481,16 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
               { label: '수식', onSelect: () => void insertMath(editor, false, rich) },
               { label: '수식 블록', onSelect: () => void insertMath(editor, true, rich) },
               { label: '도표 (Mermaid)', onSelect: () => editor.chain().focus().insertMermaid().run() },
+              { label: '스케치 (손그림)', onSelect: () => void insertSketch(editor, myFiles, (m) => toast(m)) },
+              { label: '링크 카드', onSelect: () => void addLinkCard(editor) },
+              { label: '커서의 링크를 카드로', disabled: !editor.isActive('link'), onSelect: () => void cardFromLink() },
               { label: '고른 글 암호화', onSelect: () => (editor.state.selection.empty ? toast('암호화할 글을 먼저 고르세요.') : void encryptSelection(editor)) },
             ]} />
           <Sep />
           <TB label="작업 추가" onClick={addTask}><ListTodo size={16} /></TB>
           {planner && <TB label="일정 추가" onClick={addEvent}><CalendarPlus size={16} /></TB>}
           {canRecord() && <TB label="녹음" active={recording} onClick={() => setRecording(true)}><Mic size={16} /></TB>}
-          {ai.enabled && (
+          {ai.on.edit && (
             <>
               <Sep />
               <button
@@ -484,7 +521,8 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
       {editor && !readOnly && editor.isActive('table') && <TableBar editor={editor} />}
 
       <div ref={hostRef} className="relative flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-[840px] px-[86px] pb-24 pt-6 max-lg:px-8">
+        <div className="flex justify-center">
+        <div className="min-w-0 max-w-[840px] flex-1 px-[86px] pb-24 pt-6 max-lg:px-8">
           <div className="mb-1 flex min-w-0 items-center gap-1.5 text-[13px] text-ink-2">
             <span className="shrink-0">{relTime(note.updated)} 수정</span>
             {note.attributes.sourceURL && /^https?:\/\//i.test(note.attributes.sourceURL) && (
@@ -527,7 +565,9 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
           <NoteTasks noteGuid={note.guid} readOnly={readOnly} focusKey={taskFocus} />
           <EditorContent editor={editor} />
           <Backlinks guid={note.guid} onOpen={(g) => openNoteRef.current(g)} />
-          <RelatedNotes guid={note.guid} usn={note.usn} onOpen={(g) => openNoteRef.current(g)} />
+          {settings.ai.search && <RelatedNotes guid={note.guid} usn={note.usn} onOpen={(g) => openNoteRef.current(g)} />}
+        </div>
+        {editor && settings.editor.floatToc && <FloatingToc editor={editor} />}
         </div>
 
         {editor && slash && items.length > 0 && (
@@ -558,7 +598,8 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
           <TB label="취소선" active={editor.isActive('strike')} onClick={() => editor.chain().focus().toggleStrike().run()}><Strikethrough size={15} /></TB>
           <TB label="인라인 코드" active={editor.isActive('code')} onClick={() => editor.chain().focus().toggleCode().run()}><Code size={15} /></TB>
           <TB label="링크" active={editor.isActive('link')} onClick={setLink}><LinkIcon size={15} /></TB>
-          {ai.enabled && <TB label="AI로 다듬기" onClick={() => openAi()}><Sparkles size={15} className="text-primary" /></TB>}
+          {editor.isActive('link') && <TB label="링크를 카드로" onClick={() => void cardFromLink()}><PanelTop size={15} /></TB>}
+          {ai.on.edit && <TB label="AI로 다듬기" onClick={() => openAi()}><Sparkles size={15} className="text-primary" /></TB>}
           <TB label="고른 글 암호화" onClick={() => void encryptSelection(editor)}><Lock size={15} /></TB>
           {me && <TB label="댓글" onClick={() => { setAiPanel(null); setComments({ text: selectedQuote(editor), key: Date.now() }); }}><MessageSquarePlus size={15} /></TB>}
         </BubbleMenu>
@@ -693,4 +734,32 @@ function hostOf(url: string): string {
   } catch {
     return url;
   }
+}
+
+/** 넓은 화면에서 본문 오른쪽에 떠 있는 목차 (제목을 고치면 바로 바뀜) */
+function FloatingToc({ editor }: { editor: TEditor }) {
+  const [hs, setHs] = useState<TocHeading[]>(() => headingsOf(editor.state.doc));
+  useEffect(() => {
+    const f = () => setHs(headingsOf(editor.state.doc));
+    editor.on('update', f);
+    return () => { editor.off('update', f); };
+  }, [editor]);
+  const min = hs.length ? Math.min(...hs.map((h) => h.level)) : 1;
+  return (
+    <aside className="sn-float-toc hidden w-[220px] shrink-0 self-start py-16 pr-4 xl:block" aria-label="떠 있는 목차">
+      <div className="mb-2 text-[12px] font-semibold text-ink-3">목차</div>
+      {hs.length === 0 && <div className="text-[13px] text-ink-3">제목(큰·중간·작은 제목)을 넣으면 여기에 보여요.</div>}
+      {hs.map((h, i) => (
+        <button
+          key={i}
+          type="button"
+          onClick={() => (editor.view.nodeDOM(h.pos) as HTMLElement | null)?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })}
+          className="block w-full truncate rounded px-1 py-0.5 text-left text-[13px] text-ink-2 hover:bg-surface hover:text-ink"
+          style={{ paddingLeft: (h.level - min) * 12 + 4 }}
+        >
+          {h.text || '(빈 제목)'}
+        </button>
+      ))}
+    </aside>
+  );
 }

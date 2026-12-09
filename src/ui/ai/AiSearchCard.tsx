@@ -9,7 +9,8 @@ import { aiApi } from '../../db/server';
 import { useAi } from './AiContext';
 
 export function AiSearchCard({ query, onOpen, exists }: { query: string; onOpen(guid: string): void; exists(guid: string): boolean }) {
-  const { enabled, refresh } = useAi();
+  const { on, refresh } = useAi();
+  const enabled = on.search;
   const [state, setState] = useState<{ q: string; busy: boolean; result?: AiSearchResult; error?: string } | null>(null);
   useEffect(() => setState(null), [query]);
   if (!enabled || !query.trim()) return null;

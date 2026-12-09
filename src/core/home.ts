@@ -20,7 +20,25 @@ export interface Widget {
 
 export interface HomeLayout {
   widgets: Widget[];
+  /** 홈 위쪽 배경 (HOME_BACKGROUNDS의 id, 없으면 배경 없음) */
+  background?: string;
 }
+
+/** 홈 배경: 가벼운 CSS 그라데이션만 (그림 파일 없음) */
+export const HOME_BACKGROUNDS: { id: string; label: string; css: string }[] = [
+  { id: 'coral', label: '노을', css: 'linear-gradient(120deg,#f2673f 0%,#f7a76c 55%,#fbd38d 100%)' },
+  { id: 'teal', label: '바다', css: 'linear-gradient(120deg,#1f7a8c 0%,#2fa4b8 50%,#8fd3dc 100%)' },
+  { id: 'forest', label: '숲', css: 'linear-gradient(120deg,#2f5d3a 0%,#4f8a5b 55%,#a7c98f 100%)' },
+  { id: 'night', label: '밤하늘', css: 'radial-gradient(circle at 80% 20%,#5b5fc7 0%,transparent 45%),linear-gradient(120deg,#141a33 0%,#2a2f5a 100%)' },
+  { id: 'dawn', label: '새벽', css: 'linear-gradient(120deg,#a18cd1 0%,#fbc2eb 100%)' },
+  { id: 'paper', label: '종이', css: 'repeating-linear-gradient(0deg,transparent 0 23px,rgba(120,120,120,.12) 23px 24px),#f6f1e7' },
+];
+/** 배경 바꾸기 (id가 없거나 모르면 배경 없음) */
+export const setBackground = (layout: HomeLayout, id: string | null): HomeLayout => {
+  const { background: _old, ...rest } = layout;
+  return homeBackground(id ?? undefined) ? { ...rest, background: id! } : rest;
+};
+export const homeBackground = (id?: string) => HOME_BACKGROUNDS.find((b) => b.id === id);
 
 export const WIDGET_INFO: Record<WidgetType, { label: string; description: string; multiple?: boolean }> = {
   notes: { label: '노트', description: '최근 고친 노트·최근 만든 노트' },
@@ -53,7 +71,8 @@ export function normalizeLayout(v: unknown): HomeLayout {
     seen.add(x.id);
     widgets.push({ ...x });
   }
-  return { widgets };
+  const bg = (v as HomeLayout | null)?.background;
+  return homeBackground(bg) ? { widgets, background: bg } : { widgets };
 }
 
 export function canAdd(layout: HomeLayout, type: WidgetType): boolean {
@@ -64,10 +83,10 @@ export function addWidget(layout: HomeLayout, type: WidgetType): HomeLayout {
   if (!canAdd(layout, type)) return layout;
   const id = WIDGET_INFO[type].multiple ? `w-${type}-${newGuid().slice(0, 8)}` : `w-${type}`;
   const extra: Partial<Widget> = type === 'filtered' ? { query: 'todo:false', name: '할 일이 남은 노트' } : {};
-  return { widgets: [...layout.widgets, { id, type, ...extra }] };
+  return { ...layout, widgets: [...layout.widgets, { id, type, ...extra }] };
 }
 
-export const removeWidget = (layout: HomeLayout, id: string): HomeLayout => ({ widgets: layout.widgets.filter((x) => x.id !== id) });
+export const removeWidget = (layout: HomeLayout, id: string): HomeLayout => ({ ...layout, widgets: layout.widgets.filter((x) => x.id !== id) });
 
 export function moveWidget(layout: HomeLayout, id: string, delta: number): HomeLayout {
   const i = layout.widgets.findIndex((x) => x.id === id);
@@ -75,10 +94,11 @@ export function moveWidget(layout: HomeLayout, id: string, delta: number): HomeL
   if (i < 0 || j < 0 || j >= layout.widgets.length) return layout;
   const widgets = [...layout.widgets];
   [widgets[i], widgets[j]] = [widgets[j], widgets[i]];
-  return { widgets };
+  return { ...layout, widgets };
 }
 
 export const patchWidget = (layout: HomeLayout, id: string, patch: Partial<Widget>): HomeLayout => ({
+  ...layout,
   widgets: layout.widgets.map((x) => (x.id === id ? { ...x, ...patch, id: x.id, type: x.type } : x)),
 });
 

@@ -15,6 +15,9 @@ import { repo } from '../../db/repo';
 import type { CalEvent, Note, Shortcut, Task } from '../../core/types';
 import {
   WIDGET_INFO, WIDGET_ORDER, addWidget, canAdd, greeting, moveWidget, normalizeLayout, patchWidget, removeWidget, scratchToDoc, type HomeLayout, type Widget,
+  HOME_BACKGROUNDS,
+  homeBackground,
+  setBackground,
 } from '../../core/home';
 import { PREF_GUIDS, dailySettings, dayStart, findDaily, builtinById } from '../../core/templates';
 import { addDays, compareTasks, dateLabel, occurrences, startOfDay, timeLabel } from '../../core/tasks';
@@ -43,17 +46,19 @@ export function HomePane({ actions }: { actions: HomeActions }) {
   const safe = useSafe();
   const save = (l: HomeLayout) => safe(() => repo.setPref('home', l));
   const now = new Date();
+  const bg = homeBackground(layout.background);
 
   return (
-    <div className="flex min-w-0 flex-1 flex-col overflow-y-auto bg-editor">
-      <div className="mx-auto w-full max-w-[1280px] px-8 pb-16 pt-7 max-md:px-4">
-        <header className="mb-6 flex flex-wrap items-end gap-3">
+    <div className="relative flex min-w-0 flex-1 flex-col overflow-y-auto bg-editor">
+      {bg && <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-[180px]" style={{ background: bg.css }} />}
+      <div className="relative mx-auto w-full max-w-[1280px] px-8 pb-16 pt-7 max-md:px-4">
+        <header className={`mb-6 flex flex-wrap items-end gap-3 ${bg ? 'min-h-[120px] rounded-xl' : ''}`}>
           <div className="min-w-0 flex-1">
-            <div className="text-[13px] text-ink-2">{now.getFullYear()}년 {now.getMonth() + 1}월 {now.getDate()}일 {WEEK[now.getDay()]}요일</div>
-            <h1 className="text-[28px] font-semibold tracking-tight text-ink">{greeting(now)}</h1>
+            <div className={`text-[13px] ${bg ? 'text-white/90 [text-shadow:0_1px_2px_rgba(0,0,0,.35)]' : 'text-ink-2'}`}>{now.getFullYear()}년 {now.getMonth() + 1}월 {now.getDate()}일 {WEEK[now.getDay()]}요일</div>
+            <h1 className={`text-[28px] font-semibold tracking-tight ${bg ? 'text-white [text-shadow:0_1px_3px_rgba(0,0,0,.4)]' : 'text-ink'}`}>{greeting(now)}</h1>
           </div>
-          <button onClick={actions.openDaily} className="flex h-9 items-center gap-1.5 rounded-full border border-line px-3.5 text-[13px] font-medium text-ink hover:bg-surface"><Sun size={15} /> 오늘 노트</button>
-          <button onClick={actions.newFromTemplate} className="flex h-9 items-center gap-1.5 rounded-full border border-line px-3.5 text-[13px] font-medium text-ink hover:bg-surface"><LayoutTemplate size={15} /> 템플릿</button>
+          <button onClick={actions.openDaily} className="flex h-9 items-center gap-1.5 rounded-full border border-line bg-editor px-3.5 text-[13px] font-medium text-ink hover:bg-surface"><Sun size={15} /> 오늘 노트</button>
+          <button onClick={actions.newFromTemplate} className="flex h-9 items-center gap-1.5 rounded-full border border-line bg-editor px-3.5 text-[13px] font-medium text-ink hover:bg-surface"><LayoutTemplate size={15} /> 템플릿</button>
           <button onClick={() => setEditing((e) => !e)} aria-pressed={editing} className={`flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-semibold ${editing ? 'bg-accent text-white' : 'bg-primary text-on-primary'}`}>
             <Settings2 size={15} /> {editing ? '꾸미기 끝' : '꾸미기'}
           </button>
@@ -68,6 +73,14 @@ export function HomePane({ actions }: { actions: HomeActions }) {
                   className="flex h-8 items-center gap-1.5 rounded-full border border-line px-3 text-[13px] text-ink hover:bg-surface disabled:cursor-default disabled:opacity-40">
                   <Plus size={13} /> {WIDGET_INFO[t].label}
                 </button>
+              ))}
+            </div>
+            <div className="mb-2 mt-4 text-[13px] font-semibold text-ink">배경</div>
+            <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="홈 배경">
+              <button role="radio" aria-checked={!bg} onClick={() => void save(setBackground(layout, null))} className={`h-10 w-16 rounded-lg border text-[12px] text-ink-2 ${!bg ? 'ring-2 ring-primary' : 'border-line'}`}>없음</button>
+              {HOME_BACKGROUNDS.map((b) => (
+                <button key={b.id} role="radio" aria-checked={bg?.id === b.id} title={b.label} aria-label={b.label} onClick={() => void save(setBackground(layout, b.id))}
+                  className={`h-10 w-16 rounded-lg border border-line ${bg?.id === b.id ? 'ring-2 ring-primary' : ''}`} style={{ background: b.css }} />
               ))}
             </div>
             <p className="mt-2 text-[12px] text-ink-3">위젯 위의 화살표로 순서를, 칸 아이콘으로 너비를 바꿉니다. 배치는 다른 기기에도 똑같이 보입니다.</p>

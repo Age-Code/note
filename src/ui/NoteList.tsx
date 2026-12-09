@@ -13,6 +13,7 @@ import { Menu } from './Menu';
 import { useAi } from './ai/AiContext';
 import { AiSearchCard } from './ai/AiSearchCard';
 import { SemanticSearchCard } from './SemanticNotes';
+import { useAppSettings } from './Settings';
 import { OrganizeDialog } from './ai/OrganizeDialog';
 import { relTime, type ListMode, type SortKey, type View } from './view';
 
@@ -109,6 +110,7 @@ export function useVisibleNotes(view: View, sort: SortKey) {
 
 export function NoteList({ view, selected, onSelect, onOpenInNewTab, sort, setSort, mode, setMode, onNewNote }: Props) {
   const ai = useAi();
+  const settings = useAppSettings();
   const [organize, setOrganize] = useState(false);
   const { notes, data } = useVisibleNotes(view, sort);
   const { prompt, confirm } = useDialogs();
@@ -159,7 +161,7 @@ export function NoteList({ view, selected, onSelect, onOpenInNewTab, sort, setSo
               휴지통 비우기
             </button>
           )}
-          {view.type !== 'trash' && ai.enabled && notes.length > 0 && (
+          {view.type !== 'trash' && ai.on.organize && notes.length > 0 && (
             <button title="AI 정리 비서 — 이 목록의 노트에 노트북·태그·제목 제안" aria-label="AI 정리 비서" onClick={() => setOrganize(true)} className="flex h-7 items-center gap-1 rounded-md px-2 text-[12px] text-ink-2 hover:bg-surface hover:text-ink">
               <Sparkles size={14} className="text-primary" /> 정리
             </button>
@@ -178,7 +180,7 @@ export function NoteList({ view, selected, onSelect, onOpenInNewTab, sort, setSo
       {view.type === 'search' && (
         <>
           <AiSearchCard query={view.query} onOpen={(g) => onSelect(g)} exists={(g) => !!data?.notes.some((n) => n.guid === g && n.active)} />
-          <SemanticSearchCard query={view.query} shown={new Set(notes.map((n) => n.guid))} onOpen={(g) => onSelect(g)} />
+          {settings.ai.search && <SemanticSearchCard query={view.query} shown={new Set(notes.map((n) => n.guid))} onOpen={(g) => onSelect(g)} />}
         </>
       )}
 

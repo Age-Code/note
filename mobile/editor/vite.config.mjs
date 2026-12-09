@@ -20,6 +20,8 @@ export default defineConfig({
       // 도표 그리기(mermaid, 5MB+)는 넣지 않고 서버에서 받아 쓴다
       { find: /^\.\/mermaidRender$/, replacement: resolve(repo, 'mobile/editor/mermaidRender.mobile.ts') },
       { find: /^\.\.\/\.\.\/src\/ui\/mermaidRender$/, replacement: resolve(repo, 'mobile/editor/mermaidRender.mobile.ts') },
+      // HEIC 변환기(heic2any, 1MB+)는 빼고
+      { find: /^\.\/heic$/, replacement: resolve(repo, 'mobile/editor/heic.mobile.ts') },
       { find: /^react$/, replacement: resolve(repo, 'node_modules/react') },
       { find: /^react\/(.*)$/, replacement: resolve(repo, 'node_modules/react') + '/$1' },
       { find: /^react-dom$/, replacement: resolve(repo, 'node_modules/react-dom') },

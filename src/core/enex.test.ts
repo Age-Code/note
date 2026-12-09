@@ -123,3 +123,17 @@ describe('ENEX 내보내기', () => {
     expect(d.content).toEqual([{ type: 'paragraph', content: [{ type: 'text', text: 'a ' }, { type: 'text', text: 'b', marks: [{ type: 'italic' }] }] }]);
   });
 });
+
+describe('링크 카드', () => {
+  const doc = { type: 'doc', content: [{ type: 'linkCard', attrs: { href: 'https://example.com/a', title: '예시 <제목>', description: '설명', image: '', site: 'example.com' } }] };
+  it('ENML·Markdown·검색 글로 바뀐다', () => {
+    const enml = docToEnml(doc);
+    expect(enml).toContain('<a href="https://example.com/a">예시 &lt;제목&gt;</a>');
+    expect(enml).toContain('설명');
+    expect(summarize(doc).contentText).toContain('예시 <제목> 설명 https://example.com/a');
+  });
+  it('위험한 주소는 링크로 만들지 않는다', () => {
+    const bad = { type: 'doc', content: [{ type: 'linkCard', attrs: { href: 'javascript:alert(1)', title: 'x' } }] };
+    expect(docToEnml(bad)).not.toContain('javascript:');
+  });
+});

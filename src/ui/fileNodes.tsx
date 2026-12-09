@@ -69,7 +69,7 @@ function SketchButton({ onClick, busy, label = '위에 그리기' }: { onClick()
 }
 
 function ImageView(props: ReactNodeViewProps) {
-  const a = props.node.attrs as { hash: string | null; src: string | null; mime: string | null; fileName: string | null; width: number | null; height: number | null; alt: string | null };
+  const a = props.node.attrs as { hash: string | null; src: string | null; mime: string | null; fileName: string | null; width: number | null; height: number | null; alt: string | null; align: 'left' | 'right' | null };
   const ext = a.src && /^https?:\/\//i.test(a.src) ? a.src : null;
   const { url, loading } = useFileUrl(ext ? null : sourceOf(props), a.hash, a.mime ?? undefined);
   const src = ext ?? url;
@@ -99,9 +99,25 @@ function ImageView(props: ReactNodeViewProps) {
       setOpening(false);
     }
   };
+  // '/스케치'로 막 넣은 빈 그림판이면 바로 그리기 창을 연다
+  useEffect(() => {
+    const on = (ev: Event) => { if ((ev as CustomEvent<string>).detail === a.hash && url) void openSketch(); };
+    window.addEventListener(SKETCH_EVENT, on);
+    if (url && a.hash && pendingSketch === a.hash) { pendingSketch = null; void openSketch(); }
+    return () => window.removeEventListener(SKETCH_EVENT, on);
+  }, [url, a.hash]);
+  const editable = props.editor.isEditable;
+  const setAlign = (align: 'left' | 'right' | null) => props.updateAttributes({ align });
   return (
-    <NodeViewWrapper className={`sn-image ${props.selected ? 'is-selected' : ''}`} data-drag-handle="">
+    <NodeViewWrapper className={`sn-image ${props.selected ? 'is-selected' : ''} ${a.align ? `sn-float-${a.align}` : ''}`} data-drag-handle="">
       {src && !ext && canSketch(props) && <SketchButton onClick={openSketch} busy={opening} label="그림 위에 그리기" />}
+      {editable && props.selected && (
+        <div className="sn-image-align" role="group" aria-label="그림 배치">
+          <button type="button" aria-pressed={a.align === 'left'} title="왼쪽에 띄우고 글이 오른쪽으로 감싸기" onMouseDown={(e) => e.preventDefault()} onClick={() => setAlign('left')}>왼쪽</button>
+          <button type="button" aria-pressed={!a.align} title="한 줄을 다 쓰기" onMouseDown={(e) => e.preventDefault()} onClick={() => setAlign(null)}>가운데</button>
+          <button type="button" aria-pressed={a.align === 'right'} title="오른쪽에 띄우고 글이 왼쪽으로 감싸기" onMouseDown={(e) => e.preventDefault()} onClick={() => setAlign('right')}>오른쪽</button>
+        </div>
+      )}
       {sketch && <Annotator title={sketch.title} pages={sketch.pages} onSave={(sh) => sketch.save(sh).catch((e) => onError(`저장하지 못했습니다: ${e instanceof Error ? e.message : String(e)}`))} onClose={() => setSketch(null)} />}
       {src ? (
         <img src={src} alt={a.alt ?? a.fileName ?? ''} width={a.width ?? undefined} height={a.height ?? undefined} draggable={false} />
@@ -114,6 +130,30 @@ function ImageView(props: ReactNodeViewProps) {
       {aiOn(props) && <AiFileTools props={props} hash={a.hash} mime={a.mime} />}
     </NodeViewWrapper>
   );
+}
+
+const SKETCH_EVENT = 'sn-open-sketch';
+let pendingSketch: string | null = null;
+
+/** '/스케치': 빈 그림판(흰 PNG)을 넣고 바로 그리기 창을 연다 */
+export async function insertSketch(editor: Editor, source: FileSource | null, onError: (m: string) => void, pos?: number) {
+  if (!source?.add) return onError('여기에는 그림을 넣을 수 없습니다.');
+  const w = 1200, h = 800;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#ffffff';
+  g.fillRect(0, 0, w, h);
+  const blob = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/png'));
+  if (!blob) return onError('그림판을 만들지 못했습니다.');
+  const data = await blob.arrayBuffer();
+  const hash = await source.add(data, 'image/png');
+  pendingSketch = hash;
+  const node = { type: IMAGE_NODE, attrs: { hash, mime: 'image/png', size: data.byteLength, fileName: '스케치.png', width: w, height: h } };
+  const chain = editor.chain().focus();
+  (pos != null ? chain.insertContentAt(pos, node) : chain.insertContent(node)).run();
+  window.dispatchEvent(new CustomEvent(SKETCH_EVENT, { detail: hash }));
 }
 
 /** 새 창에서 열어도 되는 형식 (그 밖은 내려받기만) */
@@ -228,7 +268,7 @@ export const ImageNode = Node.create<FileNodeOptions>({
   atom: true,
   draggable: true,
   addOptions: () => ({ source: null, onError: () => {}, ai: false }),
-  addAttributes: () => ({ ...ATTRS, width: { default: null }, height: { default: null }, src: { default: null }, alt: { default: null } }),
+  addAttributes: () => ({ ...ATTRS, width: { default: null }, height: { default: null }, src: { default: null }, alt: { default: null }, align: { default: null } }),
   parseHTML: () => [
     {
       tag: 'img',
@@ -236,7 +276,9 @@ export const ImageNode = Node.create<FileNodeOptions>({
         const e = el as HTMLElement;
         const hash = e.getAttribute('data-hash');
         const src = e.getAttribute('src');
-        if (hash && /^[0-9a-f]{32}$/.test(hash)) return { hash, mime: e.getAttribute('data-mime'), fileName: e.getAttribute('data-file-name') };
+        const al = e.getAttribute('data-align');
+        const align = al === 'left' || al === 'right' ? al : null;
+        if (hash && /^[0-9a-f]{32}$/.test(hash)) return { hash, mime: e.getAttribute('data-mime'), fileName: e.getAttribute('data-file-name'), align };
         // 웹에서 복사한 그림은 주소만 둔다 (data:, blob: 주소는 버림)
         if (src && /^https?:\/\//i.test(src)) return { src, alt: e.getAttribute('alt') };
         return false;
@@ -248,6 +290,7 @@ export const ImageNode = Node.create<FileNodeOptions>({
     mergeAttributes(
       { 'data-hash': node.attrs.hash, 'data-mime': node.attrs.mime, 'data-file-name': node.attrs.fileName, alt: node.attrs.alt ?? node.attrs.fileName ?? '' },
       node.attrs.src ? { src: node.attrs.src } : {},
+      node.attrs.align ? { 'data-align': node.attrs.align } : {},
       { width: HTMLAttributes.width, height: HTMLAttributes.height },
     ),
   ],
@@ -323,9 +366,15 @@ export async function insertFiles(editor: Editor, files: File[], source: FileSou
       continue;
     }
     try {
-      const data = await f.arrayBuffer();
-      const fileName = cleanFileName(f.name);
-      const mime = guessMime(fileName, f.type);
+      let data = await f.arrayBuffer();
+      let fileName = cleanFileName(f.name);
+      let mime = guessMime(fileName, f.type);
+      // 아이폰 사진(HEIC)은 대부분 브라우저가 못 그려서 JPEG로 바꿔 넣는다
+      if (/^image\/hei[cf]/.test(mime)) {
+        const { heicToJpeg } = await import('./heic');
+        const jpg = await heicToJpeg(data);
+        if (jpg) { data = jpg; mime = 'image/jpeg'; fileName = fileName.replace(/\.hei[cf]$/i, '') + '.jpg'; }
+      }
       const hash = await source.add(data, mime);
       if (isImageMime(mime)) {
         const dim = await imageSize(data, mime);

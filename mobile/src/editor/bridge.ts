@@ -1,5 +1,5 @@
 /** 편집기 메시지 처리 중 기기·웹이 같은 부분 (첨부 읽기·열기) */
-import { Platform } from 'react-native';
+import { Linking, Platform } from 'react-native';
 import { blobs } from '../lib/blobs';
 import { ensureFile } from '../lib/server';
 import type { FileScope } from '@core/fileApi';
@@ -104,6 +104,9 @@ export function handleMessage(raw: string, post: (m: ToEditor) => void, ev: Edit
     }
     case 'openNote':
       return ev.onOpenNote?.(m.guid);
+    case 'openUrl':
+      if (/^https?:\/\//i.test(m.url)) void Linking.openURL(m.url).catch(() => undefined);
+      return;
     case 'addFile': {
       // 내 노트에만 (공유받은 노트의 첨부는 주인의 공간에 올려야 해서 휴대폰에서는 아직 안 함)
       if (ev.files && ev.files.kind !== 'mine') return post({ type: 'added', id: m.id, hash: null, error: '공유받은 노트에서는 그린 그림을 저장할 수 없습니다.' });

@@ -125,6 +125,7 @@ const rich: RichOptions = {
   findPeople: async (q) => (await ask('people', q)).filter((i) => i.email).map((i) => ({ email: i.email!, label: i.label ?? i.email!, hint: i.hint })),
   peopleEmpty: '이 노트를 볼 수 있는 다른 사람이 없습니다. 공유하면 @로 언급할 수 있어요',
   onMention: (p) => send({ type: 'mentioned', email: p.email, label: p.label }),
+  openUrl: (url) => send({ type: 'openUrl', url }),
 };
 
 function extensions(placeholder: string) {

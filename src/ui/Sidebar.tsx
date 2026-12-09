@@ -1,6 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { keyLabel } from '../desktop/platform';
 import { useState, type ReactNode, forwardRef } from 'react';
+import { Megaphone, SlidersHorizontal } from 'lucide-react';
 import { ArrowDownUp, Boxes, BookOpen, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, FileText, Hash, House, Layers, LayoutTemplate, Moon, Paperclip, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, Star, Sun, Trash2, Users, X } from 'lucide-react';
 import { db } from '../db/db';
 import { repo } from '../db/repo';
@@ -24,6 +25,10 @@ interface Props {
   onDaily(): void;
   theme: 'dark' | 'light';
   toggleTheme(): void;
+  /** 환경설정 열기 (news: 새 소식 탭) */
+  onPrefs?(tab?: 'news'): void;
+  /** 새 소식에 안 본 것이 있음 */
+  newsDot?: boolean;
   query: string;
   setQuery(q: string): void;
   onCollapse(): void;
@@ -36,7 +41,7 @@ interface Props {
   spaces?: { list: { id: string; name: string }[]; create(): void };
 }
 
-export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ view, setView, onNewNote, onNewTask, onNewEvent, onNewFromTemplate, onDaily, theme, toggleTheme, query, setQuery, onCollapse, account, notebookShare, onSettings, spaces }, searchRef) {
+export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ view, setView, onNewNote, onNewTask, onNewEvent, onNewFromTemplate, onDaily, theme, toggleTheme, onPrefs, newsDot, query, setQuery, onCollapse, account, notebookShare, onSettings, spaces }, searchRef) {
   const notebooks = useLiveQuery(() => db.notebooks.orderBy('name').toArray(), []) ?? [];
   const tags = useLiveQuery(() => db.tags.orderBy('name').toArray(), []) ?? [];
   const searches = useLiveQuery(() => db.searches.orderBy('name').toArray(), []) ?? [];
@@ -94,6 +99,19 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
       const guids = await db.notes.where('notebookGuid').equals(nb.guid).filter((n) => n.active).primaryKeys();
       if (!guids.length) return toast('이 노트북에 노트가 없습니다.');
       await safe(() => exportNotesToEnex(guids, nb.name));
+    } },
+    { label: 'HTML로 내보내기', onSelect: async () => {
+      const notes = (await db.notes.where('notebookGuid').equals(nb.guid).filter((n) => n.active).toArray()).sort((a, b) => b.updated - a.updated);
+      if (!notes.length) return toast('이 노트북에 노트가 없습니다.');
+      const { exportNotesHtml } = await import('./exportHtml');
+      await safe(() => exportNotesHtml(nb.name, notes));
+    } },
+    { label: 'PDF로 내보내기 (인쇄)', onSelect: async () => {
+      const notes = (await db.notes.where('notebookGuid').equals(nb.guid).filter((n) => n.active).toArray()).sort((a, b) => b.updated - a.updated);
+      if (!notes.length) return toast('이 노트북에 노트가 없습니다.');
+      toast("인쇄 창의 '대상'에서 'PDF로 저장'을 고르세요.");
+      const { printNotebook } = await import('./exportHtml');
+      await safe(() => printNotebook(nb.name, notes));
     } },
     { label: '노트북 삭제', danger: true, separatorBefore: true, onSelect: async () => {
       if (await confirm({ title: `'${nb.name}' 삭제`, body: '노트북 안의 노트는 휴지통으로 이동합니다.', confirmText: '삭제', danger: true })) {
@@ -153,6 +171,17 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
         <button onClick={toggleTheme} title={theme === 'dark' ? '라이트 테마' : '다크 테마'} className="flex h-7 w-7 items-center justify-center rounded-md text-ink-2 hover:bg-surface">
           {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
         </button>
+        {onPrefs && (
+          <button onClick={() => onPrefs('news')} title="새 소식" aria-label="새 소식" className="relative flex h-7 w-7 items-center justify-center rounded-md text-ink-2 hover:bg-surface">
+            <Megaphone size={15} />
+            {newsDot && <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-primary" />}
+          </button>
+        )}
+        {onPrefs && (
+          <button onClick={() => onPrefs()} title="환경설정 (AI 기능·편집기·단축키)" aria-label="환경설정" className="flex h-7 w-7 items-center justify-center rounded-md text-ink-2 hover:bg-surface">
+            <SlidersHorizontal size={15} />
+          </button>
+        )}
         {onSettings && (
           <button onClick={onSettings} title="데스크톱 설정" aria-label="데스크톱 설정" className="flex h-7 w-7 items-center justify-center rounded-md text-ink-2 hover:bg-surface">
             <Settings size={15} />

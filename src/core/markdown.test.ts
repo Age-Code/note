@@ -38,3 +38,11 @@ describe('표·첨부 Markdown', () => {
     expect(md).toContain('[계약서.pdf]');
   });
 });
+
+describe('링크 카드 Markdown', () => {
+  it('링크와 설명 인용으로', () => {
+    const md = toMarkdown('t', { type: 'doc', content: [{ type: 'linkCard', attrs: { href: 'https://e.com', title: '제목 [1]', description: '설명' } }] });
+    expect(md).toContain('[제목 1](https://e.com)');
+    expect(md).toContain('> 설명');
+  });
+});

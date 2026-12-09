@@ -251,6 +251,7 @@ export const PREF_GUIDS = {
   home: '7e3a0d51-0000-4000-8000-000000000001',
   scratch: '7e3a0d51-0000-4000-8000-000000000002',
   daily: '7e3a0d51-0000-4000-8000-000000000003',
+  settings: '7e3a0d51-0000-4000-8000-000000000004',
 } as const;
 export type PrefKey = keyof typeof PREF_GUIDS;
 

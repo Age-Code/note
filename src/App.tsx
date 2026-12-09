@@ -24,7 +24,10 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { isDesktop, isMac, windowKind } from './desktop/platform';
 import { onDesktopEvent, openNoteWindow, setGlobalShortcuts, setWindowTitle, toggleFullscreen } from './desktop/bridge';
 import { NoteWindow, QuickNoteWindow } from './desktop/Windows';
-import { AppLockGate } from './ui/AppLock';
+import { AppLockGate, lockNow } from './ui/AppLock';
+import { SettingsDialog, useAppSettings } from './ui/Settings';
+import { comboFromEvent, effectiveShortcuts, type ShortcutId } from './core/shortcuts';
+import { LATEST_RELEASE } from './core/whatsNew';
 import { PlannerProvider, usePlanner, type PlannerCtx } from './ui/planner/Planner';
 import { AiProvider } from './ui/ai/AiContext';
 import { TasksPane } from './ui/planner/TasksPane';
@@ -242,6 +245,8 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
   const { toast, prompt: ask } = useDialogs();
   const safeRun = useSafe();
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [prefsOpen, setPrefsOpen] = useState<null | 'ai' | 'keys' | 'news'>(null);
+  const appSettings = useAppSettings();
 
   // 데스크톱: 전역 단축키 등록 (다른 앱이 쓰는 것은 알림)
   useEffect(() => {
@@ -448,21 +453,20 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (isDesktop && desktopKey(e)) return;
-      if ((e.metaKey || e.ctrlKey) && !e.altKey && e.code === 'KeyK') {
-        e.preventDefault();
-        focusSearch();
-      } else if ((e.metaKey || e.ctrlKey) && e.altKey && e.code === 'KeyS') {
-        e.preventDefault();
-        setCollapsed((c) => !c);
-      } else if ((e.metaKey || e.ctrlKey) && e.altKey && /^Digit[12359]$/.test(e.code)) {
-        // 명세 00 사이드바 단축키: ⌥⌘1 홈 · 2 노트 · 3 작업 · 5 캘린더 · 9 템플릿
-        e.preventDefault();
-        const to: Record<string, View> = { Digit1: { type: 'home' }, Digit2: { type: 'all' }, Digit3: { type: 'tasks' }, Digit5: { type: 'calendar' }, Digit9: { type: 'templates' } };
-        setView(to[e.code]);
-      } else if (e.altKey && e.code === 'KeyN') {
-        e.preventDefault();
-        newNote();
-      }
+      // 환경설정에서 바꿀 수 있는 앱 단축키 (명세 00: ⌘/ 로 목록·수정)
+      const combo = comboFromEvent(e, isMac);
+      if (!combo) return;
+      const keys = effectiveShortcuts(appSettings.keys);
+      const id = (Object.keys(keys) as ShortcutId[]).find((k) => keys[k] === combo);
+      if (!id) return;
+      e.preventDefault();
+      const go: Partial<Record<ShortcutId, View>> = { goHome: { type: 'home' }, goNotes: { type: 'all' }, goTasks: { type: 'tasks' }, goFiles: { type: 'files' }, goCalendar: { type: 'calendar' }, goShared: { type: 'shared' }, goTemplates: { type: 'templates' } };
+      if (go[id]) setView(go[id]!);
+      else if (id === 'search') focusSearch();
+      else if (id === 'sidebar') setCollapsed((c) => !c);
+      else if (id === 'newNote') newNote();
+      else if (id === 'shortcuts') setPrefsOpen('keys');
+      else if (id === 'lockNow') lockNow();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -534,7 +538,7 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
       {collapsed ? (
         <SidebarRail setView={setView} onExpand={() => setCollapsed(false)} onNewNote={newNote} onSearch={() => { setCollapsed(false); setTimeout(() => searchRef.current?.focus()); }} />
       ) : (
-        <Sidebar ref={searchRef} view={view} setView={setView} onNewNote={newNote} onNewTask={() => planner.current?.newTask()} onNewEvent={() => planner.current?.newEvent()} onNewFromTemplate={() => setPicker(true)} onDaily={() => void openDaily()} theme={theme} toggleTheme={toggleTheme} account={account} query={query} setQuery={setQuery} onCollapse={() => setCollapsed(true)} notebookShare={notebookShare} onSettings={isDesktop ? () => setSettingsOpen(true) : undefined}
+        <Sidebar ref={searchRef} view={view} setView={setView} onNewNote={newNote} onNewTask={() => planner.current?.newTask()} onNewEvent={() => planner.current?.newEvent()} onNewFromTemplate={() => setPicker(true)} onDaily={() => void openDaily()} theme={theme} toggleTheme={toggleTheme} account={account} query={query} setQuery={setQuery} onCollapse={() => setCollapsed(true)} notebookShare={notebookShare} onSettings={isDesktop ? () => setSettingsOpen(true) : undefined} onPrefs={(t) => setPrefsOpen(t ?? 'ai')} newsDot={appSettings.seenWhatsNew !== LATEST_RELEASE}
           spaces={user ? { list: spaces, create: async () => {
             const name = await ask({ title: '새 스페이스', label: '이름 (예: 우리 팀, 가족 여행)' });
             if (!name) return;
@@ -577,6 +581,7 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
       </main>
     </div>
       {settingsOpen && <DesktopSettings onClose={() => setSettingsOpen(false)} />}
+      {prefsOpen && <SettingsDialog initial={prefsOpen} onClose={() => setPrefsOpen(null)} />}
       {picker && (
         <TemplatePicker onClose={() => setPicker(false)} onPick={(id) => { setPicker(false); void newFromTemplate(id); }} />
       )}

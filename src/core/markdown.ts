@@ -45,6 +45,12 @@ function block(n: PMNode, indent = ''): string {
       return `$$\n${String(n.attrs?.latex ?? '')}\n$$`;
     case 'mermaid':
       return '```mermaid\n' + String(n.attrs?.code ?? '') + '\n```';
+    case 'linkCard': {
+      const href = String(n.attrs?.href ?? '');
+      const t = String(n.attrs?.title || href).replace(/[[\]]/g, '');
+      const d = String(n.attrs?.description ?? '');
+      return `[${t}](${href})` + (d ? `\n> ${d}` : '');
+    }
     case 'toc':
       return '';
     case 'encrypted':
