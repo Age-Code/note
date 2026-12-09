@@ -297,7 +297,7 @@ export function TagsPane({ setView }: { setView(v: View): void }) {
       <div className="flex-1 overflow-y-auto px-5 pb-5 pt-2">
         {!match.size && (tags.length ? <div className="py-16 text-center text-[14px] text-ink-3">맞는 태그가 없습니다</div> : (
           <div className="flex flex-col items-center py-20 text-center">
-            <EmptyNotesArt />
+            <EmptyNotesArt className="h-[124px] w-[156px] shrink-0" />
             <p className="mt-4 text-[15px] font-semibold text-ink">아직 태그가 없어요</p>
             <p className="mt-1 text-[13px] text-ink-2">노트 아래쪽이나 본문의 #태그로 붙일 수 있습니다.</p>
             <button onClick={() => setCreating(true)} className="mt-2 flex items-center gap-1 text-[14px] font-semibold text-link hover:underline"><TagIcon size={14} /> 첫 태그 만들기</button>

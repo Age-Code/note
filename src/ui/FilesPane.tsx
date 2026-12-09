@@ -104,7 +104,7 @@ export function FilesPane({ onOpenNote }: { onOpenNote(guid: string): void }) {
         <div className="min-h-0 flex-1 overflow-y-auto pb-6">
           {!shown.length ? (
             <div className="flex h-full flex-col items-center justify-center px-6 pb-16 text-center">
-              <EmptyNotesArt />
+              <EmptyNotesArt className="h-[124px] w-[156px] shrink-0" />
               <p className="mt-4 text-[15px] font-semibold text-ink">{all.length ? '맞는 파일이 없습니다' : '중요한 파일을 한곳에서 보세요'}</p>
               <p className="mt-1 text-[13px] leading-5 text-ink-2">{all.length ? '다른 낱말로 찾아 보세요.' : '노트에 사진·PDF·파일을 넣으면 여기에 모입니다.'}</p>
             </div>
