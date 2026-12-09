@@ -47,11 +47,19 @@ export interface AppSettings {
   keys?: Partial<Record<ShortcutId, string>>;
   /** 새 소식에서 마지막으로 본 판 */
   seenWhatsNew?: string;
+  /** 사이드바에서 숨길 항목 (Evernote 설정 › 사이드바) */
+  sidebar?: { hide: SidebarItem[] };
   /** 저장한 AI 프롬프트 (AI 편집 창에 단추로) */
   prompts?: SavedPrompt[];
   /** AI가 기억할 것 (AI 비서에 늘 같이 보낸다) */
   aiMemory?: string[];
 }
+
+export type SidebarItem = 'shortcuts' | 'recent' | 'tasks' | 'files' | 'calendar' | 'templates' | 'tags' | 'shared' | 'searches' | 'spaces';
+export const SIDEBAR_ITEMS: [SidebarItem, string][] = [
+  ['shortcuts', '바로가기'], ['recent', '최근 노트'], ['tasks', '작업'], ['files', '파일'], ['calendar', '캘린더'], ['templates', '템플릿'],
+  ['tags', '태그'], ['shared', '나와 공유됨'], ['searches', '저장된 검색'], ['spaces', '스페이스'],
+];
 
 export interface SavedPrompt {
   id: string;

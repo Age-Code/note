@@ -127,3 +127,14 @@ describe('뒤로·앞으로 이동 (Evernote 탭 줄 ← →)', () => {
     expect(s.tabs.map((t) => t.id)).toEqual([last, first]);
   });
 });
+
+describe('initialTabs start view', () => {
+  it('opens home, notes or the last simple view', () => {
+    const v = (s: TabsState) => activeTab(s).view;
+    expect(v(initialTabs())).toEqual({ type: 'home' });
+    expect(v(initialTabs('notes'))).toEqual({ type: 'all' });
+    expect(v(initialTabs('last', { type: 'calendar' }))).toEqual({ type: 'calendar' });
+    expect(v(initialTabs('last', { type: 'notebook', guid: 'x' }))).toEqual({ type: 'home' });
+    expect(v(initialTabs('last', null))).toEqual({ type: 'home' });
+  });
+});

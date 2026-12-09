@@ -4,12 +4,15 @@
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Editor } from '@tiptap/react';
-import { ChevronDown, ChevronRight, PlusCircle } from 'lucide-react';
+import type { ComponentType } from 'react';
+import { ChevronDown, ChevronRight, PlusCircle, AtSign, Calendar, CalendarDays, CalendarPlus, ChevronsDownUp, CircleCheck, Clock, Code, FilePlus2, FileSymlink, Hash, Heading1, Heading2, Heading3, Heading4, Image as ImageIcon, Link2, List, ListChecks, ListOrdered, ListTree, MessageSquareQuote, Mic, Minus, Paperclip, PenLine, Pilcrow, Quote, SeparatorHorizontal, Sigma, SquareArrowOutUpRight, SquareCode, SquareSigma, Table, Workflow } from 'lucide-react';
 import { SLASH_SECTIONS, filterSlash, type SlashItem } from './slash';
 import { DEFAULT_FONT_SIZE, FONTS, FONT_SIZES } from './formatKit';
 import { Popover, indent } from './NoteTools';
 import type { AiAction } from '../core/ai';
 
+/** 넣기 메뉴 항목 아이콘 (Evernote 넣기 메뉴처럼 줄마다 아이콘) */
+const INSERT_ICONS: Record<string, ComponentType<{ size?: number }>> = { task: CircleCheck, event: CalendarPlus, newlinked: FilePlus2, notelink: FileSymlink, mention: AtSign, inlinetag: Hash, datemention: CalendarDays, link: Link2, toc: ListTree, table: Table, hr: Minus, pagebreak: SeparatorHorizontal, quote: Quote, callout: MessageSquareQuote, toggle: ChevronsDownUp, h1: Heading1, h2: Heading2, h3: Heading3, h4: Heading4, p: Pilcrow, ul: List, check: ListChecks, ol: ListOrdered, image: ImageIcon, file: Paperclip, record: Mic, sketch: PenLine, linkcard: SquareArrowOutUpRight, code: SquareCode, inlinecode: Code, math: Sigma, mathblock: SquareSigma, diagram: Workflow, date: Calendar, time: Clock };
 const row = 'flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[14px] font-medium text-ink-menu hover:bg-surface disabled:opacity-40';
 const head = 'px-2.5 pb-1 pt-2 text-[12px] font-semibold text-ink-3';
 
@@ -52,7 +55,7 @@ function InsertList({ onRun, hide }: { onRun(item: SlashItem): void; hide?: (id:
               {items.map((it) => (
                 <button key={it.id} role="option" aria-selected={list[idx] === it} onMouseDown={(e) => e.preventDefault()} onClick={() => onRun(it)}
                   onMouseEnter={() => setIdx(list.indexOf(it))}
-                  className={`${row} ${list[idx] === it ? 'bg-surface' : ''}`}>{it.label}</button>
+                  className={`${row} ${list[idx] === it ? 'bg-surface' : ''}`}>{(() => { const I = INSERT_ICONS[it.id]; return <span className="flex w-4 justify-center text-ink-2" aria-hidden>{I ? <I size={16} /> : null}</span>; })()}{it.label}</button>
               ))}
             </div>
           );

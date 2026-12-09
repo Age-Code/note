@@ -1,6 +1,7 @@
 /**
  * 작업 화면 (Evernote Tasks: 탭 내 작업·노트북·노트·오늘 / 새 작업 · 필터 · 정렬 · 작업 찾기 / 표: 제목·마감일·노트·담당자).
  */
+import { stripMd } from '../../core/mdText';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { ArrowDownWideNarrow, ArrowUpNarrowWide, Bell, CheckCircle2, ChevronDown, ChevronRight, FileText, Filter, Flag, Loader2, Plus, Repeat as RepeatIcon, RotateCw, Search, UserRound } from 'lucide-react';
@@ -265,7 +266,7 @@ function AssignedList({ hook, q }: { hook: AssignedHook; q: string }) {
             </button>
             <div className="min-w-0 flex-1">
               <div className={`truncate text-[14px] ${done ? 'text-ink-3 line-through' : 'text-ink'}`}>{t.title || '제목 없는 작업'}</div>
-              {t.description && <div className="truncate text-[12px] text-ink-3">{t.description}</div>}
+              {t.description && <div className="truncate text-[12px] text-ink-3">{stripMd(t.description)}</div>}
               <div className="flex flex-wrap items-center gap-x-2.5 text-[12px] text-ink-2">
                 <span>{t.ownerEmail} 님이 맡김</span>
                 {t.due != null && <span className={overdue ? 'font-medium text-danger' : ''}>{dueLabel({ due: t.due, dueAllDay: t.dueAllDay, completed: t.completed } as Task)}</span>}

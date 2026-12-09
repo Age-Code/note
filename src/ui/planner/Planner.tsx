@@ -6,7 +6,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 import { parseAssignee } from '../../core/assign';
 import { personLabel } from '../../core/comments';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Bell, CalendarDays, Flag, MapPin, Repeat as RepeatIcon, Trash2, UserRound, X } from 'lucide-react';
+import { Bell, CalendarDays, Check, ChevronDown, FileText, Flag, MapPin, Pencil, Repeat as RepeatIcon, Trash2, TriangleAlert, UserRound, X } from 'lucide-react';
 import { db } from '../../db/db';
 import { repo } from '../../db/repo';
 import type { CalEvent, Priority, Repeat, Task } from '../../core/types';
@@ -16,6 +16,7 @@ import {
 } from '../../core/tasks';
 import { useDialogs, useSafe } from '../dialogs';
 import { askNotificationPermission } from './alerts';
+import { DescBox } from './DescBox';
 
 type TaskReq = { kind: 'task'; guid?: string; init?: Partial<Task> };
 type EventReq = { kind: 'event'; guid?: string; init?: Partial<CalEvent> & { start: number } };
@@ -67,38 +68,54 @@ export function PlannerProvider({ children, openNote, assign }: { children: Reac
 
 // ── 공통 조각 ──
 
-function Shell({ title, onClose, children, footer }: { title: string; onClose(): void; children: ReactNode; footer: ReactNode }) {
+function Shell({ title, onClose, children, footer, hideTitle, top }: { title: string; onClose(): void; children: ReactNode; footer: ReactNode; hideTitle?: boolean; top?: ReactNode }) {
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/20 backdrop-blur-[2px]" onMouseDown={onClose}>
+    <div className="sn-backdrop fixed inset-0 z-40 flex items-center justify-center p-4" onMouseDown={onClose}>
       <div
         role="dialog"
         aria-label={title}
-        className="flex max-h-[90vh] w-[480px] flex-col rounded-2xl border border-line bg-app shadow-modal"
+        className="flex max-h-[90vh] w-[600px] max-w-full flex-col rounded-2xl bg-app shadow-modal"
         onMouseDown={(e) => e.stopPropagation()}
         onKeyDown={(e) => e.key === 'Escape' && onClose()}
       >
-        <div className="flex items-center justify-between px-6 pb-2 pt-5">
-          <h2 className="text-[18px] font-semibold text-ink">{title}</h2>
-          <button onClick={onClose} aria-label="닫기" className="flex h-7 w-7 items-center justify-center rounded-md text-ink-2 hover:bg-surface"><X size={16} /></button>
+        <div className="flex items-center justify-between gap-2 px-6 pb-1 pt-5">
+          {hideTitle ? top : <h2 className="text-[18px] font-semibold text-ink">{title}</h2>}
+          <button onClick={onClose} aria-label="닫기" className="ml-auto flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ink-2 hover:bg-surface hover:text-ink"><X size={18} /></button>
         </div>
         <div className="flex-1 overflow-y-auto px-6 pb-2">{children}</div>
-        <div className="flex items-center gap-2 border-t border-line px-6 py-3">{footer}</div>
+        <div className="flex items-center gap-2 px-6 pb-6 pt-5">{footer}</div>
       </div>
     </div>
   );
 }
 
+/** 왼쪽 라벨 열(아이콘 + 굵은 이름) │ 오른쪽 내용 — Evernote 작업 창 줄 */
 export function Row({ icon, label, children }: { icon: ReactNode; label: string; children: ReactNode }) {
   return (
-    <div className="flex min-h-10 items-start gap-3 py-1.5">
-      <span className="mt-2 shrink-0 text-ink-2" title={label} aria-hidden>{icon}</span>
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5" role="group" aria-label={label}>{children}</div>
+    <div className="flex min-h-[60px] items-start gap-3 py-3">
+      <span className="flex h-8 w-[136px] shrink-0 items-center gap-3 text-[13px] font-semibold text-ink max-sm:w-8">
+        <span className="flex w-4 justify-center text-ink-2" aria-hidden>{icon}</span>
+        <span className="max-sm:hidden">{label}</span>
+      </span>
+      <div className="flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-2" role="group" aria-label={`${label} 항목`}>{children}</div>
     </div>
   );
 }
 
-const inputCls = 'h-8 rounded-md border border-line bg-panel px-2 text-[13px] text-ink outline-none focus:border-accent disabled:opacity-40';
-const chipCls = (on: boolean) => `h-7 rounded-full px-2.5 text-[12px] font-medium ${on ? 'bg-accent text-white' : 'bg-surface text-ink-2 hover:text-ink'}`;
+const inputCls = 'h-8 rounded-md border border-line bg-panel px-2 text-[14px] text-ink outline-none focus:border-accent disabled:opacity-40';
+const chipCls = (on: boolean) => `h-8 rounded-md border border-dashed px-2 text-[15px] font-medium transition-colors ${on ? 'border-accent bg-accent text-white' : 'border-line bg-surface/70 text-ink hover:bg-line'}`;
+const btnGhost = 'h-10 rounded-lg border border-line px-5 text-[14px] font-semibold text-ink hover:bg-surface';
+const btnMain = 'h-10 rounded-lg bg-primary px-5 text-[14px] font-semibold text-on-primary hover:brightness-105';
+
+/** Evernote식 작은 켜기/끄기 */
+function MiniSwitch({ on, label, onChange }: { on: boolean; label: string; onChange(v: boolean): void }) {
+  return (
+    <button type="button" role="switch" aria-checked={on} aria-label={label} onClick={() => onChange(!on)}
+      className={`relative h-5 w-[30px] shrink-0 rounded-full transition-colors ${on ? 'bg-accent' : 'bg-line'}`}>
+      <span className={`absolute top-[3px] h-[14px] w-[14px] rounded-full bg-white shadow transition-[left] ${on ? 'left-[13px]' : 'left-[3px]'}`} />
+    </button>
+  );
+}
 
 function RepeatField({ value, onChange, disabled }: { value: Repeat | null; onChange(r: Repeat | null): void; disabled?: boolean }) {
   return (
@@ -170,11 +187,11 @@ function AssigneeField({ value, onChange, noteGuid, assign }: { value: string; o
 }
 
 /** 노트 고르기 (최근 고친 순) */
-function NotePicker({ value, onChange }: { value: string | null; onChange(g: string | null): void }) {
+function NotePicker({ value, onChange, overlay }: { value: string | null; onChange(g: string | null): void; overlay?: boolean }) {
   const notes = useLiveQuery(() => db.notes.filter((n) => n.active).toArray(), []) ?? [];
   notes.sort((a, b) => b.updated - a.updated);
   return (
-    <select aria-label="노트" className={`${inputCls} min-w-0 max-w-[260px] flex-1`} value={value ?? ''} onChange={(e) => onChange(e.target.value || null)}>
+    <select aria-label="노트" className={overlay ? 'absolute inset-0 cursor-pointer opacity-0' : `${inputCls} min-w-0 max-w-[260px] flex-1`} value={value ?? ''} onChange={(e) => onChange(e.target.value || null)}>
       <option value="">노트 없음</option>
       {notes.slice(0, 500).map((n) => <option key={n.guid} value={n.guid}>{n.title || '제목 없음'}</option>)}
     </select>
@@ -198,8 +215,10 @@ function TaskForm({ initial, isNew, onClose, openNote, assign }: { initial: Task
   const safe = useSafe();
   const { confirm } = useDialogs();
   const hasDue = t.due != null;
+  const [needTitle, setNeedTitle] = useState(false);
 
   const save = async () => {
+    if (!t.title.trim()) { setNeedTitle(true); document.getElementById('task-title')?.focus(); return; }
     let assignee: Task['assignee'] = null;
     try {
       assignee = parseAssignee(who, who.trim().toLowerCase() === initial.assignee?.email ? initial.assignee?.name : personLabel(who.trim()));
@@ -209,7 +228,7 @@ function TaskForm({ initial, isNew, onClose, openNote, assign }: { initial: Task
     }
     const changedTo = assignee && assignee.email !== initial.assignee?.email && assignee.email !== assign?.myEmail.toLowerCase() ? assignee.email : null;
     const ok = await safe(async () => {
-      const clean = normalizeTask({ ...t, assignee, title: t.title.trim() || '제목 없는 작업' });
+      const clean = normalizeTask({ ...t, assignee, title: t.title.trim() });
       if (isNew) await repo.createTask(clean);
       else await repo.updateTask(clean.guid, editPatch(initial, clean));
       return true;
@@ -226,9 +245,21 @@ function TaskForm({ initial, isNew, onClose, openNote, assign }: { initial: Task
   };
   const today = startOfDay(Date.now());
 
+  const noteTitle = useLiveQuery(async () => (t.noteGuid ? (await db.notes.get(t.noteGuid))?.title || '제목 없음' : null), [t.noteGuid]);
+
   return (
     <Shell
       title={isNew ? '새 작업' : '작업'}
+      hideTitle
+      top={
+        // 작업이 들어갈 곳 (Evernote: 'Things to do ▾')
+        <label className="relative flex h-8 min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-[13px] font-medium text-ink-2 hover:bg-surface hover:text-ink">
+          <FileText size={14} className="shrink-0" />
+          <span className="truncate">{noteTitle ?? '노트 없음'}</span>
+          <ChevronDown size={14} className="shrink-0" />
+          <NotePicker value={t.noteGuid} onChange={(noteGuid) => set({ noteGuid })} overlay />
+        </label>
+      }
       onClose={onClose}
       footer={
         <>
@@ -240,79 +271,75 @@ function TaskForm({ initial, isNew, onClose, openNote, assign }: { initial: Task
                   onClose();
                 }
               }}
-              className="flex h-9 items-center gap-1 rounded-full px-3 text-[13px] font-medium text-danger hover:bg-surface"
+              className="flex h-10 items-center gap-1.5 rounded-lg px-3 text-[14px] font-semibold text-danger hover:bg-surface"
             >
-              <Trash2 size={14} /> 삭제
+              <Trash2 size={15} /> 작업 삭제
             </button>
           )}
+          {!isNew && t.noteGuid && <button type="button" onClick={() => openNote(t.noteGuid!)} className="h-10 rounded-lg px-3 text-[14px] font-medium text-link hover:bg-surface">노트 열기</button>}
           <span className="flex-1" />
-          <button onClick={onClose} className="h-9 rounded-full px-4 text-[14px] text-ink-2 hover:bg-surface">취소</button>
-          <button onClick={save} className="h-9 rounded-full bg-primary px-4 text-[14px] font-semibold text-on-primary">저장</button>
+          <button onClick={onClose} className={btnGhost}>취소</button>
+          <button onClick={save} className={btnMain}>{isNew ? '작업 만들기' : '저장'}</button>
         </>
       }
     >
-      <div className="flex items-center gap-2">
-        <input type="checkbox" aria-label="완료" checked={!!t.completed} onChange={(e) => set({ completed: e.target.checked ? Date.now() : null })} className="h-4 w-4 accent-[var(--task)]" />
+      <div className="flex items-center gap-3 pb-3 pt-2">
+        <button type="button" role="checkbox" aria-checked={!!t.completed} aria-label="완료" onClick={() => set({ completed: t.completed ? null : Date.now() })}
+          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-[1.5px] ${t.completed ? 'border-task bg-task text-white' : 'border-ink-3 hover:border-task'}`}>
+          {t.completed && <Check size={12} strokeWidth={3} />}
+        </button>
         <input
           autoFocus
           value={t.title}
-          placeholder="작업 이름"
+          id="task-title"
+          placeholder="작업 입력"
           aria-label="작업 이름"
-          onChange={(e) => set({ title: e.target.value })}
+          aria-invalid={needTitle}
+          aria-describedby={needTitle ? 'task-title-err' : undefined}
+          onChange={(e) => { set({ title: e.target.value }); if (e.target.value.trim()) setNeedTitle(false); }}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); void save(); } }}
-          className="h-10 flex-1 rounded-lg border border-line bg-panel px-3 text-[15px] font-medium text-ink outline-none focus:border-accent"
+          className="h-9 min-w-0 flex-1 bg-transparent text-[18px] font-medium text-ink outline-none placeholder:text-ink-3"
         />
       </div>
-      <textarea
-        value={t.description}
-        placeholder="설명 추가"
-        aria-label="설명"
-        rows={2}
-        onChange={(e) => set({ description: e.target.value })}
-        className="mt-2 w-full resize-y rounded-lg border border-line bg-panel px-3 py-2 text-[13px] text-ink outline-none focus:border-accent"
-      />
+      {needTitle && <p id="task-title-err" role="alert" className="-mt-2 mb-2 pl-8 text-[15px] text-danger">필수 항목입니다</p>}
+      <Row icon={<Pencil size={16} />} label="설명">
+        <DescBox value={t.description} onChange={(description) => set({ description })} placeholder="이 작업은 무엇인가요?" label="설명" />
+      </Row>
       <Row icon={<CalendarDays size={16} />} label="마감일">
-        <input type="date" aria-label="마감 날짜" className={inputCls} value={hasDue ? toDateInput(t.due!) : ''} onChange={(e) => (e.target.value ? setDue(e.target.value, hasDue ? toTimeInput(t.due!) : '09:00', hasDue ? t.dueAllDay : true) : set({ due: null }))} />
+        <button type="button" aria-pressed={hasDue && t.dueAllDay && t.due === today} className={chipCls(hasDue && t.dueAllDay && t.due === today)} onClick={() => set({ due: today, dueAllDay: true })}>오늘</button>
+        <button type="button" aria-pressed={hasDue && t.dueAllDay && t.due === addDays(today, 1)} className={chipCls(hasDue && t.dueAllDay && t.due === addDays(today, 1))} onClick={() => set({ due: addDays(today, 1), dueAllDay: true })}>내일</button>
+        <label className={`${chipCls(false)} flex cursor-pointer items-center gap-1.5`}>
+          <Pencil size={13} />
+          <input type="date" aria-label="마감 날짜" className="w-[118px] bg-transparent text-[14px] outline-none [color-scheme:inherit]" value={hasDue ? toDateInput(t.due!) : ''} onChange={(e) => (e.target.value ? setDue(e.target.value, hasDue ? toTimeInput(t.due!) : '09:00', hasDue ? t.dueAllDay : true) : set({ due: null }))} />
+        </label>
         {hasDue && !t.dueAllDay && <input type="time" aria-label="마감 시각" className={inputCls} value={toTimeInput(t.due!)} onChange={(e) => setDue(toDateInput(t.due!), e.target.value, false)} />}
         {hasDue && (
-          <label className="flex items-center gap-1 text-[12px] text-ink-2">
-            <input type="checkbox" checked={t.dueAllDay} onChange={(e) => setDue(toDateInput(t.due!), toTimeInput(t.due!) === '00:00' ? '09:00' : toTimeInput(t.due!), e.target.checked)} /> 시간 없이
+          <label className="flex items-center gap-1.5 text-[13px] text-ink-2">
+            <input type="checkbox" className="accent-accent" checked={t.dueAllDay} onChange={(e) => setDue(toDateInput(t.due!), toTimeInput(t.due!) === '00:00' ? '09:00' : toTimeInput(t.due!), e.target.checked)} /> 시간 없이
           </label>
         )}
-        {!hasDue && (
-          <>
-            <button type="button" className={chipCls(false)} onClick={() => set({ due: today, dueAllDay: true })}>오늘</button>
-            <button type="button" className={chipCls(false)} onClick={() => set({ due: addDays(today, 1), dueAllDay: true })}>내일</button>
-            <button type="button" className={chipCls(false)} onClick={() => set({ due: addDays(today, 7), dueAllDay: true })}>다음 주</button>
-          </>
-        )}
-        {hasDue && <button type="button" onClick={() => set({ due: null })} className="text-[12px] text-ink-3 hover:text-ink">지우기</button>}
+        {hasDue && <button type="button" onClick={() => set({ due: null })} className="text-[13px] text-ink-3 hover:text-ink">지우기</button>}
       </Row>
       <Row icon={<RepeatIcon size={16} />} label="반복">
         <RepeatField value={t.repeat} onChange={(repeat) => set({ repeat })} disabled={!hasDue} />
-        {!hasDue && <span className="text-[12px] text-ink-3">마감일을 정하면 쓸 수 있습니다</span>}
+        {!hasDue && <span className="text-[13px] text-ink-3">마감일을 정하면 쓸 수 있습니다</span>}
       </Row>
-      <Row icon={<Bell size={16} />} label={`알림 (최대 ${REMINDERS_MAX}개)`}>
+      <Row icon={<Bell size={16} />} label="알림">
         <RemindersField value={t.reminders} onChange={(reminders) => set({ reminders })} disabled={!hasDue} />
-      </Row>
-      <Row icon={<Flag size={16} />} label="플래그·우선순위">
-        <button type="button" aria-pressed={t.flagged} onClick={() => set({ flagged: !t.flagged })} className={`flex h-7 items-center gap-1 rounded-full px-2.5 text-[12px] font-medium ${t.flagged ? 'bg-danger/15 text-danger' : 'bg-surface text-ink-2'}`}>
-          <Flag size={12} fill={t.flagged ? 'currentColor' : 'none'} /> 플래그
-        </button>
-        <select aria-label="우선순위" className={inputCls} value={t.priority ?? ''} onChange={(e) => set({ priority: (e.target.value || null) as Priority | null })}>
-          <option value="">우선순위 없음</option>
-          {(['high', 'medium', 'low'] as Priority[]).map((p) => <option key={p} value={p}>{PRIORITY_LABEL[p]}</option>)}
-        </select>
-      </Row>
-      <Row icon={<span className="text-[13px]">📝</span>} label="노트">
-        <NotePicker value={t.noteGuid} onChange={(noteGuid) => set({ noteGuid })} />
-        {t.noteGuid && <button type="button" onClick={() => openNote(t.noteGuid!)} className="text-[12px] text-link hover:underline">노트 열기</button>}
       </Row>
       {(assign || initial.assignee) && (
         <Row icon={<UserRound size={16} />} label="담당자">
           <AssigneeField value={who} onChange={setWho} noteGuid={t.noteGuid} assign={assign} />
         </Row>
       )}
+      <Row icon={<TriangleAlert size={16} />} label="우선순위">
+        {(['low', 'medium', 'high'] as Priority[]).map((p) => (
+          <button key={p} type="button" aria-pressed={t.priority === p} className={chipCls(t.priority === p)} onClick={() => set({ priority: t.priority === p ? null : p })}>{PRIORITY_LABEL[p]}</button>
+        ))}
+      </Row>
+      <Row icon={<Flag size={16} />} label="플래그">
+        <MiniSwitch on={t.flagged} label="플래그" onChange={(flagged) => set({ flagged })} />
+      </Row>
     </Shell>
   );
 }
@@ -332,9 +359,11 @@ function EventForm({ initial, isNew, onClose, openNote }: { initial: CalEvent; i
   const { confirm } = useDialogs();
   // 종일 일정의 end는 다음 날 0시라서, 화면에는 마지막 날로 보여 준다
   const endShown = e.allDay ? addDays(e.end, -1) : e.end;
+  const [needTitle, setNeedTitle] = useState(false);
 
   const persist = async () => {
-    const clean = normalizeEvent({ ...e, title: e.title.trim() || '제목 없는 일정' });
+    if (!e.title.trim()) { setNeedTitle(true); document.getElementById('event-title')?.focus(); return null; }
+    const clean = normalizeEvent({ ...e, title: e.title.trim() });
     if (isNew) await repo.createEvent(clean);
     else await repo.updateEvent(clean.guid, editPatch(initial, clean));
     return clean;
@@ -371,26 +400,30 @@ function EventForm({ initial, isNew, onClose, openNote }: { initial: CalEvent; i
                   onClose();
                 }
               }}
-              className="flex h-9 items-center gap-1 rounded-full px-3 text-[13px] font-medium text-danger hover:bg-surface"
+              className="flex h-10 items-center gap-1.5 rounded-lg px-3 text-[14px] font-medium text-danger hover:bg-surface"
             >
               <Trash2 size={14} /> 삭제
             </button>
           )}
           <span className="flex-1" />
-          <button onClick={onClose} className="h-9 rounded-full px-4 text-[14px] text-ink-2 hover:bg-surface">취소</button>
-          <button onClick={save} className="h-9 rounded-full bg-primary px-4 text-[14px] font-semibold text-on-primary">저장</button>
+          <button onClick={onClose} className={btnGhost}>취소</button>
+          <button onClick={save} className={btnMain}>{isNew ? '일정 만들기' : '저장'}</button>
         </>
       }
     >
       <input
         autoFocus
         value={e.title}
+        id="event-title"
         placeholder="일정 이름"
         aria-label="일정 이름"
-        onChange={(x) => set({ title: x.target.value })}
+        aria-invalid={needTitle}
+        aria-describedby={needTitle ? 'event-title-err' : undefined}
+        onChange={(x) => { set({ title: x.target.value }); if (x.target.value.trim()) setNeedTitle(false); }}
         onKeyDown={(x) => { if (x.key === 'Enter' && !x.nativeEvent.isComposing) { x.preventDefault(); void save(); } }}
         className="h-10 w-full rounded-lg border border-line bg-panel px-3 text-[15px] font-medium text-ink outline-none focus:border-accent"
       />
+      {needTitle && <p id="event-title-err" role="alert" className="mt-1.5 text-[15px] text-danger">필수 항목입니다</p>}
       {e.external && (
         <p className="mt-1.5 text-[12px] text-ink-3">{e.external.provider === 'google' ? '구글 캘린더' : '아웃룩 캘린더'}와 연결된 일정 · 고치거나 지우면 그쪽에도 반영됩니다</p>
       )}

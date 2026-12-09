@@ -4,8 +4,9 @@
  */
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowDownWideNarrow, ArrowUpNarrowWide, File as FileIcon, FileText, Image as ImageIcon, Music, Paperclip, Search, X } from 'lucide-react';
+import { ArrowDownWideNarrow, ArrowUpNarrowWide, File as FileIcon, FileText, Image as ImageIcon, Music, Search } from 'lucide-react';
 import { Menu } from './Menu';
+import { EmptyNotesArt } from './EmptyArt';
 import { db } from '../db/db';
 import { fileKind as kindOf, formatSize, type FileKind, type ResourceRef } from '../core/files';
 import { myFiles } from './Editor';
@@ -53,11 +54,6 @@ export function FilesPane({ onOpenNote }: { onOpenNote(guid: string): void }) {
     }
     return out;
   }, [notes]);
-  const counts = useMemo(() => {
-    const c: Record<Kind, number> = { all: all.length, image: 0, pdf: 0, doc: 0, audio: 0, other: 0 };
-    for (const i of all) c[kindOf(i.r.mime)]++;
-    return c;
-  }, [all]);
   const shown = useMemo(() => {
     const s = q.trim().toLowerCase();
     const sign = sort.dir === 'asc' ? 1 : -1;
@@ -71,76 +67,85 @@ export function FilesPane({ onOpenNote }: { onOpenNote(guid: string): void }) {
     };
     return all.filter((i) => (kind === 'all' || kindOf(i.r.mime) === kind) && (!s || (i.r.fileName || '').toLowerCase().includes(s) || i.noteTitle.toLowerCase().includes(s))).sort(cmp);
   }, [all, kind, q, sort]);
-  const images = shown.filter((i) => kindOf(i.r.mime) === 'image');
-  const others = shown.filter((i) => kindOf(i.r.mime) !== 'image');
 
+  const current = sel && shown.includes(sel) ? sel : shown[0] ?? null;
   return (
-    <div className="flex min-w-0 flex-1 flex-col bg-editor">
-      <header className="flex shrink-0 flex-wrap items-center gap-3 border-b border-line px-6 py-4">
-        <h1 className="flex items-center gap-2 text-[22px] font-semibold text-ink"><Paperclip size={20} /> 파일</h1>
-        <span className="text-[13px] text-ink-3">{all.length}개</span>
-        <div className="flex-1" />
-        <Menu label={`정렬 (${SORT_LABEL[sort.key]})`} trigger={<span className="flex items-center px-1">{sort.dir === 'asc' ? <ArrowUpNarrowWide size={17} /> : <ArrowDownWideNarrow size={17} />}</span>}
-          items={[
-            ...(Object.keys(SORT_LABEL) as FileSortKey[]).map((k) => ({ label: (sort.key === k ? '✓ ' : '   ') + SORT_LABEL[k], onSelect: () => setSort({ ...sort, key: k, dir: k === 'title' || k === 'kind' ? 'asc' : 'desc' }) })),
-            { label: (sort.dir === 'asc' ? '✓ ' : '   ') + '오름차순', separatorBefore: true, onSelect: () => setSort({ ...sort, dir: 'asc' }) },
-            { label: (sort.dir === 'desc' ? '✓ ' : '   ') + '내림차순', onSelect: () => setSort({ ...sort, dir: 'desc' }) },
-            { label: (sort.showSize ? '✓ ' : '   ') + '파일 크기 보이기', separatorBefore: true, onSelect: () => setSort({ ...sort, showSize: !sort.showSize }) },
-            { label: (sort.showNote ? '✓ ' : '   ') + '들어 있는 노트 보이기', onSelect: () => setSort({ ...sort, showNote: !sort.showNote }) },
-          ]} />
-        <label className="flex h-9 w-[260px] items-center gap-2 rounded-full bg-surface px-3 text-ink-2">
-          <Search size={15} />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="파일·노트 이름으로 찾기" aria-label="파일 찾기" className="min-w-0 flex-1 bg-transparent text-[13px] text-ink outline-none placeholder:text-ink-3" />
-        </label>
-      </header>
-      <div className="flex shrink-0 gap-1.5 overflow-x-auto px-6 py-3" role="tablist" aria-label="파일 종류">
-        {KINDS.map((k) => (
-          <button key={k.id} role="tab" aria-selected={kind === k.id} onClick={() => setKind(k.id)} className={`h-8 shrink-0 rounded-full px-3.5 text-[13px] ${kind === k.id ? 'bg-primary font-semibold text-on-primary' : 'border border-line text-ink-2 hover:bg-surface'}`}>
-            {k.label} {counts[k.id] > 0 && <span className="opacity-70">{counts[k.id]}</span>}
-          </button>
-        ))}
-      </div>
-      <div className="flex min-h-0 flex-1">
-      <div className="min-w-0 flex-1 overflow-y-auto px-6 pb-10">
-        {!shown.length && <div className="py-20 text-center text-[14px] text-ink-3">{all.length ? '맞는 파일이 없습니다' : '노트에 이미지나 파일을 넣으면 여기에 모입니다'}</div>}
-        {images.length > 0 && (
-          <section className="mb-6">
-            {kind === 'all' && <h2 className="mb-2 text-[13px] font-semibold text-ink-2">이미지 {images.length}</h2>}
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-3">
-              {images.map((i) => <ImageTile key={`${i.noteGuid}|${i.r.hash}`} item={i} selected={sel === i} showNote={sort.showNote} onSelect={() => setSel(i)} onOpen={() => onOpenNote(i.noteGuid)} />)}
+    <div className="flex min-w-0 flex-1">
+      {/* Evernote 파일 화면: 왼쪽 목록 칸(제목·종류·찾기·목록) + 오른쪽 미리보기 */}
+      <section aria-label="파일 목록" className="ml-2 flex w-[348px] shrink-0 flex-col max-md:w-full">
+        <header className="pb-2 pt-5">
+          <div className="flex items-baseline gap-2 px-1">
+            <h1 className="text-[22px] font-semibold leading-8 text-ink">파일</h1>
+            {all.length > 0 && <span className="text-[13px] text-ink-3">{all.length}</span>}
+          </div>
+          <div className="mt-2 flex items-center gap-1">
+            <div className="flex min-w-0 flex-1 gap-0.5 overflow-x-auto" role="tablist" aria-label="파일 종류">
+              {KINDS.map((k) => (
+                <button key={k.id} role="tab" aria-selected={kind === k.id} onClick={() => setKind(k.id)}
+                  className={`h-7 shrink-0 rounded-md px-2 text-[13px] font-medium ${kind === k.id ? 'bg-surface text-ink' : 'text-ink-2 hover:text-ink'}`}>{k.label}</button>
+              ))}
             </div>
-          </section>
-        )}
-        {others.length > 0 && (
-          <section>
-            {kind === 'all' && images.length > 0 && <h2 className="mb-2 text-[13px] font-semibold text-ink-2">파일 {others.length}</h2>}
-            <div className="overflow-hidden rounded-xl border border-line">
-              {others.map((i) => {
-                const k = kindOf(i.r.mime);
-                const Icon = k === 'pdf' || k === 'doc' ? FileText : k === 'audio' ? Music : FileIcon;
-                return (
-                  <button key={`${i.noteGuid}|${i.r.hash}`} onClick={() => setSel(i)} onDoubleClick={() => onOpenNote(i.noteGuid)} aria-pressed={sel === i} className={`flex w-full items-center gap-3 border-b border-line px-4 py-2.5 text-left last:border-b-0 ${sel === i ? 'bg-surface' : 'hover:bg-surface'}`}>
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-surface text-ink-2"><Icon size={17} /></span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[14px] text-ink">{i.r.fileName || '파일'}</span>
-                      {sort.showNote && <span className="block truncate text-[12px] text-ink-3">{i.noteTitle} · {relTime(i.updated)}</span>}
-                    </span>
-                    <span className="shrink-0 text-[12px] text-ink-3">{(i.r.mime.split('/')[1] ?? '').toUpperCase().slice(0, 8)}{sort.showSize && ` · ${formatSize(i.r.size)}`}</span>
-                  </button>
-                );
-              })}
+            <div className="[&>div>button]:h-7 [&>div>button]:w-7">
+              <Menu label={`정렬 (${SORT_LABEL[sort.key]})`} header="정렬 기준" trigger={sort.dir === 'asc' ? <ArrowUpNarrowWide size={16} /> : <ArrowDownWideNarrow size={16} />}
+                items={[
+                  ...(Object.keys(SORT_LABEL) as FileSortKey[]).map((k) => ({ label: (sort.key === k ? '✓ ' : '   ') + SORT_LABEL[k], onSelect: () => setSort({ ...sort, key: k, dir: k === 'title' || k === 'kind' ? 'asc' : 'desc' }) })),
+                  { label: (sort.dir === 'asc' ? '✓ ' : '   ') + '오름차순', separatorBefore: true, onSelect: () => setSort({ ...sort, dir: 'asc' }) },
+                  { label: (sort.dir === 'desc' ? '✓ ' : '   ') + '내림차순', onSelect: () => setSort({ ...sort, dir: 'desc' }) },
+                  { label: (sort.showSize ? '✓ ' : '   ') + '파일 크기 보이기', separatorBefore: true, onSelect: () => setSort({ ...sort, showSize: !sort.showSize }) },
+                  { label: (sort.showNote ? '✓ ' : '   ') + '들어 있는 노트 보이기', onSelect: () => setSort({ ...sort, showNote: !sort.showNote }) },
+                ]} />
             </div>
-          </section>
-        )}
-      </div>
-      {sel && <FilePreview item={sel} onOpenNote={() => onOpenNote(sel.noteGuid)} onClose={() => setSel(null)} />}
+          </div>
+          <label className="mt-2 flex h-9 items-center gap-2 rounded-md border border-line px-2.5 text-ink-2 focus-within:border-accent">
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="파일 찾기…" aria-label="파일 찾기" className="min-w-0 flex-1 bg-transparent text-[14px] text-ink outline-none placeholder:text-ink-3" />
+            <Search size={15} />
+          </label>
+        </header>
+        <div className="min-h-0 flex-1 overflow-y-auto pb-6">
+          {!shown.length ? (
+            <div className="flex h-full flex-col items-center justify-center px-6 pb-16 text-center">
+              <EmptyNotesArt />
+              <p className="mt-4 text-[15px] font-semibold text-ink">{all.length ? '맞는 파일이 없습니다' : '중요한 파일을 한곳에서 보세요'}</p>
+              <p className="mt-1 text-[13px] leading-5 text-ink-2">{all.length ? '다른 낱말로 찾아 보세요.' : '노트에 사진·PDF·파일을 넣으면 여기에 모입니다.'}</p>
+            </div>
+          ) : shown.map((i) => <FileRow key={`${i.noteGuid}|${i.r.hash}`} item={i} selected={current === i} showNote={sort.showNote} showSize={sort.showSize} onSelect={() => setSel(i)} onOpen={() => onOpenNote(i.noteGuid)} />)}
+        </div>
+      </section>
+      <div className="ml-2 flex min-w-0 flex-1 flex-col bg-editor max-md:hidden">
+        {current ? <FilePreview item={current} onOpenNote={() => onOpenNote(current.noteGuid)} />
+          : <div className="flex flex-1 flex-col items-center justify-center text-center"><p className="text-[15px] font-semibold text-ink">미리보기 없음</p><p className="mt-1 text-[13px] text-ink-2">{all.length ? '다른 낱말로 찾아 보세요.' : '파일을 고르면 여기에 크게 보입니다.'}</p></div>}
       </div>
     </div>
   );
 }
 
+/** 목록 한 줄: 작은 미리보기(사진은 그림, 나머지는 종류 아이콘) · 이름 · 노트 */
+function FileRow({ item, selected, showNote, showSize, onSelect, onOpen }: { item: Item; selected: boolean; showNote: boolean; showSize: boolean; onSelect(): void; onOpen(): void }) {
+  const k = kindOf(item.r.mime);
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (k !== 'image') return;
+    let alive = true;
+    myFiles.url(item.r.hash, item.r.mime).then((u) => alive && setUrl(u), () => {});
+    return () => { alive = false; };
+  }, [item.r.hash, item.r.mime, k]);
+  const Icon = k === 'image' ? ImageIcon : k === 'pdf' || k === 'doc' ? FileText : k === 'audio' ? Music : FileIcon;
+  return (
+    <button onClick={onSelect} onDoubleClick={onOpen} aria-pressed={selected} title={`${item.r.fileName || '파일'} — ${item.noteTitle} (두 번 누르면 노트 열기)`}
+      className={`mb-1 flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left ${selected ? 'bg-editor ring-1 ring-line' : 'hover:bg-surface/60'}`}>
+      <span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-md bg-surface text-ink-2">
+        {url ? <img src={url} alt="" loading="lazy" className="h-full w-full object-cover" /> : <Icon size={18} />}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[14px] font-semibold text-ink">{item.r.fileName || (k === 'image' ? '이미지' : '파일')}</span>
+        <span className="block truncate text-[12px] text-ink-2">{[showNote ? item.noteTitle : null, relTime(item.updated), showSize ? formatSize(item.r.size) : null].filter(Boolean).join(' · ')}</span>
+      </span>
+    </button>
+  );
+}
+
 /** 오른쪽 미리보기 (Evernote 파일 화면처럼 고른 파일을 크게) */
-function FilePreview({ item, onOpenNote, onClose }: { item: Item; onOpenNote(): void; onClose(): void }) {
+function FilePreview({ item, onOpenNote }: { item: Item; onOpenNote(): void }) {
   const [url, setUrl] = useState<string | null>(null);
   const k = kindOf(item.r.mime);
   useEffect(() => {
@@ -150,10 +155,9 @@ function FilePreview({ item, onOpenNote, onClose }: { item: Item; onOpenNote(): 
     return () => { alive = false; };
   }, [item.r.hash, item.r.mime, k]);
   return (
-    <aside className="flex w-[420px] shrink-0 flex-col border-l border-line max-lg:hidden" aria-label="파일 미리보기">
-      <div className="flex items-center gap-2 border-b border-line px-4 py-3">
+    <aside className="flex min-h-0 flex-1 flex-col" aria-label="파일 미리보기">
+      <div className="flex h-[52px] items-center gap-2 border-b border-line px-5">
         <span className="min-w-0 flex-1 truncate text-[14px] font-semibold text-ink">{item.r.fileName || '파일'}</span>
-        <button onClick={onClose} aria-label="미리보기 닫기" className="rounded-md p-1 text-ink-2 hover:bg-surface"><X size={16} /></button>
       </div>
       <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto bg-surface/40 p-4">
         {k === 'image' && url ? <img src={url} alt={item.r.fileName || ''} className="max-h-full max-w-full rounded-lg object-contain" />
@@ -166,25 +170,5 @@ function FilePreview({ item, onOpenNote, onClose }: { item: Item; onOpenNote(): 
         <button onClick={onOpenNote} className="flex max-w-full items-center gap-1 truncate text-link hover:underline"><FileText size={13} className="shrink-0" /> <span className="truncate">{item.noteTitle}</span> 노트 열기</button>
       </div>
     </aside>
-  );
-}
-
-function ImageTile({ item, selected, showNote, onSelect, onOpen }: { item: Item; selected: boolean; showNote: boolean; onSelect(): void; onOpen(): void }) {
-  const [url, setUrl] = useState<string | null>(null);
-  useEffect(() => {
-    let alive = true;
-    myFiles.url(item.r.hash, item.r.mime).then((u) => alive && setUrl(u), () => {});
-    return () => { alive = false; };
-  }, [item.r.hash, item.r.mime]);
-  return (
-    <button onClick={onSelect} onDoubleClick={onOpen} aria-pressed={selected} title={`${item.r.fileName || '이미지'} — ${item.noteTitle} (두 번 누르면 노트 열기)`} className={`group overflow-hidden rounded-xl border text-left hover:border-accent ${selected ? 'border-accent ring-1 ring-accent' : 'border-line'}`}>
-      <div className="flex aspect-[4/3] items-center justify-center bg-surface">
-        {url ? <img src={url} alt={item.r.fileName || ''} loading="lazy" className="h-full w-full object-cover" /> : <ImageIcon size={22} className="text-ink-3" />}
-      </div>
-      <div className="px-2.5 py-1.5">
-        <div className="truncate text-[12px] text-ink">{item.r.fileName || '이미지'}</div>
-        {showNote && <div className="truncate text-[11px] text-ink-3">{item.noteTitle}</div>}
-      </div>
-    </button>
   );
 }
