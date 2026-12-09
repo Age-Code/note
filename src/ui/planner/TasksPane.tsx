@@ -1,35 +1,35 @@
 /**
- * 작업 화면 (명세 ④ §7 Tasks: 탭 · 새 작업 · 필터 · 'Find tasks…').
- * 탭: 전체 · 오늘 · 다가오는 7일 · 플래그 · 완료됨. 묶기: 마감일 · 노트 · 묶지 않음.
+ * 작업 화면 (Evernote Tasks: 탭 내 작업·노트북·노트·오늘 / 새 작업 · 필터 · 정렬 · 작업 찾기 / 표: 제목·마감일·노트·담당자).
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Bell, CheckCircle2, FileText, Flag, Loader2, Plus, Repeat as RepeatIcon, RotateCw, Search, UserRound } from 'lucide-react';
+import { ArrowDownWideNarrow, ArrowUpNarrowWide, Bell, CheckCircle2, ChevronDown, ChevronRight, FileText, Filter, Flag, Loader2, Plus, Repeat as RepeatIcon, RotateCw, Search, UserRound } from 'lucide-react';
 import type { AssignedTask } from '../../core/assign';
 import { db } from '../../db/db';
 import { repo } from '../../db/repo';
-import type { Task } from '../../core/types';
-import { addDays, BUCKET_LABEL, compareTasks, dueBucket, dueLabel, startOfDay, type DueBucket } from '../../core/tasks';
+import type { Priority, Task } from '../../core/types';
+import { dueBucket, dueLabel, PRIORITY_LABEL, startOfDay } from '../../core/tasks';
+import { DEFAULT_TASK_SORT, DUE_FILTER_LABEL, EMPTY_TASK_FILTER, TASK_SORT_LABEL, matchTask, sortTasks, taskFilterCount, type DueFilter, type TaskFilter, type TaskSort, type TaskSortKey, type TaskTab } from '../../core/taskView';
+import { assigneeLabel } from '../../core/assign';
 import { useSafe } from '../dialogs';
 import { Menu } from '../Menu';
-import { TaskRow } from './TaskRow';
+import { TaskCheck } from './TaskRow';
 import { usePlanner } from './Planner';
 import { askNotificationPermission } from './alerts';
 import { isDesktop } from '../../desktop/platform';
 
-type Tab = 'all' | 'today' | 'upcoming' | 'flagged' | 'done' | 'delegated' | 'assigned';
-type Group = 'due' | 'note' | 'none';
+type Tab = TaskTab;
 const TABS: { id: Tab; label: string }[] = [
-  { id: 'all', label: '전체' },
+  { id: 'mine', label: '내 작업' },
+  { id: 'notebooks', label: '노트북' },
+  { id: 'notes', label: '노트' },
   { id: 'today', label: '오늘' },
-  { id: 'upcoming', label: '다가오는 7일' },
-  { id: 'flagged', label: '플래그' },
-  { id: 'done', label: '완료됨' },
 ];
 const SHARED_TABS: { id: Tab; label: string }[] = [
   { id: 'delegated', label: '내가 맡긴 작업' },
   { id: 'assigned', label: '나에게 맡겨진 작업' },
 ];
+const OLD_TAB: Record<string, Tab> = { all: 'mine', upcoming: 'mine', flagged: 'mine', done: 'mine' };
 
 /** 로그인했을 때: 남이 나에게 맡긴 작업 (서버) */
 export interface AssignedHook {
@@ -38,136 +38,184 @@ export interface AssignedHook {
   complete(t: AssignedTask, done: boolean): Promise<void>;
   openNote(owner: string, guid: string): void;
 }
-const GROUP_LABEL: Record<Group, string> = { due: '마감일로 묶기', note: '노트로 묶기', none: '묶지 않기' };
-const BUCKET_ORDER: DueBucket[] = ['overdue', 'today', 'tomorrow', 'week', 'later', 'none', 'done'];
+
+const load = <T,>(k: string, d: T): T => { try { return { ...d, ...JSON.parse(localStorage.getItem(k) ?? '{}') }; } catch { return d; } };
 
 export function TasksPane({ assigned }: { assigned?: AssignedHook }) {
   const [tab, setTab] = useState<Tab>(() => {
-    const t = (localStorage.getItem('sn.tasks.tab') as Tab) || 'all';
-    return !assigned && (t === 'assigned' || t === 'delegated') ? 'all' : t;
+    const raw = localStorage.getItem('sn.tasks.tab') ?? 'mine';
+    const t = (OLD_TAB[raw] ?? raw) as Tab;
+    return !assigned && (t === 'assigned' || t === 'delegated') ? 'mine' : t;
   });
-  const [group, setGroup] = useState<Group>(() => (localStorage.getItem('sn.tasks.group') as Group) || 'due');
+  const [filter, setFilterRaw] = useState<TaskFilter>(() => load('sn.tasks.filter', EMPTY_TASK_FILTER));
+  const [sort, setSortRaw] = useState<TaskSort>(() => load('sn.tasks.sort', DEFAULT_TASK_SORT));
+  const setFilter = (f: TaskFilter) => { setFilterRaw(f); localStorage.setItem('sn.tasks.filter', JSON.stringify(f)); };
+  const setSort = (x: TaskSort) => { setSortRaw(x); localStorage.setItem('sn.tasks.sort', JSON.stringify(x)); };
   const [q, setQ] = useState('');
   const [draft, setDraft] = useState('');
+  const [closed, setClosed] = useState<Set<string>>(new Set());
   const safe = useSafe();
   const planner = usePlanner();
-  const data = useLiveQuery(async () => ({ tasks: await db.tasks.toArray(), notes: await db.notes.toArray() }), []);
+  const data = useLiveQuery(async () => ({ tasks: await db.tasks.toArray(), notes: await db.notes.toArray(), notebooks: await db.notebooks.toArray() }), []);
   const notifyState = isDesktop || typeof Notification === 'undefined' ? 'granted' : Notification.permission;
 
   const pick = (t: Tab) => { setTab(t); localStorage.setItem('sn.tasks.tab', t); };
-  const pickGroup = (g: Group) => { setGroup(g); localStorage.setItem('sn.tasks.group', g); };
 
   const { groups, total } = useMemo(() => {
     if (!data) return { groups: [] as { key: string; label: string; tasks: Task[] }[], total: 0 };
     const noteMap = new Map(data.notes.map((n) => [n.guid, n]));
-    const now = Date.now();
-    const endToday = addDays(startOfDay(now), 1);
-    const end7 = addDays(startOfDay(now), 8);
+    const nbMap = new Map(data.notebooks.map((n) => [n.guid, n]));
     const needle = q.trim().toLocaleLowerCase();
-    const list = data.tasks
+    const list = sortTasks(data.tasks
       .filter((t) => !t.noteGuid || noteMap.get(t.noteGuid)?.active !== false) // 휴지통 노트의 작업은 숨김
-      .filter((t) => {
-        switch (tab) {
-          case 'all': return !t.completed;
-          case 'today': return !t.completed && t.due != null && t.due < endToday;
-          case 'upcoming': return !t.completed && t.due != null && t.due < end7;
-          case 'flagged': return !t.completed && t.flagged;
-          case 'done': return !!t.completed;
-          case 'delegated': return !!t.assignee && t.assignee.email !== assigned?.myEmail.toLowerCase();
-          case 'assigned': return false;
-        }
-      })
-      .filter((t) => !needle || t.title.toLocaleLowerCase().includes(needle) || t.description.toLocaleLowerCase().includes(needle))
-      .sort(compareTasks);
+      .filter((t) => (tab === 'delegated' ? !!t.assignee && t.assignee.email !== assigned?.myEmail.toLowerCase() && (filter.completed || !t.completed) : tab === 'assigned' ? false : matchTask(t, tab, filter)))
+      .filter((t) => !needle || t.title.toLocaleLowerCase().includes(needle) || t.description.toLocaleLowerCase().includes(needle)), sort);
     const out: { key: string; label: string; tasks: Task[] }[] = [];
-    if (group === 'none' || tab === 'done' || tab === 'delegated') out.push({ key: 'all', label: '', tasks: list });
-    else if (group === 'due') {
-      for (const b of BUCKET_ORDER) {
-        const ts = list.filter((t) => dueBucket(t, now) === b);
-        if (ts.length) out.push({ key: b, label: BUCKET_LABEL[b], tasks: ts });
-      }
-    } else {
+    const groupBy = (keyOf: (t: Task) => string, labelOf: (k: string) => string, emptyLabel: string) => {
       const by = new Map<string, Task[]>();
-      for (const t of list) by.set(t.noteGuid ?? '', [...(by.get(t.noteGuid ?? '') ?? []), t]);
-      const keys = [...by.keys()].sort((a, b) => (a === '' ? 1 : b === '' ? -1 : (noteMap.get(a)?.title || '').localeCompare(noteMap.get(b)?.title || '')));
-      for (const k of keys) out.push({ key: k || 'none', label: k ? noteMap.get(k)?.title || '제목 없음' : '노트 없는 작업', tasks: by.get(k)! });
-    }
+      for (const t of list) { const k = keyOf(t); by.set(k, [...(by.get(k) ?? []), t]); }
+      const keys = [...by.keys()].sort((x, y) => (x === '' ? 1 : y === '' ? -1 : labelOf(x).localeCompare(labelOf(y), 'ko')));
+      for (const k of keys) out.push({ key: k || 'none', label: k ? labelOf(k) : emptyLabel, tasks: by.get(k)! });
+    };
+    if (tab === 'notes') groupBy((t) => t.noteGuid ?? '', (k) => noteMap.get(k)?.title || '제목 없음', '노트 없는 작업');
+    else if (tab === 'notebooks') groupBy((t) => (t.noteGuid ? noteMap.get(t.noteGuid)?.notebookGuid ?? '' : ''), (k) => nbMap.get(k)?.name ?? '노트북 없음', '노트 없는 작업');
+    else out.push({ key: 'all', label: '', tasks: list });
     return { groups: out, total: list.length };
-  }, [data, tab, group, q]);
+  }, [data, tab, filter, sort, q, assigned]);
 
   const noteTitle = (g: string | null) => (g ? (data?.notes.find((n) => n.guid === g)?.title ?? '') : undefined);
 
   const quickAdd = async () => {
     const title = draft.trim();
     if (!title) return;
-    const today = startOfDay(Date.now());
     const init: Partial<Task> = { title };
-    if (tab === 'today' || tab === 'upcoming') Object.assign(init, { due: today, dueAllDay: true });
-    if (tab === 'flagged') init.flagged = true;
+    if (tab === 'today') Object.assign(init, { due: startOfDay(Date.now()), dueAllDay: true });
+    if (filter.flagged) init.flagged = true;
     if (await safe(() => repo.createTask(init))) setDraft('');
   };
+  const fc = taskFilterCount(filter);
+  const tog = (k: 'recurring' | 'flagged' | 'completed') => setFilter({ ...filter, [k]: !filter[k] });
 
   return (
-    <section className="flex min-w-0 flex-1 flex-col bg-editor">
-      <header className="border-b border-line px-6 pb-0 pt-[18px]">
+    <section className="flex min-w-0 flex-1 flex-col bg-panel">
+      <header className="px-6 pb-2 pt-[18px]">
         <div className="flex items-center gap-2">
           <h1 className="text-[22px] font-semibold leading-7 text-ink">작업</h1>
-          <span className="text-[14px] text-ink-2">{total}</span>
+          <span className="text-[13px] text-ink-2">{total}</span>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-1.5">
+          <nav className="flex flex-wrap gap-1.5" role="tablist" aria-label="작업 보기">
+            {[...TABS, ...(assigned ? SHARED_TABS : [])].map((t) => (
+              <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => pick(t.id)}
+                className={`h-8 rounded-full px-3 text-[13px] font-medium ${tab === t.id ? 'text-ink ring-1 ring-line' : 'text-ink-2 hover:text-ink'}`}>
+                {t.label}
+              </button>
+            ))}
+          </nav>
           <span className="flex-1" />
+          <button onClick={() => planner?.newTask(tab === 'today' ? { due: startOfDay(Date.now()), dueAllDay: true } : filter.flagged ? { flagged: true } : {})}
+            className="flex h-8 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium text-ink ring-1 ring-line hover:bg-surface">
+            <CheckCircle2 size={15} className="text-task" /> 새 작업
+          </button>
+          <Menu label={fc ? `필터 ${fc}개` : '필터'} trigger={<span className="relative flex items-center px-1"><Filter size={17} />{fc > 0 && <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-on-primary">{fc}</span>}</span>}
+            items={[
+              { label: (filter.recurring ? '✓ ' : '   ') + '반복 작업만', onSelect: () => tog('recurring') },
+              { label: (filter.flagged ? '✓ ' : '   ') + '플래그 단 작업만', onSelect: () => tog('flagged') },
+              { label: (filter.completed ? '✓ ' : '   ') + '완료한 작업도 보기', onSelect: () => tog('completed') },
+              ...(Object.keys(DUE_FILTER_LABEL) as DueFilter[]).map((d, i) => ({ label: (filter.due === d ? '✓ ' : '   ') + `마감일: ${DUE_FILTER_LABEL[d]}`, separatorBefore: i === 0, onSelect: () => setFilter({ ...filter, due: filter.due === d ? null : d }) })),
+              ...(['high', 'medium', 'low'] as Priority[]).map((p, i) => ({ label: (filter.priority === p ? '✓ ' : '   ') + `우선순위: ${PRIORITY_LABEL[p]}`, separatorBefore: i === 0, onSelect: () => setFilter({ ...filter, priority: filter.priority === p ? null : p }) })),
+              ...(fc ? [{ label: '필터 지우기', separatorBefore: true, onSelect: () => setFilter(EMPTY_TASK_FILTER) }] : []),
+            ]} />
+          <Menu label={`정렬 (${TASK_SORT_LABEL[sort.key]})`} trigger={<span className="flex items-center px-1">{sort.dir === 'asc' ? <ArrowUpNarrowWide size={17} /> : <ArrowDownWideNarrow size={17} />}</span>}
+            items={[
+              ...(Object.keys(TASK_SORT_LABEL) as TaskSortKey[]).map((k) => ({ label: (sort.key === k ? '✓ ' : '   ') + TASK_SORT_LABEL[k], onSelect: () => setSort({ ...sort, key: k }) })),
+              { label: (sort.dir === 'asc' ? '✓ ' : '   ') + '오름차순', separatorBefore: true, onSelect: () => setSort({ ...sort, dir: 'asc' }) },
+              { label: (sort.dir === 'desc' ? '✓ ' : '   ') + '내림차순', onSelect: () => setSort({ ...sort, dir: 'desc' }) },
+              { label: (sort.completedLast ? '✓ ' : '   ') + '완료한 작업은 아래로', separatorBefore: true, onSelect: () => setSort({ ...sort, completedLast: !sort.completedLast }) },
+            ]} />
           <div className="relative">
             <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-3" />
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="작업 찾기…" aria-label="작업 찾기" className="h-8 w-[200px] rounded-lg bg-surface pl-8 pr-2 text-[13px] text-ink outline-none placeholder:text-ink-3 focus:ring-1 focus:ring-accent" />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="작업 찾기…" aria-label="작업 찾기" className="h-9 w-[220px] rounded-lg border border-line bg-editor pl-8 pr-2 text-[13px] text-ink outline-none placeholder:text-ink-3 focus:border-accent" />
           </div>
-          {tab !== 'done' && <Menu label="묶기" trigger={<span className="px-1.5 text-[12px]">{GROUP_LABEL[group]}</span>} items={(Object.keys(GROUP_LABEL) as Group[]).map((g) => ({ label: (g === group ? '✓ ' : '   ') + GROUP_LABEL[g], onSelect: () => pickGroup(g) }))} />}
-          <button onClick={() => planner?.newTask(tab === 'flagged' ? { flagged: true } : tab === 'today' ? { due: startOfDay(Date.now()), dueAllDay: true } : {})} className="flex h-8 items-center gap-1 rounded-full bg-primary px-3.5 text-[13px] font-semibold text-on-primary">
-            <Plus size={14} strokeWidth={2.5} /> 새 작업
-          </button>
         </div>
-        <nav className="mt-3 flex gap-1" role="tablist" aria-label="작업 보기">
-          {[...TABS, ...(assigned ? SHARED_TABS : [])].map((t) => (
-            <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => pick(t.id)} className={`h-9 border-b-2 px-3 text-[13px] font-medium ${tab === t.id ? 'border-task text-ink' : 'border-transparent text-ink-2 hover:text-ink'}`}>
-              {t.label}
-            </button>
-          ))}
-        </nav>
       </header>
 
-      <div className="flex-1 overflow-y-auto px-6 pb-16 pt-3">
-        <div className="mx-auto max-w-[860px]">
-          {notifyState === 'default' && (
-            <div className="mb-3 flex items-center gap-2 rounded-lg bg-surface px-3 py-2 text-[13px] text-ink-2">
-              <Bell size={14} /> 알림을 받으려면 브라우저 알림을 허용하세요.
-              <button onClick={() => void askNotificationPermission()} className="ml-auto font-semibold text-link">알림 허용</button>
+      <div className="flex-1 overflow-y-auto px-6 pb-16 pt-1">
+        {notifyState === 'default' && (
+          <div className="mb-3 flex items-center gap-2 rounded-lg bg-surface px-3 py-2 text-[13px] text-ink-2">
+            <Bell size={14} /> 알림을 받으려면 브라우저 알림을 허용하세요.
+            <button onClick={() => void askNotificationPermission()} className="ml-auto font-semibold text-link">알림 허용</button>
+          </div>
+        )}
+        {tab === 'assigned' && assigned && <AssignedList hook={assigned} q={q} />}
+        {tab !== 'assigned' && (
+          <div className="overflow-hidden rounded-lg ring-1 ring-line" role="table" aria-label="작업">
+            <div className={`${COLS} bg-app text-[12px] font-medium text-ink-2`} role="row">
+              <div role="columnheader" className="px-3 py-2">제목</div>
+              <div role="columnheader" className="border-l border-line px-3 py-2">마감일</div>
+              <div role="columnheader" className="border-l border-line px-3 py-2">노트</div>
+              <div role="columnheader" className="border-l border-line px-3 py-2">담당자</div>
             </div>
-          )}
-          {tab === 'assigned' && assigned && <AssignedList hook={assigned} q={q} />}
-          {tab !== 'done' && tab !== 'assigned' && tab !== 'delegated' && (
-            <form onSubmit={(e) => { e.preventDefault(); void quickAdd(); }} className="mb-2 flex items-center gap-2.5 rounded-md px-2 py-1.5 focus-within:bg-surface/60">
-              <Plus size={18} className="text-task" />
-              <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={tab === 'today' ? '오늘 할 작업 추가 (Enter)' : '작업 추가 (Enter)'} aria-label="작업 추가" className="h-8 flex-1 bg-transparent text-[14px] text-ink outline-none placeholder:text-ink-3" />
-            </form>
-          )}
-          {total === 0 && tab !== 'assigned' && (
-            <div className="mt-20 flex flex-col items-center text-center">
-              <CheckCircle2 size={36} className="text-ink-3" />
-              <p className="mt-3 text-[14px] font-semibold text-ink">{tab === 'done' ? '완료한 작업이 없습니다' : q ? '찾는 작업이 없습니다' : tab === 'delegated' ? '다른 사람에게 맡긴 작업이 없습니다' : '할 작업이 없습니다'}</p>
-              {tab === 'delegated' && !q && <p className="mt-1 text-[13px] text-ink-2">작업을 열어 '담당자'에 이메일을 넣으면 그 사람에게 맡겨집니다.</p>}
-              {tab !== 'done' && tab !== 'delegated' && !q && <p className="mt-1 text-[13px] text-ink-2">위 칸에 적거나, 노트에서 /작업 으로 노트 속 작업을 만들 수 있습니다.</p>}
-            </div>
-          )}
-          {groups.map((g) => (
-            <div key={g.key} className="mb-3">
-              {g.label && (
-                <h2 className={`sticky top-0 z-10 bg-editor px-2 py-1.5 text-[12px] font-semibold ${g.key === 'overdue' ? 'text-danger' : 'text-ink-2'}`}>
-                  {g.label} <span className="font-normal text-ink-3">{g.tasks.length}</span>
-                </h2>
-              )}
-              {g.tasks.map((t) => <TaskRow key={t.guid} task={t} noteTitle={noteTitle(t.noteGuid)} showNote={group !== 'note'} />)}
-            </div>
-          ))}
-        </div>
+            {tab !== 'delegated' && (
+              <form onSubmit={(e) => { e.preventDefault(); void quickAdd(); }} className="flex items-center gap-2.5 border-t border-line bg-editor px-3 py-1.5">
+                <Plus size={17} className="text-task" />
+                <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={tab === 'today' ? '오늘 할 작업 추가 (Enter)' : '작업 추가 (Enter)'} aria-label="작업 추가" className="h-8 flex-1 bg-transparent text-[13px] text-ink outline-none placeholder:text-ink-3" />
+              </form>
+            )}
+            {groups.map((g) => (
+              <div key={g.key} role="rowgroup">
+                {g.label && (
+                  <button onClick={() => setClosed((c) => { const n = new Set(c); if (n.has(g.key)) n.delete(g.key); else n.add(g.key); return n; })}
+                    className="flex w-full items-center gap-1.5 border-t border-line bg-editor px-3 py-2 text-left text-[14px] font-semibold text-ink">
+                    {closed.has(g.key) ? <ChevronRight size={14} /> : <ChevronDown size={14} />} {g.label} <span className="font-normal text-ink-3">{g.tasks.length}</span>
+                  </button>
+                )}
+                {!closed.has(g.key) && g.tasks.map((t) => <TaskTableRow key={t.guid} task={t} noteTitle={noteTitle(t.noteGuid)} />)}
+              </div>
+            ))}
+          </div>
+        )}
+        {total === 0 && tab !== 'assigned' && (
+          <div className="mt-16 flex flex-col items-center text-center">
+            <CheckCircle2 size={36} className="text-ink-3" />
+            <p className="mt-3 text-[14px] font-semibold text-ink">{q ? '찾는 작업이 없습니다' : tab === 'delegated' ? '다른 사람에게 맡긴 작업이 없습니다' : fc ? '필터에 맞는 작업이 없습니다' : '작업을 한곳에서 관리하세요'}</p>
+            {tab === 'delegated' && !q && <p className="mt-1 text-[13px] text-ink-2">작업을 열어 '담당자'에 이메일을 넣으면 그 사람에게 맡겨집니다.</p>}
+            {tab !== 'delegated' && !q && !fc && <p className="mt-1 text-[13px] text-ink-2">마감일·노트·담당자로 정렬하고 걸러 볼 수 있어요. 위 칸에 적거나 노트에서 /작업 으로 만드세요.</p>}
+          </div>
+        )}
       </div>
     </section>
+  );
+}
+
+const COLS = 'grid grid-cols-[minmax(0,1fr)_150px_minmax(0,200px)_150px] max-md:grid-cols-[minmax(0,1fr)_110px]';
+
+/** 작업 표 한 줄: 체크·제목(아이콘) │ 마감일 │ 노트 │ 담당자 */
+function TaskTableRow({ task, noteTitle }: { task: Task; noteTitle?: string }) {
+  const planner = usePlanner();
+  const bucket = dueBucket(task);
+  const done = !!task.completed;
+  return (
+    <div role="row" tabIndex={0} onClick={() => planner?.openTask(task.guid)} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) planner?.openTask(task.guid); }}
+      className={`${COLS} cursor-pointer border-t border-line bg-editor text-[13px] hover:bg-surface/60`}>
+      <div role="cell" className="flex min-w-0 items-center gap-2.5 px-3 py-2.5">
+        <TaskCheck task={task} />
+        <span className={`truncate font-medium ${done ? 'text-ink-3 line-through' : 'text-ink'}`}>{task.title || '제목 없는 작업'}</span>
+        {task.repeat && <RepeatIcon size={12} className="shrink-0 text-ink-3" aria-label="반복" />}
+        {task.reminders.length > 0 && <Bell size={12} className="shrink-0 text-ink-3" aria-label="알림" />}
+        {task.flagged && <Flag size={12} className="shrink-0 text-danger" fill="currentColor" aria-label="플래그" />}
+        {task.priority && <span className={`shrink-0 rounded px-1 text-[11px] ${task.priority === 'high' ? 'bg-danger/15 text-danger' : 'bg-surface text-ink-2'}`}>{PRIORITY_LABEL[task.priority]}</span>}
+      </div>
+      <div role="cell" className={`truncate px-3 py-2.5 ${bucket === 'overdue' ? 'font-medium text-danger' : bucket === 'today' ? 'font-medium text-task' : 'text-ink-2'}`}>{task.due != null ? dueLabel(task) : '-'}</div>
+      <div role="cell" className="min-w-0 px-3 py-2.5 text-ink-2 max-md:hidden">
+        {noteTitle != null ? (
+          <button onClick={(e) => { e.stopPropagation(); if (task.noteGuid) planner?.openNote(task.noteGuid); }} className="flex max-w-full items-center gap-1 truncate hover:text-ink hover:underline">
+            <FileText size={13} className="shrink-0" /> <span className="truncate">{noteTitle || '제목 없음'}</span>
+          </button>
+        ) : '-'}
+      </div>
+      <div role="cell" className="truncate px-3 py-2.5 text-ink-2 max-md:hidden" title={task.assignee?.email}>{task.assignee ? assigneeLabel(task.assignee) : '-'}</div>
+    </div>
   );
 }
 

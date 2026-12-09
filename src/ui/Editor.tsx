@@ -10,7 +10,7 @@ import { TableKit } from '@tiptap/extension-table';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  BookOpen, Bold, CalendarPlus, ListTodo, CheckSquare, ChevronDown, ChevronRight, Code, Heading, Italic, Link as LinkIcon, List, ListOrdered, Minus, Paperclip, Quote, Redo2, Share2, Strikethrough, Table as TableIcon, Tag as TagIcon, Underline as UnderlineIcon, Undo2, Users, X,
+  BookOpen, Bold, CalendarPlus, ListTodo, ChevronDown, ChevronRight, Code, Italic, Link as LinkIcon, Paperclip, Redo2, Share2, Strikethrough, Table as TableIcon, Tag as TagIcon, Underline as UnderlineIcon, Undo2, Users, X,
 } from 'lucide-react';
 import { db } from '../db/db';
 import { repo } from '../db/repo';
@@ -49,9 +49,13 @@ import { mentionApi } from '../db/server';
 import { Link2, Lock, PanelTop, Sigma } from 'lucide-react';
 import { printNote } from './printNote';
 import { FindInNote } from './findInNote';
-import { ColorPalette, FindBar, NoteInfoDialog, Popover, indent } from './NoteTools';
-import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Baseline, Eraser, Highlighter, Indent, Outdent, Search, ShieldCheck, Subscript as SubIcon, Superscript as SupIcon } from 'lucide-react';
+import { ColorPalette, FindBar, NoteInfoDialog, NotebookPickDialog, Popover } from './NoteTools';
+import { Eraser, Highlighter, Search, ShieldCheck, Subscript as SubIcon, Superscript as SupIcon } from 'lucide-react';
 import { isMac } from '../desktop/platform';
+import { noteLayout, useNoteLayout } from './noteLayout';
+import { ChevronsLeft, ChevronsRight, Maximize2, Minimize2 } from 'lucide-react';
+import { AiMenu, FontMenu, HeadingMenu, InsertMenu, MoreFormatMenu, SizeMenu, hasDetailsNode, setAllDetails } from './EditorToolbar';
+import { dateLabel, parseDateWord } from '../core/dateWords';
 
 /** 내 노트의 첨부: 이 기기 → (로그인했으면) 서버 */
 export const myFiles = localFileSource(() => (getSession() ? fileApi : null));
@@ -195,6 +199,8 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
   const canEdit = !readOnly && !locked;
   const [find, setFind] = useState<null | { replace: boolean; key: number }>(null);
   const [info, setInfo] = useState(false);
+  const [pickNb, setPickNb] = useState<null | 'move' | 'copy'>(null);
+  const tagInputRef = useRef<HTMLInputElement>(null);
   const [tplPick, setTplPick] = useState<null | 'apply' | 'save'>(null);
   // AI 편집 창 (명세 ② §9) · 녹음
   const ai = useAi();
@@ -210,6 +216,27 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
   const aiRef = useRef({ enabled: false, open: openAi });
   aiRef.current = { enabled: ai.on.edit && !readOnly, open: openAi };
   const [recording, setRecording] = useState(false);
+  // 서식 툴바는 노트 안을 누르거나 포커스가 들어왔을 때만 (Evernote처럼 밖을 누르면 접힌다)
+  const rootRef = useRef<HTMLDivElement>(null);
+  const lay = useNoteLayout();
+  useEffect(() => () => noteLayout.setExpanded(false), []);
+  useEffect(() => {
+    if (!lay.expanded) return;
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('[role=dialog]')) noteLayout.setExpanded(false); };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [lay.expanded]);
+  const [tbActive, setTbActive] = useState(focusTitle);
+  useEffect(() => {
+    const down = (e: PointerEvent) => {
+      const t = e.target as Element | null;
+      if (!t || rootRef.current?.contains(t)) return;
+      if (t.closest('[role=dialog],[role=menu],[role=listbox],[role=alertdialog],.tippy-box')) return;
+      setTbActive(false);
+    };
+    document.addEventListener('pointerdown', down);
+    return () => document.removeEventListener('pointerdown', down);
+  }, []);
 
   const timers = useRef<{ content?: number; title?: number }>({});
   const pending = useRef<{ content?: unknown; title?: string }>({});
@@ -255,10 +282,11 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
   };
   const usnRef = useRef(note.usn);
   usnRef.current = note.usn;
+  const people = useMemo(() => peopleFinder(() => (getSession() && usnRef.current > 0 ? getSession()!.user.id : null), note.guid, () => getSession()?.user.email ?? null), [note.guid]);
   const rich = useMemo<RichOptions>(() => ({
     findNotes: (q) => findMyNotes(q, note.guid),
     openNote: (g) => openNoteRef.current(g),
-    findPeople: peopleFinder(() => (getSession() && usnRef.current > 0 ? getSession()!.user.id : null), note.guid, () => getSession()?.user.email ?? null),
+    get findPeople() { return settingsRef.current.editor.mention !== false ? people : undefined; },
     get peopleEmpty() {
       return !getSession() ? '로그인하고 노트를 공유하면 @로 그 사람을 언급할 수 있습니다' : usnRef.current > 0 ? '이 노트를 공유한 사람이 없습니다. 공유하면 @로 언급하고 알릴 수 있습니다' : '동기화된 뒤에 @로 언급할 수 있습니다';
     },
@@ -271,7 +299,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
     },
     linkPreview: getSession() ? (url) => linkPreviewApi(url) : undefined,
     editMath: (latex, block) => prompt({ title: block ? '수식 블록 (LaTeX)' : '수식 (LaTeX)', label: '예: x^2 + y^2 = r^2, \\frac{a}{b}, \\sqrt{x} · 비우면 지웁니다', initial: latex }),
-  }), [note.guid]);
+  }), [note.guid, people]);
 
   // 슬래시 메뉴 상태
   const [slash, setSlash] = useState<{ query: string; top: number; left: number } | null>(null);
@@ -287,7 +315,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
   const runSlash = (ed: TEditor, item: SlashItem) => {
     const q = slashQuery(ed);
     if (q) ed.chain().focus().deleteRange({ from: q.from, to: q.to }).run();
-    item.run(ed, { pickFiles: (accept) => attach(ed, accept), addTask, addEvent, math: (block) => void insertMath(ed, block, rich), sketch: () => void insertSketch(ed, myFiles, (m) => toast(m)), linkCard: () => void addLinkCard(ed) });
+    item.run(ed, { pickFiles: (accept) => attach(ed, accept), addTask, addEvent, math: (block) => void insertMath(ed, block, rich), sketch: () => void insertSketch(ed, myFiles, (m) => toast(m)), linkCard: () => void addLinkCard(ed), link: () => void setLink(), record: () => setRecording(true), newLinkedNote: () => void newLinkedNote(ed), dateMention: () => void dateMention(ed) });
     setSlash(null);
   };
 
@@ -315,7 +343,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
     },
     onUpdate: ({ editor: ed }) => schedule('content', ed.getJSON()),
     onTransaction: ({ editor: ed }) => {
-      const q = slashQuery(ed);
+      const q = settingsRef.current.editor.slash === false ? null : slashQuery(ed);
       if (!q) { if (slashRef.current.slash) setSlash(null); return; }
       const c = ed.view.coordsAtPos(q.from);
       const host = hostRef.current!.getBoundingClientRect();
@@ -377,6 +405,23 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
     if (err) toast(err);
   };
 
+  /** 새 노트를 만들고 커서 자리에 그 노트 링크를 넣는다 (Evernote '새 연결 노트') */
+  const newLinkedNote = async (ed: TEditor) => {
+    const t = await prompt({ title: '새 연결 노트', label: '새 노트 제목', initial: '', confirmText: '만들기' });
+    if (t == null) return;
+    const n = await safe(() => repo.createNote(note.notebookGuid, { title: t.trim() }));
+    if (n) ed.chain().focus().insertNoteLink({ guid: n.guid, title: n.title || '제목 없음' }).run();
+  };
+  /** 날짜 언급: '내일', '금요일', '12/25' 처럼 적으면 날짜로 넣는다 */
+  const dateMention = async (ed: TEditor) => {
+    const w = await prompt({ title: '날짜 넣기', label: "오늘 · 내일 · 다음 주 월요일 · 3일 뒤 · 12/25 · 2027-01-05", initial: '내일', confirmText: '넣기' });
+    if (w == null) return;
+    const d = parseDateWord(w);
+    if (!d) { toast('날짜로 알아듣지 못했어요. 예: 내일, 금요일, 12/25'); return; }
+    ed.chain().focus().insertContent(`${dateLabel(d)} `).run();
+  };
+
+  const hasDetails = hasDetailsNode(editor);
   const setLink = async () => {
     if (!editor) return;
     const prev = editor.getAttributes('link').href as string | undefined;
@@ -388,10 +433,13 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
   };
 
   return (
-    <div className="relative flex min-w-0 flex-1 flex-col" onKeyDownCapture={onFindKeys}>
+    <div ref={rootRef} className="relative flex min-w-0 flex-1 flex-col" onKeyDownCapture={onFindKeys} onFocusCapture={() => setTbActive(true)} onPointerDownCapture={(e) => { if ((e.target as Element).closest('.ProseMirror, textarea')) setTbActive(true); }}>
       {/* 헤더: 경로 · 저장 상태 · ··· */}
       <header className="flex h-[52px] shrink-0 items-center gap-2 border-b border-line px-4">
         <div className="flex min-w-0 flex-1 items-center gap-1 text-[13px] text-ink-2">
+          {!lay.expanded && <TB label={lay.listHidden ? '노트 목록 보이기' : '노트 목록 숨기기'} onClick={() => noteLayout.setListHidden(!lay.listHidden)}>{lay.listHidden ? <ChevronsRight size={16} /> : <ChevronsLeft size={16} />}</TB>}
+          <TB label={lay.expanded ? '크게 보기 끝내기 (Esc)' : '노트 크게 보기'} active={lay.expanded} onClick={() => noteLayout.setExpanded(!lay.expanded)}>{lay.expanded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}</TB>
+          <div className="mx-1 h-4 w-px shrink-0 bg-line" />
           {readOnly ? (
             <span className="truncate">{nb?.stack ? `${nb.stack} › ` : ''}{nb?.name ?? '노트북 없음'}</span>
           ) : (
@@ -437,30 +485,36 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
             items={[
               ...(desktop?.openInNewTab ? [{ label: '새 탭에서 열기', onSelect: () => { flush(); desktop.openInNewTab!(note.guid); } }] : []),
               ...(desktop?.openInWindow ? [{ label: '새 창에서 열기', onSelect: () => { void flush(); desktop.openInWindow!(note.guid); } }] : []),
-              { label: '템플릿으로 저장', separatorBefore: !!desktop, onSelect: async () => {
+              ...(share ? [{ label: '공유', separatorBefore: !!desktop, onSelect: () => { flush(); share.open(note.guid); } }] : []),
+              { label: '노트 링크 복사', separatorBefore: !share && !!desktop, onSelect: () => copyNoteLink(note.guid, title).then(() => toast('노트 링크를 복사했습니다. 다른 노트에 붙여 넣으세요.'), () => toast('클립보드에 쓰지 못했습니다.')) },
+              { label: '이동…', separatorBefore: true, onSelect: () => { void flush(); setPickNb('move'); } },
+              { label: '다른 노트북에 복사…', onSelect: () => { void flush(); setPickNb('copy'); } },
+              { label: '복제', onSelect: () => { flush(); safe(() => repo.duplicateNote(note.guid)); } },
+              { label: '태그 고치기', separatorBefore: true, onSelect: () => tagInputRef.current?.focus() },
+              { label: '템플릿으로 저장', separatorBefore: true, onSelect: async () => {
                 await flush();
                 const name = await prompt({ title: '템플릿으로 저장', label: '템플릿 이름', initial: title || '' });
                 if (name == null) return;
                 const t = await safe(() => repo.saveNoteAsTemplate(note.guid, name));
                 if (t) toast(`'${t.name}' 템플릿을 저장했습니다. 사이드바 '템플릿'에서 고칠 수 있습니다.`);
               } },
-              ...(ai.on.edit ? [{ label: 'AI로 노트 정리', onSelect: () => openAi('cleanup') }, { label: 'AI 회의 요약', onSelect: () => openAi('meeting') }, { label: 'AI로 제목 제안', onSelect: () => openAi('title') }] : []),
-              { label: '노트에서 찾기·바꾸기', onSelect: () => setFind({ replace: true, key: Date.now() }) },
-              { label: note.attributes.editProtected ? '편집 보호 끄기' : '편집 보호 켜기', onSelect: () => { void flush(); setUnlocked(false); safe(() => repo.setNoteProtected(note.guid, !note.attributes.editProtected)); } },
-              { label: settings.editor.fullWidth ? '노트 너비: 읽기 좋게' : '노트 너비: 넓게', onSelect: () => void saveSettings((c) => ({ ...c, editor: { ...c.editor, fullWidth: !c.editor.fullWidth } })) },
-              { label: '복제', separatorBefore: true, onSelect: () => { flush(); safe(() => repo.duplicateNote(note.guid)); } },
-              { label: '노트 링크 복사', onSelect: () => copyNoteLink(note.guid, title).then(() => toast('노트 링크를 복사했습니다. 다른 노트에 붙여 넣으세요.'), () => toast('클립보드에 쓰지 못했습니다.')) },
+              { label: isShortcut ? '바로가기에서 빼기' : '바로가기에 추가', separatorBefore: true, onSelect: () => safe(() => repo.toggleShortcut({ kind: 'note', id: note.guid })) },
               { label: note.attributes.pinned != null ? '목록 고정 풀기' : '목록 맨 위에 고정', onSelect: () => safe(() => repo.setNotePinned(note.guid, note.attributes.pinned == null)) },
-              { label: isShortcut ? '바로가기에서 빼기' : '바로가기에 추가', onSelect: () => safe(() => repo.toggleShortcut({ kind: 'note', id: note.guid })) },
-              ...(share?.mail ? [{ label: '메일로 보내기', separatorBefore: true, onSelect: () => { void flush(); share.mail!(note.guid); } }] : []),
-              { label: settings.editor.floatToc ? '떠 있는 목차 숨기기' : '떠 있는 목차 보이기', onSelect: () => void saveSettings((c) => ({ ...c, editor: { ...c.editor, floatToc: !c.editor.floatToc } })) },
-              { label: '인쇄', separatorBefore: !share?.mail, onSelect: () => { void flush(); printNote(title, editor?.view.dom ?? null, printMeta()); } },
+              { label: '접는 구역 모두 접기', separatorBefore: true, disabled: !hasDetails, onSelect: () => editor && setAllDetails(editor, false) },
+              { label: '접는 구역 모두 펼치기', disabled: !hasDetails, onSelect: () => editor && setAllDetails(editor, true) },
+              { label: '노트에서 찾기·바꾸기', separatorBefore: true, onSelect: () => setFind({ replace: true, key: Date.now() }) },
+              { label: '노트 정보', onSelect: () => { void flush(); setInfo(true); } },
+              ...(getSession() ? [{ label: '노트 기록', onSelect: () => { void flush(); setHistory(true); } }] : []),
+              { label: '인쇄', separatorBefore: true, onSelect: () => { void flush(); printNote(title, editor?.view.dom ?? null, printMeta()); } },
               { label: 'PDF로 내보내기', onSelect: () => { void flush(); toast("인쇄 창의 '대상'에서 'PDF로 저장'을 고르세요."); printNote(title, editor?.view.dom ?? null, printMeta()); } },
               { label: 'Markdown으로 내보내기', onSelect: () => { flush(); download(`${(title || '제목 없음').replace(/[\\/:*?"<>|]/g, '_')}.md`, toMarkdown(title, editor?.getJSON() ?? note.content)); } },
               { label: 'ENEX로 내보내기', onSelect: async () => { await flush(); await safe(() => exportNotesToEnex([note.guid], title || '제목 없음')); } },
               { label: 'HTML로 내보내기', onSelect: async () => { await flush(); const { exportNotesHtml } = await import('./exportHtml'); await safe(() => exportNotesHtml(title || '제목 없음', [{ ...note, title, content: editor?.getJSON() ?? note.content }])); } },
-              ...(getSession() ? [{ label: '노트 기록', onSelect: () => { void flush(); setHistory(true); } }] : []),
-              { label: '노트 정보', onSelect: () => { void flush(); setInfo(true); } },
+              ...(share?.mail ? [{ label: '메일로 보내기', onSelect: () => { void flush(); share.mail!(note.guid); } }] : []),
+              ...(ai.on.edit ? [{ label: 'AI로 노트 정리', separatorBefore: true, onSelect: () => openAi('cleanup') }, { label: 'AI 회의 요약', onSelect: () => openAi('meeting') }, { label: 'AI로 제목 제안', onSelect: () => openAi('title') }] : []),
+              { label: note.attributes.editProtected ? '편집 보호 끄기' : '편집 보호 켜기', separatorBefore: true, onSelect: () => { void flush(); setUnlocked(false); safe(() => repo.setNoteProtected(note.guid, !note.attributes.editProtected)); } },
+              { label: settings.editor.fullWidth ? '노트 너비: 읽기 좋게' : '노트 너비: 넓게', onSelect: () => void saveSettings((c) => ({ ...c, editor: { ...c.editor, fullWidth: !c.editor.fullWidth } })) },
+              { label: settings.editor.floatToc ? '떠 있는 목차 숨기기' : '떠 있는 목차 보이기', onSelect: () => void saveSettings((c) => ({ ...c, editor: { ...c.editor, floatToc: !c.editor.floatToc } })) },
               { label: '휴지통으로 이동', danger: true, separatorBefore: true, onSelect: trash },
             ]}
           />
@@ -479,94 +533,64 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
         </div>
       )}
       {find && editor && <FindBar key={find.key} editor={editor} canReplace={canEdit} onClose={() => setFind(null)} toast={(m) => toast(m)} />}
-      {info && <NoteInfoDialog note={note} notebook={nb} tags={tags} onClose={() => setInfo(false)} />}
+      {info && (
+        <NoteInfoDialog note={note} title={title} notebook={nb} tags={tags} readOnly={!canEdit} onClose={() => setInfo(false)}
+          onHistory={getSession() ? () => setHistory(true) : undefined}
+          onSave={async (p) => {
+            if (p.title !== undefined) { setTitle(p.title); schedule('title', p.title); await flush(); }
+            await safe(() => repo.updateNoteInfo(note.guid, { ...p, title: undefined }));
+          }} />
+      )}
+      {pickNb && (
+        <NotebookPickDialog title={pickNb === 'move' ? '노트 이동' : '다른 노트북에 복사'} confirmText={pickNb === 'move' ? '이동' : '복사'} notebooks={notebooks} current={pickNb === 'move' ? note.notebookGuid : undefined}
+          onClose={() => setPickNb(null)}
+          onPick={async (g) => {
+            const mode = pickNb;
+            setPickNb(null);
+            if (mode === 'move') { await safe(() => repo.moveNote(note.guid, g)); toast(`'${notebooks.find((n) => n.guid === g)?.name ?? ''}'(으)로 옮겼습니다.`); }
+            else { const c = await safe(() => repo.duplicateNote(note.guid)); if (c) { await safe(() => repo.moveNote(c.guid, g)); toast(`'${notebooks.find((n) => n.guid === g)?.name ?? ''}'에 사본을 만들었습니다.`); } }
+          }} />
+      )}
 
-      {/* 상단 서식 툴바 (명세 ④, 1단계 축소판) */}
-      {editor && canEdit && (
+      {/* 서식 툴바 — Evernote 순서. 본문에 포커스가 없으면 접고 '고친 날짜'만 보인다 */}
+      {editor && canEdit && !tbActive && (
+        <button type="button" onClick={() => { setTbActive(true); editor.commands.focus(); }} className="flex h-10 shrink-0 items-center border-b border-line px-4 text-left text-[12px] text-ink-3" title="눌러서 서식 도구 보기">
+          {relTime(note.updated)} 수정
+        </button>
+      )}
+      {editor && canEdit && tbActive && (
         <div className="flex h-10 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-line px-3" role="toolbar" aria-label="서식">
-          <TB label="실행 취소" onClick={() => editor.chain().focus().undo().run()}><Undo2 size={16} /></TB>
-          <TB label="다시 실행" onClick={() => editor.chain().focus().redo().run()}><Redo2 size={16} /></TB>
+          <InsertMenu onRun={(it) => runSlash(editor, it)} hide={(id) => (id === 'event' && !planner) || (id === 'record' && !canRecord())} />
+          <TB label="작업 추가" onClick={addTask}><ListTodo size={16} /></TB>
+          {planner && <TB label="일정 추가" onClick={addEvent}><CalendarPlus size={16} /></TB>}
+          {canRecord() && <TB label="음성 메모" active={recording} onClick={() => setRecording(true)}><Mic size={16} /></TB>}
           <Sep />
-          <Menu label="글 스타일" align="left" trigger={<span className="flex items-center gap-1 px-1.5 text-[13px]"><Heading size={15} /> Aa</span>}
-            items={[
-              { label: '본문', onSelect: () => editor.chain().focus().setParagraph().run() },
-              { label: '큰 제목', onSelect: () => editor.chain().focus().toggleHeading({ level: 1 }).run() },
-              { label: '중간 제목', onSelect: () => editor.chain().focus().toggleHeading({ level: 2 }).run() },
-              { label: '작은 제목', onSelect: () => editor.chain().focus().toggleHeading({ level: 3 }).run() },
-            ]} />
+          <TB label={`실행 취소 (${keyLabel('⌘Z', 'Ctrl+Z')})`} onClick={() => editor.chain().focus().undo().run()}><Undo2 size={16} /></TB>
+          <TB label={`다시 실행 (${keyLabel('⇧⌘Z', 'Ctrl+Y')})`} onClick={() => editor.chain().focus().redo().run()}><Redo2 size={16} /></TB>
+          {ai.on.edit && (<><Sep /><AiMenu open={(a) => openAi(a)} /></>)}
           <Sep />
+          <HeadingMenu editor={editor} onToggle={() => void insertToggle(editor)} />
+          <Sep />
+          <FontMenu editor={editor} />
+          <Sep />
+          <SizeMenu editor={editor} />
+          <Sep />
+          <Popover label="글자색·형광펜"
+            trigger={<span className="flex items-center gap-0.5 px-1"><span className={`h-4 w-4 rounded-full ring-1 ring-line ${editor.getAttributes('textStyle').color ? '' : 'bg-ink'}`} style={{ background: (editor.getAttributes('textStyle').color as string | undefined) ?? undefined }} /><ChevronDown size={11} /></span>}>
+            {(close) => <ColorPalette editor={editor} onDone={close} groups={settings.notes?.highlight} />}
+          </Popover>
           <TB label={`굵게 (${keyLabel('⌘B', 'Ctrl+B')})`} active={editor.isActive('bold')} onClick={() => editor.chain().focus().toggleBold().run()}><Bold size={16} /></TB>
           <TB label={`기울임 (${keyLabel('⌘I', 'Ctrl+I')})`} active={editor.isActive('italic')} onClick={() => editor.chain().focus().toggleItalic().run()}><Italic size={16} /></TB>
           <TB label={`밑줄 (${keyLabel('⌘U', 'Ctrl+U')})`} active={editor.isActive('underline')} onClick={() => editor.chain().focus().toggleUnderline().run()}><UnderlineIcon size={16} /></TB>
-          <TB label="취소선" active={editor.isActive('strike')} onClick={() => editor.chain().focus().toggleStrike().run()}><Strikethrough size={16} /></TB>
-          <Popover label="글자색·형광펜"
-            trigger={<span className="flex items-center gap-0.5 px-1"><Baseline size={16} style={{ color: (editor.getAttributes('textStyle').color as string | undefined) ?? undefined }} /><Highlighter size={15} /><ChevronDown size={11} /></span>}>
-            {(close) => <ColorPalette editor={editor} onDone={close} />}
-          </Popover>
-          <Menu label="정렬" align="left"
-            trigger={<span className="flex items-center gap-0.5 px-1">{editor.isActive({ textAlign: 'center' }) ? <AlignCenter size={16} /> : editor.isActive({ textAlign: 'right' }) ? <AlignRight size={16} /> : editor.isActive({ textAlign: 'justify' }) ? <AlignJustify size={16} /> : <AlignLeft size={16} />}<ChevronDown size={11} /></span>}
-            items={[
-              { label: '왼쪽 정렬', onSelect: () => editor.chain().focus().setTextAlign('left').run() },
-              { label: '가운데 정렬', onSelect: () => editor.chain().focus().setTextAlign('center').run() },
-              { label: '오른쪽 정렬', onSelect: () => editor.chain().focus().setTextAlign('right').run() },
-              { label: '양쪽 정렬', onSelect: () => editor.chain().focus().setTextAlign('justify').run() },
-            ]} />
-          <Sep />
-          <TB label="글머리 목록" active={editor.isActive('bulletList')} onClick={() => editor.chain().focus().toggleBulletList().run()}><List size={16} /></TB>
-          <TB label="번호 목록" active={editor.isActive('orderedList')} onClick={() => editor.chain().focus().toggleOrderedList().run()}><ListOrdered size={16} /></TB>
-          <TB label="체크리스트" active={editor.isActive('taskList')} onClick={() => editor.chain().focus().toggleTaskList().run()}><CheckSquare size={16} /></TB>
-          <TB label="들여쓰기 (Tab)" onClick={() => indent(editor, 1)}><Indent size={16} /></TB>
-          <TB label="내어쓰기 (Shift+Tab)" onClick={() => indent(editor, -1)}><Outdent size={16} /></TB>
-          <Menu label="서식 더 보기" align="left" trigger={<span className="flex items-center px-1 text-[13px]">···</span>}
-            items={[
-              { label: '위 첨자', onSelect: () => editor.chain().focus().toggleSuperscript().run() },
-              { label: '아래 첨자', onSelect: () => editor.chain().focus().toggleSubscript().run() },
-              { label: '인라인 코드', onSelect: () => editor.chain().focus().toggleCode().run() },
-              { label: '서식 지우기', separatorBefore: true, onSelect: () => editor.chain().focus().unsetAllMarks().unsetTextAlign().run() },
-              { label: '페이지 나누기', separatorBefore: true, onSelect: () => editor.chain().focus().setPageBreak().run() },
-            ]} />
-          <Sep />
-          <TB label="인용" active={editor.isActive('blockquote')} onClick={() => editor.chain().focus().toggleBlockquote().run()}><Quote size={16} /></TB>
-          <TB label="코드 블록" active={editor.isActive('codeBlock')} onClick={() => editor.chain().focus().toggleCodeBlock().run()}><Code size={16} /></TB>
-          <TB label="구분선" onClick={() => editor.chain().focus().setHorizontalRule().run()}><Minus size={16} /></TB>
-          <TB label="링크" active={editor.isActive('link')} onClick={setLink}><LinkIcon size={16} /></TB>
+          <MoreFormatMenu editor={editor} onLink={setLink} onToggle={() => void insertToggle(editor)} />
           <Sep />
           <TB label="표 넣기" active={editor.isActive('table')} onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}><TableIcon size={16} /></TB>
           <TB label="이미지·파일 첨부" onClick={() => attach(editor)}><Paperclip size={16} /></TB>
-          <Menu label="더 넣기" align="left" trigger={<span className="flex items-center gap-1 whitespace-nowrap px-1.5 text-[13px]"><Sigma size={15} /> 넣기<ChevronDown size={12} /></span>}
+          <Menu label="더 넣기" align="left" trigger={<span className="flex items-center gap-1 whitespace-nowrap px-1.5 text-[13px]"><Sigma size={15} /><ChevronDown size={12} /></span>}
             items={[
-              { label: '노트 링크  [[', onSelect: () => editor.chain().focus().insertContent('[[').run() },
-              { label: '사람 언급  @', onSelect: () => editor.chain().focus().insertContent(' @').run() },
-              { label: '토글', onSelect: () => insertToggle(editor) },
-              { label: '콜아웃', onSelect: () => editor.chain().focus().toggleCallout().run() },
-              { label: '목차', onSelect: () => editor.chain().focus().insertToc().run() },
-              { label: '수식', onSelect: () => void insertMath(editor, false, rich) },
-              { label: '수식 블록', onSelect: () => void insertMath(editor, true, rich) },
-              { label: '도표 (Mermaid)', onSelect: () => editor.chain().focus().insertMermaid().run() },
-              { label: '스케치 (손그림)', onSelect: () => void insertSketch(editor, myFiles, (m) => toast(m)) },
-              { label: '링크 카드', onSelect: () => void addLinkCard(editor) },
               { label: '커서의 링크를 카드로', disabled: !editor.isActive('link'), onSelect: () => void cardFromLink() },
               { label: '고른 글 암호화', onSelect: () => (editor.state.selection.empty ? toast('암호화할 글을 먼저 고르세요.') : void encryptSelection(editor)) },
             ]} />
-          <Sep />
-          <TB label="작업 추가" onClick={addTask}><ListTodo size={16} /></TB>
-          {planner && <TB label="일정 추가" onClick={addEvent}><CalendarPlus size={16} /></TB>}
-          {canRecord() && <TB label="녹음" active={recording} onClick={() => setRecording(true)}><Mic size={16} /></TB>}
-          {ai.on.edit && (
-            <>
-              <Sep />
-              <button
-                type="button"
-                title={`AI 편집 (${keyLabel('⌥A', 'Alt+A')})`}
-                aria-label="AI 편집"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => openAi()}
-                className={`flex h-7 shrink-0 items-center gap-1 rounded px-2 text-[13px] font-medium ${aiPanel ? 'bg-surface text-primary' : 'text-primary hover:bg-surface'}`}
-              >
-                <Sparkles size={15} /> AI
-              </button>
-            </>
-          )}
         </div>
       )}
       {editor && !readOnly && recording && (
@@ -584,9 +608,12 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
 
       <div ref={hostRef} className="relative flex-1 overflow-y-auto">
         <div className="flex justify-center">
-        <div className={`min-w-0 flex-1 pb-24 pt-6 max-lg:px-8 ${settings.editor.fullWidth ? 'px-12' : 'max-w-[840px] px-[86px]'}`}>
+        <div
+          className={`min-w-0 flex-1 pb-24 pt-6 max-lg:px-8 ${settings.editor.fullWidth ? 'px-12' : 'max-w-[840px] px-[86px]'} ${settings.editor.strikeDone === false ? 'sn-nostrike' : ''}`}
+          style={{ ['--sn-font' as string]: settings.notes?.font ?? undefined, ['--sn-size' as string]: settings.notes?.size && settings.notes.size !== 16 ? `${settings.notes.size}px` : undefined }}
+        >
           <div className="mb-1 flex min-w-0 items-center gap-1.5 text-[13px] text-ink-2">
-            <span className="shrink-0">{relTime(note.updated)} 수정</span>
+            {!canEdit && <span className="shrink-0">{relTime(note.updated)} 수정</span>}
             {note.attributes.sourceURL && /^https?:\/\//i.test(note.attributes.sourceURL) && (
               // 웹 클리퍼로 저장한 노트: 원본 페이지 링크
               <a href={note.attributes.sourceURL} target="_blank" rel="noreferrer noopener" title={note.attributes.sourceURL} className="min-w-0 truncate text-link hover:underline">
@@ -652,22 +679,25 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
         )}
       </div>
 
-      {editor && canEdit && (
-        <BubbleMenu editor={editor} className="flex items-center gap-0.5 rounded-lg bg-editor p-0.5 shadow-pop ring-1 ring-line">
+      {editor && canEdit && !settings.editor.hideBubble && (
+        <BubbleMenu editor={editor} className="flex items-center gap-0.5 rounded-lg bg-app p-0.5 shadow-pop ring-1 ring-line">
           <TB label="굵게" active={editor.isActive('bold')} onClick={() => editor.chain().focus().toggleBold().run()}><Bold size={15} /></TB>
           <TB label="기울임" active={editor.isActive('italic')} onClick={() => editor.chain().focus().toggleItalic().run()}><Italic size={15} /></TB>
           <TB label="밑줄" active={editor.isActive('underline')} onClick={() => editor.chain().focus().toggleUnderline().run()}><UnderlineIcon size={15} /></TB>
           <TB label="취소선" active={editor.isActive('strike')} onClick={() => editor.chain().focus().toggleStrike().run()}><Strikethrough size={15} /></TB>
-          <Popover label="글자색·형광펜" trigger={<span className="flex items-center px-1.5"><Highlighter size={15} /></span>}>{(close) => <ColorPalette editor={editor} onDone={close} />}</Popover>
+          <Popover label="글자색·형광펜" trigger={<span className="flex items-center px-1.5"><Highlighter size={15} /></span>}>{(close) => <ColorPalette editor={editor} onDone={close} groups={settings.notes?.highlight} />}</Popover>
+          <Sep />
+          <HeadingMenu editor={editor} onToggle={() => void insertToggle(editor)} />
+          <TB label="링크" active={editor.isActive('link')} onClick={setLink}><LinkIcon size={15} /></TB>
+          {editor.isActive('link') && <TB label="링크를 카드로" onClick={() => void cardFromLink()}><PanelTop size={15} /></TB>}
+          {me && (<><Sep /><TB label="댓글" onClick={() => { setAiPanel(null); setComments({ text: selectedQuote(editor), key: Date.now() }); }}><MessageSquarePlus size={15} /></TB></>)}
+          <Sep />
           <TB label="위 첨자" active={editor.isActive('superscript')} onClick={() => editor.chain().focus().toggleSuperscript().run()}><SupIcon size={15} /></TB>
           <TB label="아래 첨자" active={editor.isActive('subscript')} onClick={() => editor.chain().focus().toggleSubscript().run()}><SubIcon size={15} /></TB>
           <TB label="인라인 코드" active={editor.isActive('code')} onClick={() => editor.chain().focus().toggleCode().run()}><Code size={15} /></TB>
           <TB label="서식 지우기" onClick={() => editor.chain().focus().unsetAllMarks().run()}><Eraser size={15} /></TB>
-          <TB label="링크" active={editor.isActive('link')} onClick={setLink}><LinkIcon size={15} /></TB>
-          {editor.isActive('link') && <TB label="링크를 카드로" onClick={() => void cardFromLink()}><PanelTop size={15} /></TB>}
-          {ai.on.edit && <TB label="AI로 다듬기" onClick={() => openAi()}><Sparkles size={15} className="text-primary" /></TB>}
           <TB label="고른 글 암호화" onClick={() => void encryptSelection(editor)}><Lock size={15} /></TB>
-          {me && <TB label="댓글" onClick={() => { setAiPanel(null); setComments({ text: selectedQuote(editor), key: Date.now() }); }}><MessageSquarePlus size={15} /></TB>}
+          {ai.on.edit && <TB label="AI로 다듬기" onClick={() => openAi()}><Sparkles size={15} className="text-primary" /></TB>}
         </BubbleMenu>
       )}
 
@@ -685,7 +715,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
               </span>
             );
           })}
-          {!readOnly && <TagInput onAdd={(name) => safe(() => repo.addTagToNote(note.guid, name))} suggestions={tags.filter((t) => !note.tagGuids.includes(t.guid)).map((t) => t.name)} />}
+          {!readOnly && <TagInput inputRef={tagInputRef} onAdd={(name) => safe(() => repo.addTagToNote(note.guid, name))} suggestions={tags.filter((t) => !note.tagGuids.includes(t.guid)).map((t) => t.name)} />}
         </div>
         {me && (
           <button
@@ -752,11 +782,12 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
   );
 }
 
-function TagInput({ onAdd, suggestions }: { onAdd(name: string): void; suggestions: string[] }) {
+function TagInput({ onAdd, suggestions, inputRef }: { onAdd(name: string): void; suggestions: string[]; inputRef?: React.Ref<HTMLInputElement> }) {
   const [v, setV] = useState('');
   return (
     <>
       <input
+        ref={inputRef}
         value={v}
         list="sn-tag-suggest"
         onChange={(e) => setV(e.target.value)}

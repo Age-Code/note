@@ -3,6 +3,8 @@ import { ArrowLeft, Loader2, Menu as MenuIcon, Plus, Sparkles } from 'lucide-rea
 import { useAi } from './ui/ai/AiContext';
 import { Sidebar, SidebarRail } from './ui/Sidebar';
 import { NoteList, useVisibleNotes } from './ui/NoteList';
+import { SearchDialog } from './ui/SearchDialog';
+import { useNoteLayout } from './ui/noteLayout';
 import { NotebooksPane, TagsPane } from './ui/OrgPanes';
 import { Empty, NoteEditor, type ShareHook } from './ui/Editor';
 import { PublicNotePage, SharedPane } from './ui/SharedNotes';
@@ -27,7 +29,7 @@ import { isDesktop, isMac, windowKind } from './desktop/platform';
 import { onDesktopEvent, openNoteWindow, setGlobalShortcuts, setWindowTitle, toggleFullscreen } from './desktop/bridge';
 import { NoteWindow, QuickNoteWindow } from './desktop/Windows';
 import { AppLockGate, lockNow } from './ui/AppLock';
-import { SettingsDialog, useAppSettings } from './ui/Settings';
+import { SettingsDialog, useAppSettings, type SettingsTab } from './ui/Settings';
 import { comboFromEvent, effectiveShortcuts, type ShortcutId } from './core/shortcuts';
 import { LATEST_RELEASE } from './core/whatsNew';
 import { PlannerProvider, usePlanner, type PlannerCtx } from './ui/planner/Planner';
@@ -243,12 +245,13 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
   const [mode, setMode] = useStored<ListMode>('mode', 'snippets');
   const [query, setQuery] = useState('');
   const [collapsed, setCollapsed] = useStored('collapsed', false);
+  const lay = useNoteLayout();
   const searchRef = useRef<HTMLInputElement>(null);
   const { notes } = useVisibleNotes(view, sort);
   const { toast, prompt: ask } = useDialogs();
   const safeRun = useSafe();
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [prefsOpen, setPrefsOpen] = useState<null | 'ai' | 'keys' | 'news' | 'connect'>(null);
+  const [prefsOpen, setPrefsOpen] = useState<null | SettingsTab>(null);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const appSettings = useAppSettings();
   // 휴대폰 웹·좁은 창: 사이드바는 서랍으로, 노트 목록과 편집기는 한 번에 하나만
@@ -404,10 +407,10 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
     if (r.created) toast('오늘 노트를 만들었습니다.');
   };
 
-  const focusSearch = () => {
-    if (searchRef.current) searchRef.current.focus();
-    else { setCollapsed(false); setTimeout(() => searchRef.current?.focus()); }
-  };
+  // 검색: Evernote처럼 가운데 큰 검색 창 (⌘K / Ctrl+K, 사이드바 검색 칸)
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [askText, setAskText] = useState<string | undefined>(undefined);
+  const focusSearch = () => setSearchOpen(true);
 
   // 탭 바꾸기: 검색창 글자도 그 탭의 검색어로
   const switchTabs = (next: (s: TabsState) => TabsState) => {
@@ -525,7 +528,7 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
   useAlerts((a) => toast(`🔔 ${a.title} · ${a.body}`, { label: '열기', run: () => openAlert(a) }), openAlert);
 
   const sidebar = (asDrawer: boolean) => (
-    <Sidebar ref={searchRef} view={view} drawer={asDrawer} onOpenNote={(g) => { if (asDrawer) setDrawer(false); openNote(g); }}
+    <Sidebar ref={searchRef} view={view} drawer={asDrawer} onOpenNote={(g) => { if (asDrawer) setDrawer(false); openNote(g); }} onOpenSearch={() => { if (asDrawer) setDrawer(false); setSearchOpen(true); }}
       setView={(v) => { setView(v); if (asDrawer) setDrawer(false); }}
       onNewNote={() => { if (asDrawer) setDrawer(false); void newNote(); }}
       onNewTask={() => { if (asDrawer) setDrawer(false); planner.current?.newTask(); }}
@@ -580,15 +583,15 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
             <button aria-label="메뉴 닫기" className="flex-1 bg-black/40" onClick={() => setDrawer(false)} />
           </div>
         )
-      ) : collapsed ? (
-        <SidebarRail setView={setView} onExpand={() => setCollapsed(false)} onNewNote={newNote} onSearch={() => { setCollapsed(false); setTimeout(() => searchRef.current?.focus()); }} />
+      ) : lay.expanded ? null : collapsed ? (
+        <SidebarRail setView={setView} onExpand={() => setCollapsed(false)} onNewNote={newNote} onSearch={focusSearch} />
       ) : (
         sidebar(false)
       )}
       {notesView ? (
         // 노트 목록은 바탕 위에, 편집기는 따로 둥근 판 위에 (명세 ④ 3단 배치)
         <main className="flex min-w-0 flex-1 overflow-hidden">
-          {!(narrow && selected) && (
+          {!(narrow && selected) && !(!narrow && (lay.listHidden || lay.expanded)) && (
             <NoteList view={view} selected={selected} onSelect={setSelected} onOpenInNewTab={isDesktop ? openNoteInNewTab : undefined} sort={sort} setSort={setSort} mode={mode} setMode={setMode} onNewNote={newNote} narrow={narrow} />
           )}
           {(!narrow || selected) && (
@@ -622,7 +625,7 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
           ) : view.type === 'files' ? (
             <FilesPane onOpenNote={openNote} />
           ) : view.type === 'notebooks' ? (
-            <NotebooksPane setView={setView} notebookShare={notebookShare} />
+            <NotebooksPane setView={setView} notebookShare={notebookShare} onOpenNote={openNote} />
           ) : view.type === 'tags' ? (
             <TagsPane setView={setView} />
           ) : view.type === 'templates' ? (
@@ -630,11 +633,20 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
           ) : null}
       </main>
       )}
-      {assistantOpen && user && !narrow && <AssistantPanel docked noteGuid={selected} onOpenNote={openNote} onClose={() => setAssistantOpen(false)} />}
+      {assistantOpen && user && !narrow && <AssistantPanel docked key={askText ?? ''} initial={askText} noteGuid={selected} onOpenNote={openNote} onClose={() => { setAssistantOpen(false); setAskText(undefined); }} />}
     </div>
       {settingsOpen && <DesktopSettings onClose={() => setSettingsOpen(false)} />}
       {prefsOpen && <SettingsDialog initial={prefsOpen} onClose={() => setPrefsOpen(null)} />}
-      {assistantOpen && user && narrow && <AssistantPanel noteGuid={selected} onOpenNote={openNote} onClose={() => setAssistantOpen(false)} />}
+      {assistantOpen && user && narrow && <AssistantPanel key={askText ?? ''} initial={askText} noteGuid={selected} onOpenNote={openNote} onClose={() => { setAssistantOpen(false); setAskText(undefined); }} />}
+      {searchOpen && (
+        <SearchDialog initial={query} shared={!!user} onClose={() => setSearchOpen(false)} actions={{
+          search: (q) => { setQuery(q); setViewRaw({ type: 'search', query: q }); setSelected(null); },
+          openNote,
+          newNote: async (title) => { const n = await safeRun(() => repo.createNote(undefined, { title })); if (n) { setViewRaw({ type: 'all' }); setSelected(n.guid); } },
+          setView,
+          ask: user && appSettings.ai.assistant ? (q) => { setAskText(q); setAssistantOpen(true); } : undefined,
+        }} />
+      )}
       {!assistantOpen && !(narrow && drawer) && <AiFab raised={notesView && !!selected} onAssistant={user ? () => setAssistantOpen(true) : undefined} onPrefs={() => setPrefsOpen('ai')} />}
       {picker && (
         <TemplatePicker onClose={() => setPicker(false)} onPick={(id) => { setPicker(false); void newFromTemplate(id); }} />

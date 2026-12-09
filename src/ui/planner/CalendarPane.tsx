@@ -12,9 +12,11 @@ import type { CalEvent, Task } from '../../core/types';
 import { addDays, occurrences, startOfDay, timeLabel, type Occurrence } from '../../core/tasks';
 import { usePlanner } from './Planner';
 import { TaskCheck } from './TaskRow';
+import { Menu } from '../Menu';
 
-type Mode = 'day' | 'week' | 'month';
-const MODE_LABEL: Record<Mode, string> = { day: '일', week: '주', month: '월' };
+type Mode = 'day' | 'week' | 'month' | 'agenda';
+const MODE_LABEL: Record<Mode, string> = { day: '일', week: '주', month: '월', agenda: '목록' };
+const AGENDA_DAYS = 30;
 const WEEK = ['월', '화', '수', '목', '금', '토', '일'];
 const HOUR_PX = 48;
 const DAY = 86_400_000;
@@ -70,7 +72,12 @@ export function CalendarPane() {
     return { events: await db.events.toArray(), tasks: (await db.tasks.toArray()).filter((t) => !t.noteGuid || !trashed.has(t.noteGuid)) };
   }, []);
 
-  const days = useMemo(() => (mode === 'month' ? monthGrid(cursor) : mode === 'week' ? Array.from({ length: 7 }, (_, i) => addDays(mondayOf(cursor), i)) : [cursor]), [mode, cursor]);
+  const [weekends, setWeekendsRaw] = useState(() => localStorage.getItem('sn.cal.weekends') !== '0');
+  const setWeekends = (v: boolean) => { setWeekendsRaw(v); localStorage.setItem('sn.cal.weekends', v ? '1' : '0'); };
+  const days = useMemo(() => (mode === 'month' ? monthGrid(cursor)
+    : mode === 'week' ? Array.from({ length: 7 }, (_, i) => addDays(mondayOf(cursor), i)).filter((d) => weekends || ![0, 6].includes(new Date(d).getDay()))
+    : mode === 'agenda' ? Array.from({ length: AGENDA_DAYS }, (_, i) => addDays(startOfDay(cursor), i))
+    : [cursor]), [mode, cursor, weekends]);
   const from = days[0];
   const to = addDays(days[days.length - 1], 1);
   const items = useMemo(() => (data ? itemsFor(data.events, data.tasks, from, to, show) : []), [data, from, to, show]);
@@ -78,14 +85,16 @@ export function CalendarPane() {
   const step = (dir: number) => {
     const d = new Date(cursor);
     if (mode === 'month') { d.setDate(1); d.setMonth(d.getMonth() + dir); setCursor(d.getTime()); }
-    else setCursor(addDays(cursor, dir * (mode === 'week' ? 7 : 1)));
+    else setCursor(addDays(cursor, dir * (mode === 'week' || mode === 'agenda' ? 7 : 1)));
   };
   const cd = new Date(cursor);
   const title = mode === 'day'
     ? `${cd.getFullYear()}년 ${cd.getMonth() + 1}월 ${cd.getDate()}일 (${WEEK[(cd.getDay() + 6) % 7]})`
     : mode === 'week'
-      ? (() => { const a = new Date(days[0]); const b = new Date(days[6]); return a.getMonth() === b.getMonth() ? `${a.getFullYear()}년 ${a.getMonth() + 1}월 ${a.getDate()}–${b.getDate()}일` : `${a.getFullYear()}년 ${a.getMonth() + 1}월 ${a.getDate()}일 – ${b.getMonth() + 1}월 ${b.getDate()}일`; })()
-      : `${cd.getFullYear()}년 ${cd.getMonth() + 1}월`;
+      ? (() => { const a = new Date(days[0]); const b = new Date(days[days.length - 1]); return a.getMonth() === b.getMonth() ? `${a.getFullYear()}년 ${a.getMonth() + 1}월 ${a.getDate()}–${b.getDate()}일` : `${a.getFullYear()}년 ${a.getMonth() + 1}월 ${a.getDate()}일 – ${b.getMonth() + 1}월 ${b.getDate()}일`; })()
+      : mode === 'agenda'
+        ? (() => { const b = new Date(days[days.length - 1]); return `${cd.getFullYear()}년 ${cd.getMonth() + 1}월 ${cd.getDate()}일 – ${b.getMonth() + 1}월 ${b.getDate()}일`; })()
+        : `${cd.getFullYear()}년 ${cd.getMonth() + 1}월`;
 
   const newEventAt = (start: number, allDay = false) => planner?.newEvent(allDay ? { start, end: addDays(start, 1), allDay: true } : { start, end: start + 3_600_000 });
 
@@ -113,13 +122,21 @@ export function CalendarPane() {
           <span className="flex-1" />
           <button onClick={() => setConnect(true)} title="구글·아웃룩 캘린더 연결, 구독 주소, .ics 가져오기" className="flex h-8 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium text-ink-2 hover:bg-surface hover:text-ink"><CalendarSync size={15} /> 다른 캘린더</button>
           <button onClick={() => planner?.newTask({ due: startOfDay(cursor), dueAllDay: true })} className="h-8 rounded-full px-3 text-[13px] font-medium text-ink-2 hover:bg-surface hover:text-ink">+ 작업</button>
+          <Menu label="보기 옵션" items={[
+            { label: (weekends ? '✓ ' : '   ') + '주말 보이기', onSelect: () => setWeekends(!weekends) },
+            { label: (show.events ? '✓ ' : '   ') + '일정 보이기', separatorBefore: true, onSelect: () => setShow({ ...show, events: !show.events }) },
+            { label: (show.tasks ? '✓ ' : '   ') + '작업 보이기', onSelect: () => setShow({ ...show, tasks: !show.tasks }) },
+            { label: '다른 캘린더 연결…', separatorBefore: true, onSelect: () => setConnect(true) },
+          ]} />
           <div className="flex rounded-full bg-surface p-0.5" role="tablist" aria-label="보기">
             {(Object.keys(MODE_LABEL) as Mode[]).map((m) => (
               <button key={m} role="tab" aria-selected={mode === m} onClick={() => setMode(m)} className={`h-7 rounded-full px-3 text-[13px] font-medium ${mode === m ? 'bg-editor text-ink shadow-pop' : 'text-ink-2'}`}>{MODE_LABEL[m]}</button>
             ))}
           </div>
         </header>
-        {mode === 'month' ? (
+        {mode === 'agenda' ? (
+          <AgendaView days={days} now={now} items={items} onDay={(d) => { setCursor(d); setMode('day'); }} />
+        ) : mode === 'month' ? (
           <MonthView days={days} cursor={cursor} now={now} items={items} onDay={(d) => { setCursor(d); setMode('day'); }} onNew={(d) => newEventAt(d + 9 * 3_600_000)} />
         ) : (
           <TimeGrid days={days} now={now} items={items} onNew={newEventAt} onDay={(d) => { setCursor(d); setMode('day'); }} />
@@ -196,6 +213,29 @@ function Chip({ item, compact }: { item: Item; compact?: boolean }) {
       {!item.allDay && <span className="shrink-0 text-ink-3">{timeLabel(item.start)}</span>}
       <span className={`truncate ${item.allDay ? '' : 'text-ink'}`}>{e.title || '제목 없는 일정'}</span>
     </button>
+  );
+}
+
+/** 일정 목록(Schedule): 오늘부터 30일 동안 일정·작업을 날짜별로 */
+function AgendaView({ days, now, items, onDay }: { days: number[]; now: number; items: Item[]; onDay(d: number): void }) {
+  const today = startOfDay(now);
+  const rows = days.map((d) => ({ d, list: items.filter((it) => overlaps(it, d)) })).filter((r) => r.list.length);
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto px-5 py-3" aria-label="일정 목록">
+      {rows.length === 0 && <div className="mt-16 text-center text-[14px] text-ink-2">이 기간에는 일정이 없어요.</div>}
+      {rows.map(({ d, list }) => {
+        const dt = new Date(d);
+        return (
+          <div key={d} className="flex gap-4 border-b border-line py-2.5">
+            <button onClick={() => onDay(d)} className="w-[92px] shrink-0 text-left">
+              <div className={`text-[20px] font-semibold leading-6 ${d === today ? 'text-accent' : 'text-ink'}`}>{dt.getDate()}</div>
+              <div className="text-[12px] text-ink-2">{dt.getMonth() + 1}월 · {WEEK[(dt.getDay() + 6) % 7]}요일</div>
+            </button>
+            <div className="flex min-w-0 flex-1 flex-col gap-1 pt-0.5">{list.map((it) => <Chip key={it.key} item={it} />)}</div>
+          </div>
+        );
+      })}
+    </div>
   );
 }
 

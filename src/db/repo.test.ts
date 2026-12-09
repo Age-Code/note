@@ -158,6 +158,21 @@ describe('로그인과 기기 사이 동기화', () => {
     expect(await pendingChanges(a.d)).toBe(0);
   });
 
+  it('설정에서 작업 기본 알림을 켜면 처음 마감일을 정할 때 알림이 달린다', async () => {
+    const a = device();
+    const t0 = await a.r.createTask({ title: '알림 없음', due: Date.now() + 86_400_000 });
+    expect(t0.reminders).toEqual([]);
+    await a.r.setPref('settings', { tasks: { autoReminders: true, reminders: [10, 1440] } });
+    const t1 = await a.r.createTask({ title: '마감 있음', due: Date.now() + 86_400_000 });
+    expect(t1.reminders).toEqual([10, 1440]);
+    const t2 = await a.r.createTask({ title: '나중에 마감' });
+    await a.r.updateTask(t2.guid, { due: Date.now() + 86_400_000 });
+    expect((await a.d.tasks.get(t2.guid))!.reminders).toEqual([10, 1440]);
+    await a.r.updateTask(t2.guid, { reminders: [] });
+    await a.r.updateTask(t2.guid, { due: Date.now() + 2 * 86_400_000 });
+    expect((await a.d.tasks.get(t2.guid))!.reminders).toEqual([]); // 이미 마감이 있던 작업은 건드리지 않음
+  });
+
   it('editPatch는 바뀐 칸만, 동기화 표시는 빼고', () => {
     const o = { guid: 'g', usn: 0, dirty: true, title: 'a', completed: null as number | null, assignee: null as { email: string } | null };
     expect(editPatch(o, { ...o, usn: 5, title: 'b', assignee: { email: 'x@y.z' } })).toEqual({ title: 'b', assignee: { email: 'x@y.z' } });

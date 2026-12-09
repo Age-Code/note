@@ -7,7 +7,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { Filter, Pin, X } from 'lucide-react';
 import { db } from '../db/db';
 import { repo } from '../db/repo';
-import { CONTAINS, DATE_PRESETS, EMPTY_FILTER, filterCount, filterToQuery, type ContainsKey, type DatePreset, type NoteFilter } from '../core/noteFilter';
+import { CONTAINS, DATE_PRESETS, EMPTY_FILTER, dateSelLabel, filterCount, filterToQuery, type ContainsKey, type DateSel, type NoteFilter } from '../core/noteFilter';
 import { setListPrefs, useListPrefs } from './listPrefs';
 import { useDialogs, useSafe } from './dialogs';
 import type { Note } from '../core/types';
@@ -37,6 +37,7 @@ export function NoteFilterButton() {
 }
 
 function FilterPanel({ anchor, onClose }: { anchor: HTMLElement | null; onClose(): void }) {
+  const [custom, setCustom] = useState<{ created: boolean; updated: boolean }>({ created: false, updated: false });
   const { filter } = useListPrefs();
   const org = useOrg();
   const set = (p: Partial<NoteFilter>) => setListPrefs({ filter: { ...filter, ...p } });
@@ -58,12 +59,29 @@ function FilterPanel({ anchor, onClose }: { anchor: HTMLElement | null; onClose(
   }, [anchor, onClose]);
   const stacks = [...new Set(org.notebooks.map((n) => n.stack).filter(Boolean) as string[])].sort();
   const chip = (on: boolean) => `rounded-full border px-2.5 py-1 text-[12px] ${on ? 'border-primary bg-primary/10 text-primary' : 'border-line text-ink-2 hover:bg-surface hover:text-ink'}`;
+  const toIn = (t: number) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const fromIn = (v: string) => { const [y, m, d] = v.split('-').map(Number); return new Date(y, m - 1, d).getTime(); };
+  const rangeOf = (v: DateSel | null): [string, string] | null => (v && typeof v === 'object' ? [toIn(v.from), toIn(v.to)] : null);
+  const setRange = (key: 'created' | 'updated', a: string, b: string) => {
+    if (!a || !b) return;
+    let from = fromIn(a); let to = fromIn(b);
+    if (to < from) [from, to] = [to, from];
+    set({ [key]: { from, to } } as Partial<NoteFilter>);
+  };
   const date = (key: 'created' | 'updated', label: string) => (
     <section className="mb-3">
       <h3 className="mb-1.5 text-[12px] font-semibold text-ink-2">{label}</h3>
       <div className="flex flex-wrap gap-1.5">
         {DATE_PRESETS.map((d) => <button key={d.id} aria-pressed={filter[key] === d.id} onClick={() => set({ [key]: filter[key] === d.id ? null : d.id } as Partial<NoteFilter>)} className={chip(filter[key] === d.id)}>{d.label}</button>)}
+        <button aria-pressed={typeof filter[key] === 'object' && filter[key] !== null} onClick={() => setCustom((c) => ({ ...c, [key]: !c[key] }))} className={chip(typeof filter[key] === 'object' && filter[key] !== null)}>직접 고르기</button>
       </div>
+      {custom[key] && (
+        <div className="mt-2 flex items-center gap-1.5 text-[12px] text-ink-2">
+          <input type="date" aria-label={`${label} 시작`} value={rangeOf(filter[key])?.[0] ?? ''} onChange={(e) => setRange(key, e.target.value, rangeOf(filter[key])?.[1] ?? e.target.value)} className="h-7 min-w-0 flex-1 rounded border border-line bg-editor px-1.5 text-ink" />
+          <span>~</span>
+          <input type="date" aria-label={`${label} 끝`} value={rangeOf(filter[key])?.[1] ?? ''} onChange={(e) => setRange(key, rangeOf(filter[key])?.[0] ?? e.target.value, e.target.value)} className="h-7 min-w-0 flex-1 rounded border border-line bg-editor px-1.5 text-ink" />
+        </div>
+      )}
     </section>
   );
   const tags = org.tags.filter((t) => !tagQ || t.name.toLowerCase().includes(tagQ.toLowerCase()));
@@ -120,7 +138,7 @@ export function NoteFilterBar() {
   const safe = useSafe();
   if (!filterCount(filter)) return null;
   const set = (p: Partial<NoteFilter>) => setListPrefs({ filter: { ...filter, ...p } });
-  const label = (d: DatePreset) => DATE_PRESETS.find((x) => x.id === d)!.label;
+  const label = (d: DateSel) => dateSelLabel(d);
   const chips: { key: string; text: string; remove(): void }[] = [
     ...filter.tags.map((g) => ({ key: `t${g}`, text: `# ${org.tags.find((t) => t.guid === g)?.name ?? ''}`, remove: () => set({ tags: filter.tags.filter((x) => x !== g) }) })),
     ...(filter.located ? [{ key: 'loc', text: filter.located.kind === 'stack' ? `스택 ${filter.located.id}` : `노트북 ${org.notebooks.find((n) => n.guid === filter.located!.id)?.name ?? ''}`, remove: () => set({ located: null }) }] : []),
