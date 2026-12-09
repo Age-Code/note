@@ -4,7 +4,7 @@ import { ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Trash2 } from 'lucide-react-native';
 import type { CalEvent, Repeat } from '@core/types';
-import { addDays, fromInputs, makeEvent, REMINDER_OPTIONS, REMINDERS_MAX, REPEAT_LABEL, startOfDay, toDateInput, toTimeInput } from '@core/tasks';
+import { addDays, editPatch, fromInputs, makeEvent, REMINDER_OPTIONS, REMINDERS_MAX, REPEAT_LABEL, startOfDay, toDateInput, toTimeInput } from '@core/tasks';
 import { createEvent, createNote, deleteEvent, get, updateEvent } from '../../lib/store';
 import { useTheme } from '../../lib/theme';
 import { remindersChanged } from '../../lib/notify';
@@ -36,7 +36,8 @@ export default function EventScreen() {
   };
   const persist = () => {
     const clean = build(e, f);
-    if (stored || get('event', clean.guid)) updateEvent(clean.guid, clean);
+    if (stored) updateEvent(clean.guid, editPatch(stored, clean));
+    else if (get('event', clean.guid)) updateEvent(clean.guid, clean);
     else createEvent(clean);
     return clean;
   };

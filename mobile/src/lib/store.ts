@@ -8,7 +8,7 @@ import { isTagColor, type TagColor } from '@core/tagColors';
 import { useSyncExternalStore } from 'react';
 import type { CalEvent, EntityKind, Guid, Note, Notebook, NoteTemplate, Pref, SavedSearch, Shortcut, Tag, Task } from '@core/types';
 import { DAILY_SOURCE, PREF_GUIDS, builtinById, dailySettings, dayStart, findDaily, instantiate, isBuiltin, makePref, type PrefKey } from '@core/templates';
-import { completionPatch, makeEvent, makeTask, normalizeEvent, normalizeTask } from '@core/tasks';
+import { completionPatch, makeEvent, makeTask, normalizeEvent, normalizeTask, stripSync } from '@core/tasks';
 import { newGuid } from '@core/id';
 import { EMPTY_DOC, summarize } from '@core/content';
 import { assertUniqueName, normalizeNoteTitle, validateName, validateTagName, ValidationError } from '@core/validate';
@@ -333,7 +333,7 @@ export function createTask(init: Partial<Task> = {}): Task {
 export function updateTask(guid: Guid, p: Partial<Task>) {
   const cur = get('task', guid);
   if (!cur) return;
-  put('task', normalizeTask({ ...cur, ...p, updated: now(), dirty: true }));
+  put('task', normalizeTask({ ...cur, ...stripSync(p), updated: now(), dirty: true }));
   changed();
 }
 export function setTaskDone(guid: Guid, done: boolean) {
@@ -358,7 +358,7 @@ export function createEvent(init: Partial<CalEvent> & { start: number }): CalEve
 export function updateEvent(guid: Guid, p: Partial<CalEvent>) {
   const cur = get('event', guid);
   if (!cur) return;
-  put('event', normalizeEvent({ ...cur, ...p, updated: now(), dirty: true }));
+  put('event', normalizeEvent({ ...cur, ...stripSync(p), updated: now(), dirty: true }));
   changed();
 }
 export function deleteEvent(guid: Guid) {

@@ -4,7 +4,7 @@ import { ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Trash2 } from 'lucide-react-native';
 import type { Priority, Repeat, Task } from '@core/types';
-import { addDays, fromInputs, makeTask, PRIORITY_LABEL, REMINDER_OPTIONS, REMINDERS_MAX, REPEAT_LABEL, startOfDay, toDateInput, toTimeInput } from '@core/tasks';
+import { addDays, editPatch, fromInputs, makeTask, PRIORITY_LABEL, REMINDER_OPTIONS, REMINDERS_MAX, REPEAT_LABEL, startOfDay, toDateInput, toTimeInput } from '@core/tasks';
 import { createTask, deleteTask, get, updateTask } from '../../lib/store';
 import { useTheme } from '../../lib/theme';
 import { remindersChanged } from '../../lib/notify';
@@ -47,7 +47,7 @@ export default function TaskScreen() {
     const notifyTo = assignee && assignee.email !== stored?.assignee?.email && assignee.email !== me?.email.toLowerCase();
     const ok = safe(() => {
       const clean = { ...x, assignee, title: x.title.trim() || '제목 없는 작업' };
-      if (stored) updateTask(clean.guid, clean);
+      if (stored) updateTask(clean.guid, editPatch(stored, clean));
       else createTask(clean);
       return true;
     });

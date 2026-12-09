@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { NoteDB } from './db';
 import { claimLocalData, createRepo, dexieSyncStore, pendingChanges } from './repo';
 import { MemorySyncServer, runSync } from '../core/sync';
+import { editPatch } from '../core/tasks';
 
 let db: NoteDB;
 let repo: ReturnType<typeof createRepo>;
@@ -131,6 +132,36 @@ describe('로그인과 기기 사이 동기화', () => {
 
     await runSync(a.store, server);
     expect((await a.d.notes.get(n.guid))!.title).toBe('로그인 전 노트');
+  });
+
+  it('작업·일정 편집 창을 연 사이 동기화돼도 저장한 내용이 서버에 올라간다 (usn을 옛 값으로 되돌리지 않음)', async () => {
+    const server = new MemorySyncServer();
+    const a = device();
+    const task = await a.r.createTask({ title: '시안 검토' });
+    const ev = await a.r.createEvent({ title: '회의', start: 1000 });
+    const openedTask = { ...(await a.d.tasks.get(task.guid))! }; // 편집 창을 연 순간 (usn 0)
+    const openedEv = { ...(await a.d.events.get(ev.guid))! };
+    await runSync(a.store, server); // 그 사이 첫 동기화 → usn N
+    expect((await a.d.tasks.get(task.guid))!.usn).toBeGreaterThan(0);
+    await a.r.updateTask(task.guid, editPatch(openedTask, { ...openedTask, description: '두 안 비교', assignee: { email: 'b@example.com' } }));
+    await a.r.updateEvent(ev.guid, editPatch(openedEv, { ...openedEv, location: '3층' }));
+    // 편집 창이 사본을 통째로 넘겨도(usn 0) 동기화 표시는 덮지 않는다
+    await a.r.updateTask(task.guid, { ...openedTask, title: '시안 검토 (최종)', description: '두 안 비교', assignee: { email: 'b@example.com' } });
+    await runSync(a.store, server);
+    const b = device();
+    await runSync(b.store, server);
+    const bt = (await b.d.tasks.get(task.guid))!;
+    expect(bt.title).toBe('시안 검토 (최종)');
+    expect(bt.description).toBe('두 안 비교');
+    expect(bt.assignee).toEqual({ email: 'b@example.com' });
+    expect((await b.d.events.get(ev.guid))!.location).toBe('3층');
+    expect(await pendingChanges(a.d)).toBe(0);
+  });
+
+  it('editPatch는 바뀐 칸만, 동기화 표시는 빼고', () => {
+    const o = { guid: 'g', usn: 0, dirty: true, title: 'a', completed: null as number | null, assignee: null as { email: string } | null };
+    expect(editPatch(o, { ...o, usn: 5, title: 'b', assignee: { email: 'x@y.z' } })).toEqual({ title: 'b', assignee: { email: 'x@y.z' } });
+    expect(editPatch(o, { ...o })).toEqual({});
   });
 
   it('다른 계정으로 로그인하면 이전 계정의 사본을 지운다', async () => {

@@ -11,7 +11,7 @@ import { db } from '../../db/db';
 import { repo } from '../../db/repo';
 import type { CalEvent, Priority, Repeat, Task } from '../../core/types';
 import {
-  addDays, fromInputs, makeEvent, makeTask, normalizeEvent, normalizeTask, PRIORITY_LABEL, REMINDER_OPTIONS, REMINDERS_MAX, REPEAT_LABEL,
+  addDays, editPatch, fromInputs, makeEvent, makeTask, normalizeEvent, normalizeTask, PRIORITY_LABEL, REMINDER_OPTIONS, REMINDERS_MAX, REPEAT_LABEL,
   startOfDay, toDateInput, toTimeInput,
 } from '../../core/tasks';
 import { useDialogs, useSafe } from '../dialogs';
@@ -211,7 +211,7 @@ function TaskForm({ initial, isNew, onClose, openNote, assign }: { initial: Task
     const ok = await safe(async () => {
       const clean = normalizeTask({ ...t, assignee, title: t.title.trim() || '제목 없는 작업' });
       if (isNew) await repo.createTask(clean);
-      else await repo.updateTask(clean.guid, clean);
+      else await repo.updateTask(clean.guid, editPatch(initial, clean));
       return true;
     });
     if (ok) {
@@ -336,7 +336,7 @@ function EventForm({ initial, isNew, onClose, openNote }: { initial: CalEvent; i
   const persist = async () => {
     const clean = normalizeEvent({ ...e, title: e.title.trim() || '제목 없는 일정' });
     if (isNew) await repo.createEvent(clean);
-    else await repo.updateEvent(clean.guid, clean);
+    else await repo.updateEvent(clean.guid, editPatch(initial, clean));
     return clean;
   };
   const save = async () => {
