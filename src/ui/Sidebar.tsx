@@ -251,6 +251,9 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
         <NavItem icon={<Paperclip size={16} />} label="첨부" active={isActive({ type: 'files' })} onClick={() => setView({ type: 'files' })} />
         <NavItem icon={<LayoutTemplate size={16} />} label="템플릿" count={templateCount || undefined} active={isActive({ type: 'templates' })} onClick={() => setView({ type: 'templates' })} />
         {onAssistant && ai.on.assistant && <NavItem icon={<Bot size={16} className="text-primary" />} label="AI 비서" active={false} onClick={onAssistant} />}
+        {onPrefs && ai.status && !ai.enabled && ai.status.userKeys && ai.status.reason && (
+          <NavItem icon={<Bot size={16} className="text-ink-3" />} label={ai.status.reason === 'paused' ? 'AI 멈춤 (환경설정)' : ai.status.reason === 'broken' ? 'AI 키 다시 넣기' : 'AI 켜기: 내 키 넣기'} active={false} onClick={() => onPrefs()} />
+        )}
 
         <Group
           title="노트북"

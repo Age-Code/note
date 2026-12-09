@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from . import db
+from . import ai, db
 from .ai import _Doc, _user_notes
 from .config import Settings
 from .deps import RateLimiter, User, conn, current_user, settings
@@ -164,8 +164,36 @@ class EmbedError(Exception):
     pass
 
 
+def _embed_user(s: Settings, texts: list[str]) -> list[list[float]]:
+    """사용자가 넣은 키·주소로 임베딩 (내부 주소 검사, 넘겨주기 안 따라감)"""
+    import json
+
+    from . import outbound
+
+    headers = {"Content-Type": "application/json"}
+    if s.embed_key:
+        headers["Authorization"] = f"Bearer {s.embed_key}"
+    try:
+        st, raw = outbound.request("POST", s.embed_url, "/embeddings", headers=headers, body=json.dumps({"model": s.embed_model, "input": texts}).encode(), timeout=60.0, allowlist=s.ai_url_allowlist)
+    except (outbound.Blocked, outbound.NetError) as e:
+        raise EmbedError(str(e))
+    if st >= 300:
+        log.warning("임베딩 실패 %s: %s", st, ai.redact(raw[:300].decode("utf-8", "replace")))
+        raise EmbedError(f"임베딩 서버가 오류를 돌려주었습니다 ({st}).")
+    try:
+        body = json.loads(raw)
+        u = body.get("usage") or {}
+        ai.add_usage(u.get("prompt_tokens") or u.get("total_tokens"), 0)
+        data = sorted(body["data"], key=lambda x: x.get("index", 0))
+        return [list(map(float, x["embedding"])) for x in data]
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise EmbedError("임베딩 서버의 답을 읽지 못했습니다.")
+
+
 def embed_texts(s: Settings, texts: list[str]) -> list[list[float]]:
     """OpenAI 호환 /embeddings. 테스트에서 바꿔 끼운다."""
+    if s.ai_user_net:
+        return _embed_user(s, texts)
     import httpx2  # anthropic이 함께 설치하는 HTTP 라이브러리
 
     headers = {"authorization": f"Bearer {s.embed_key}"} if s.embed_key else {}
@@ -174,7 +202,7 @@ def embed_texts(s: Settings, texts: list[str]) -> list[list[float]]:
     except httpx2.HTTPError as e:
         raise EmbedError(f"임베딩 서버(NOTE_EMBED_URL)에 연결하지 못했습니다: {e.__class__.__name__}")
     if r.status_code >= 400:
-        log.warning("임베딩 실패 %s: %s", r.status_code, r.text[:300])
+        log.warning("임베딩 실패 %s: %s", r.status_code, ai.redact(r.text[:300]))
         raise EmbedError(f"임베딩 서버가 오류를 돌려주었습니다 ({r.status_code}).")
     try:
         data = sorted(r.json()["data"], key=lambda x: x.get("index", 0))
@@ -262,9 +290,18 @@ def embed_related(c: sqlite3.Connection, s: Settings, user_id: str, guid: str, n
 # ───────────────────────── API ─────────────────────────
 
 
+def embed_settings(c: sqlite3.Connection, s: Settings, user_id: str) -> tuple[Settings | None, "ai.AiCfg"]:
+    """이 계정이 쓸 임베딩 설정(자기 키 또는 서버 NOTE_EMBED_URL). 없거나 AI를 멈춰 뒀으면 None"""
+    cfg = ai.resolve(c, s, user_id)
+    if cfg.embed is None or cfg.paused:
+        return None, cfg
+    return cfg.embed, cfg
+
+
 @router.get("/status")
-def status(user: User = Depends(current_user), s: Settings = Depends(settings)):
-    return {"mode": mode(s)}
+def status(user: User = Depends(current_user), c: sqlite3.Connection = Depends(conn), s: Settings = Depends(settings)):
+    es, _ = embed_settings(c, s, user.id)
+    return {"mode": "embed" if es else "ngram"}
 
 
 class SearchIn(BaseModel):
@@ -272,14 +309,38 @@ class SearchIn(BaseModel):
     limit: int = Field(10, ge=1, le=30)
 
 
-def _run(s: Settings, embed, ngram) -> dict:
-    if mode(s) == "embed":
+def _run(c: sqlite3.Connection, s: Settings, user_id: str, embed, ngram) -> dict:
+    """embed(es)는 임베딩 설정을 받아 결과를 낸다. 자기 키면 요청 수·토큰을 그 계정 한도에 센다."""
+    es, cfg = embed_settings(c, s, user_id)
+    if es is None:
+        return {"mode": "ngram", "results": ngram()}
+    run = None
+    if es.ai_user_net:
         try:
-            return {"mode": "embed", "results": embed()}
-        except EmbedError as e:
-            log.warning("의미 검색: 임베딩 대신 n-gram 사용 (%s)", e)
-            return {"mode": "ngram", "results": ngram(), "warning": str(e)}
-    return {"mode": "ngram", "results": ngram()}
+            run = ai.spend(c, s, user_id, ai.replace_cfg(cfg, source="user", model=es.embed_model), "embed")
+        except HTTPException as e:
+            return {"mode": "ngram", "results": ngram(), "warning": str(e.detail)}
+        ai.take_usage()
+    try:
+        out = {"mode": "embed", "results": embed(es)}
+        if run:
+            run.record(True)
+        return out
+    except EmbedError as e:
+        if run:
+            run.record(False)
+        log.warning("의미 검색: 임베딩 대신 n-gram 사용 (%s)", e)
+        return {"mode": "ngram", "results": ngram(), "warning": str(e)}
+
+
+def search_notes(c: sqlite3.Connection, s: Settings, user_id: str, query: str, n: int) -> list[dict]:
+    """AI 비서 등이 쓰는 검색: 임베딩이 되면 그것, 아니면 n-gram"""
+
+    def ngram():
+        with db.read(c):
+            return ngram_search(c, user_id, query, n)
+
+    return _run(c, s, user_id, lambda es: embed_search(c, es, user_id, query, n), ngram)["results"]
 
 
 @router.post("/search")
@@ -293,7 +354,7 @@ def search(body: SearchIn, user: User = Depends(current_user), c: sqlite3.Connec
         with db.read(c):
             return ngram_search(c, user.id, q, body.limit)
 
-    return _run(s, lambda: embed_search(c, s, user.id, q, body.limit), ngram)
+    return _run(c, s, user.id, lambda es: embed_search(c, es, user.id, q, body.limit), ngram)
 
 
 @router.get("/related/{guid}")
@@ -306,4 +367,4 @@ def related(guid: str, n: int = 5, user: User = Depends(current_user), c: sqlite
         with db.read(c):
             return ngram_related(c, user.id, guid, n)
 
-    return _run(s, lambda: embed_related(c, s, user.id, guid, n), ngram)
+    return _run(c, s, user.id, lambda es: embed_related(c, es, user.id, guid, n), ngram)

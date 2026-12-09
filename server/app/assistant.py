@@ -57,11 +57,7 @@ class ChatIn(BaseModel):
 def find_notes(c: sqlite3.Connection, s: Settings, user_id: str, query: str, n: int) -> list[str]:
     """질문에 맞는 노트 guid들: 의미 검색이 되면 그것, 아니면 n-gram, 그래도 없으면 낱말 점수"""
     try:
-        if semantic.mode(s) == "embed":
-            hits = semantic.embed_search(c, s, user_id, query, n)
-        else:
-            with db.read(c):
-                hits = semantic.ngram_search(c, user_id, query, n)
+        hits = semantic.search_notes(c, s, user_id, query, n)
     except Exception:  # noqa: BLE001 — 검색이 안 돼도 대화는 된다
         hits = []
     guids = [h["guid"] for h in hits]
@@ -84,13 +80,13 @@ def _docs(c: sqlite3.Connection, user_id: str) -> dict[str, ai._Doc]:
 
 @router.post("/chat")
 def chat(body: ChatIn, user: User = Depends(current_user), c: sqlite3.Connection = Depends(conn), s: Settings = Depends(settings)):
-    p = ai._need(s)
+    cfg = ai.need(c, s, user.id)
     if body.messages[-1].role != "user":
         raise HTTPException(422, "마지막 말은 사용자의 질문이어야 합니다.")
     total = sum(len(m.content) for m in body.messages)
     if total > 60_000:
         raise HTTPException(422, "대화가 너무 깁니다. 새 대화를 시작하세요.")
-    ai._spend(c, s, user.id)
+    run = ai.spend(c, s, user.id, cfg, "assistant")
 
     question = body.messages[-1].content
     # 앞의 질문 몇 개도 같이 넣어 '그거', '거기' 같은 말도 찾게
@@ -123,7 +119,7 @@ def chat(body: ChatIn, user: User = Depends(current_user), c: sqlite3.Connection
     history = body.messages[:-1][-12:]
     convo = "\n".join(f"<{m.role}>\n{m.content}\n</{m.role}>" for m in history)
     content = "\n\n".join(head) + (f"\n\n<conversation>\n{convo}\n</conversation>" if convo else "") + f"\n\n<question>\n{question}\n</question>"
-    raw = ai._call(p, system=SYSTEM_CHAT, content=[{"type": "text", "text": content}], effort="medium", max_tokens=8000, schema=_CHAT_SCHEMA)
+    raw = run(system=SYSTEM_CHAT, content=[{"type": "text", "text": content}], effort="medium", max_tokens=8000, schema=_CHAT_SCHEMA)
     try:
         data = json.loads(raw)
     except ValueError:

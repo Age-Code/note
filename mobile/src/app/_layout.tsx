@@ -28,6 +28,7 @@ export default function RootLayout() {
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="welcome" options={{ gestureEnabled: false }} />
         <Stack.Screen name="login" />
+        <Stack.Screen name="ai-key" />
         <Stack.Screen name="note/[guid]" />
         <Stack.Screen name="task/[guid]" />
         <Stack.Screen name="event/[guid]" />

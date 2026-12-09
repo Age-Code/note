@@ -148,11 +148,37 @@ cd /opt/note/server && sudo -u note NOTE_DB=/var/lib/note/note.db ../venv/bin/py
 
 ### AI 설정
 
-AI 편집·AI로 찾기·글자 인식은 Anthropic API 키가 있어야 켜집니다. 키는 [Anthropic Console](https://console.anthropic.com/)에서 만들고, 쓴 만큼 그 계정에 요금이 붙습니다. 키가 없으면 AI 기능은 꺼져 있고 나머지는 그대로 됩니다.
+AI 기능(AI 편집·AI로 찾기·글자 인식·받아쓰기·AI 비서·정리 비서·의미 검색)은 **각 계정이 자기 AI 키를 넣어 자기 요금으로** 쓰는 것이 기본입니다.
+서버 주인이 키를 따로 넣을 필요는 없습니다.
+
+#### 계정별 AI 키 (환경설정 → AI 기능 → 내 AI 키, 휴대폰은 더 보기 → 내 AI 키)
+
+- 고를 수 있는 AI: **Anthropic (Claude, 추천)** · OpenAI · Google Gemini · OpenAI 호환 직접 주소(OpenRouter, 집 안 Ollama 등). 회사마다 키와 모델(기본값 있음)을 넣습니다.
+  OpenAI 키는 받아쓰기(`gpt-transcribe`)·의미 검색(`text-embedding-3-small`)에도, Gemini 키는 의미 검색(`gemini-embedding-001`)에도 씁니다. Claude는 소리를 받지 않아 받아쓰기는 OpenAI 키나 서버의 `NOTE_STT_URL`이 있어야 됩니다.
+  Gemini·직접 주소로는 PDF 글자 인식이 안 되고(사진은 됨), 사진을 못 읽는 모델이면 그렇게 안내합니다.
+- 키는 저장 전에 실제로 확인합니다(Claude는 요금이 들지 않는 모델 조회, OpenAI·Gemini는 모델 목록).
+- **그 계정 주인의 요청에만** 그 키를 씁니다. 공유 노트 편집자, 스페이스 멤버, 공개 링크 방문자, 외부 AI 연결(MCP) 토큰은 남의 키로 AI를 부를 수 없습니다. 편집자가 남의 노트에 올린 첨부는 그 노트 주인의 키로 자동 글자 인식을 돌리지 않습니다.
+- 키를 넣고·바꾸고·지울 때와 한도를 올리거나 AI를 다시 켤 때는 **비밀번호(Google 로그인 계정은 메일로 받은 코드)와 2단계 인증 코드**를 다시 묻고, 계정 메일로 알림을 보냅니다.
+- 계정마다 하루·한 달 요청 수와 한 달 토큰 한도(기본 100번 / 1,500번 / 200만 토큰), **AI 멈춤** 스위치, 사용량(오늘·이달·최근 30건)을 봅니다. 1분에 `NOTE_AI_USER_RPM`(20)번까지만 보냅니다.
+- 키는 AES-GCM으로 암호화해 DB에 둡니다. 암호화 비밀 값은 DB 밖에 있습니다: `NOTE_SECRET_KEY`를 넣거나, 비우면 데이터 폴더에 `ai-secret.key`(권한 600)를 처음 뜰 때 만듭니다. DB 백업(`app.cli backup`)에는 들어가지 않으니 **이 파일(또는 `NOTE_SECRET_KEY`)을 따로 보관**하세요. 잃으면 사용자가 키를 다시 넣어야 합니다.
+- 키는 화면·응답·로그·오류·동기화·내보내기 어디에도 나가지 않습니다(앞 7자…뒤 4자만 보여 줌). 비밀번호를 재설정하면 키도 지워집니다.
+- 직접 주소는 https 공인 주소만 됩니다. 집 안 Ollama처럼 내부 주소를 쓰려면 `NOTE_AI_URL_ALLOWLIST`에 넣습니다(예: `192.168.0.20/32` 또는 `ollama.local`). 이름을 먼저 풀어 검사하고 그 IP로만 접속하며, 넘겨주기는 따라가지 않습니다.
 
 | 이름 | 기본값 | 설명 |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | (비움) | 넣으면 AI 켜짐 |
+| `NOTE_AI_USER_KEYS` | `true` | 계정별 AI 키 받기 |
+| `NOTE_AI_REQUIRE_USER_KEY` | `false` | `true`면 서버 키를 아무에게도 빌려주지 않음(자기 키를 넣은 계정만 AI) |
+| `NOTE_SECRET_KEY` | (비움) | 키 암호화 비밀 값(아무 긴 글자). 비우면 데이터 폴더의 `ai-secret.key` |
+| `NOTE_AI_URL_ALLOWLIST` | (비움) | 직접 주소로 허용할 내부 주소(쉼표로, 이름 또는 대역) |
+| `NOTE_AI_USER_RPM` | `20` | 계정마다 1분에 보낼 수 있는 AI 요청 수 |
+
+#### 서버 키 (선택)
+
+서버 주인이 `ANTHROPIC_API_KEY`를 넣으면 자기 키가 없는 계정도 서버 주인의 요금으로 AI를 씁니다(이메일 확인한 계정만, 하루 `NOTE_AI_DAILY_LIMIT`번까지). 자기 키를 넣은 계정은 언제나 자기 키가 먼저이고, 서버 하루 한도는 세지 않습니다. 키는 [Anthropic Console](https://console.anthropic.com/)에서 만들고, 쓴 만큼 그 계정에 요금이 붙습니다.
+
+| 이름 | 기본값 | 설명 |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | (비움) | 넣으면 키 없는 계정도 서버 주인 요금으로 AI 사용 |
 | `NOTE_AI_MODEL` | `claude-opus-5-5` | 쓸 Claude 모델 |
 | `NOTE_AI_DAILY_LIMIT` | `200` | 사용자마다 하루 AI 호출 수 |
 | `NOTE_AI_AUTO_OCR` | `false` | `true`면 이미지·PDF를 올릴 때 글자 인식을 자동으로 |
@@ -301,7 +327,7 @@ docker compose exec note python -m app.cli set-password me@example.com      # �
    ```
 
    `CF-Connecting-IP` 는 Cloudflare가 매번 새로 채우는 값이라 바깥에서 위조할 수 없습니다. 단, 서버 포트(8000)에 터널을 거치지 않고 닿을 수 있으면 위조할 수 있으니, 기본 설정(`127.0.0.1:8000`, Pi 안에서만)을 그대로 두세요. `NOTE_BIND=0.0.0.0` 으로 열면 집 안 기기는 IP를 꾸밀 수 있습니다. `FORWARDED_ALLOW_IPS=*` 는 쓰지 마세요(아무나 IP를 꾸밀 수 있음).
-4. **AI 요금**: AI는 서버 주인의 키로 요금이 나갑니다. 이메일을 확인한 계정만 쓸 수 있고, 계정마다 하루 `NOTE_AI_DAILY_LIMIT` 번까지입니다. 메일 서버가 없으면 `python -m app.cli confirm 이메일` 로 확인 처리합니다.
+4. **AI 요금**: 기본은 각 계정이 자기 키를 넣어 자기 요금으로 씁니다(위 '계정별 AI 키'). 서버에 `ANTHROPIC_API_KEY`를 넣었다면 키 없는 계정은 서버 주인 요금으로 쓰며, 이메일을 확인한 계정만, 계정마다 하루 `NOTE_AI_DAILY_LIMIT` 번까지입니다. 메일 서버가 없으면 `python -m app.cli confirm 이메일` 로 확인 처리합니다. `ai-secret.key`(또는 `NOTE_SECRET_KEY`)는 DB 백업과 따로 보관하세요.
 5. **HTTPS**: `NOTE_PUBLIC_URL` 이 `https://` 로 시작하면 서버가 HSTS(앞으로 https로만 접속) 머리글을 붙입니다. Cloudflare의 'Always Use HTTPS'도 켜 두세요.
 6. **API 문서**: `/api/docs` 는 누구나 볼 수 있습니다(로그인 없이 쓸 수 있는 API는 없음). 숨기고 싶으면 Cloudflare에서 그 경로를 막으세요.
 7. **서버 로그**: 접속 기록에 공유 링크·캘린더 구독 주소가 남습니다. 로그 파일을 남에게 보내지 마세요.

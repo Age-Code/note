@@ -6,6 +6,16 @@ import type { Http } from './api';
 
 export interface AiStatus {
   enabled: boolean;
+  /** user: 내 키 · server: 서버 키 · null: 없음 */
+  source?: 'user' | 'server' | null;
+  provider?: string | null;
+  /** 꺼진 까닭: no_key(키 없음) · broken(키를 다시 넣어야 함) · paused(내가 멈춤) */
+  reason?: 'no_key' | 'broken' | 'paused' | null;
+  paused?: boolean;
+  /** 이 서버가 계정별 키를 받는지 */
+  userKeys?: boolean;
+  /** 지금 AI가 PDF 글자 인식을 할 수 있는지 */
+  pdf?: boolean;
   model: string | null;
   /** 녹음 받아쓰기 서버가 설정됐는지 */
   transcribe: boolean;
@@ -66,6 +76,57 @@ export interface ChatMessage {
   sources?: { guid: string; title: string }[];
 }
 
+export type AiProviderKind = 'anthropic' | 'openai' | 'gemini' | 'custom';
+
+/** 내 AI 키 정보 (키 자체는 서버 밖으로 나오지 않는다 — hint만) */
+export interface AiKeyInfo {
+  provider: AiProviderKind;
+  model: string;
+  baseUrl: string;
+  hint: string;
+  sttModel: string;
+  embedModel: string;
+  savedAt: number;
+  broken: boolean;
+}
+
+export interface AiPrefs {
+  paused: boolean;
+  /** 0이면 제한 없음 */
+  dailyRequests: number;
+  monthlyRequests: number;
+  monthlyTokens: number;
+  autoOcr: boolean;
+}
+
+export interface AiCall {
+  at: number;
+  feature: string;
+  source: 'user' | 'server';
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+  status: 'ok' | 'error' | 'pending';
+}
+
+export interface AiAccount {
+  userKeys: boolean;
+  key: AiKeyInfo | null;
+  prefs: AiPrefs;
+  usage: { today: number; month: number; tokens: number; serverToday: number; serverDailyLimit: number };
+  recent: AiCall[];
+  serverAi: boolean;
+  needs: { password: boolean; twoFactor: boolean };
+  providers: Record<AiProviderKind, { label: string; model: string; stt: string; embed: string; console: string }>;
+}
+
+/** 키를 넣고·바꾸고·지우거나 한도를 올릴 때 다시 묻는 본인 확인 */
+export interface Reauth {
+  password?: string;
+  code?: string;
+  emailCode?: string;
+}
+
 /** 외부 AI 도구(MCP)용 개인 접근 토큰 */
 export interface ApiToken {
   id: string;
@@ -91,6 +152,21 @@ export class AiApi {
       noteGuid: o.noteGuid ?? null,
       memory: o.memory ?? [],
     })) as { answer: string; sources: { guid: string; title: string }[] };
+  }
+  async account(): Promise<AiAccount> {
+    return (await this.http('GET', '/api/ai/account')) as AiAccount;
+  }
+  async saveKey(o: { provider: AiProviderKind; model: string; baseUrl: string; key: string; sttModel: string; embedModel: string } & Reauth): Promise<{ key: AiKeyInfo }> {
+    return (await this.http('PUT', '/api/ai/account/key', o)) as { key: AiKeyInfo };
+  }
+  async deleteKey(r: Reauth): Promise<void> {
+    await this.http('POST', '/api/ai/account/key/delete', r);
+  }
+  async savePrefs(p: AiPrefs & Reauth): Promise<{ prefs: AiPrefs }> {
+    return (await this.http('PUT', '/api/ai/account/prefs', p)) as { prefs: AiPrefs };
+  }
+  async emailCode(): Promise<void> {
+    await this.http('POST', '/api/ai/account/email-code');
   }
   async tokens(): Promise<ApiToken[]> {
     return ((await this.http('GET', '/api/tokens')) as { tokens: ApiToken[] }).tokens;

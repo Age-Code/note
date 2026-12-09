@@ -66,7 +66,8 @@ def clean_mime(m: str | None) -> str:
     return m if MIME_RE.match(m) else "application/octet-stream"
 
 
-async def store(request: Request, s: Settings, c: sqlite3.Connection, user_id: str, h: str) -> dict:
+async def store(request: Request, s: Settings, c: sqlite3.Connection, user_id: str, h: str, actor_id: str | None = None) -> dict:
+    """user_id의 저장소에 올린다. actor_id는 실제로 올린 사람(공유 노트 편집자·링크 방문자면 주인과 다름, 링크는 None)"""
     """요청 본문을 받아 MD5를 확인하고 저장한다. 이미 있으면 받기만 하고 버린다."""
     h = check_hash(h)
     limit = s.max_file_mb * 1024 * 1024
@@ -105,7 +106,7 @@ async def store(request: Request, s: Settings, c: sqlite3.Connection, user_id: s
             Path(tmp).unlink(missing_ok=True)
     from . import ai  # 서로 부르는 모듈이라 여기서 가져온다
 
-    ai.after_upload(s, user_id, h, mime)
+    ai.after_upload(s, user_id, h, mime, actor_id)
     return {"ok": True, "hash": h, "size": size}
 
 
@@ -174,7 +175,7 @@ def missing(body: MissingIn, user: User = Depends(current_user), c: sqlite3.Conn
 
 @router.put("/files/{h}")
 async def upload(h: str, request: Request, user: User = Depends(current_user), c: sqlite3.Connection = Depends(conn), s: Settings = Depends(settings)):
-    return await store(request, s, c, user.id, h)
+    return await store(request, s, c, user.id, h, user.id)
 
 
 @router.get("/files/{h}")
@@ -204,7 +205,7 @@ async def shared_upload(owner: str, guid: str, h: str, request: Request, user: U
     owner, guid = check_guid(owner), check_guid(guid)
     require(c, owner, guid, user, ("owner", "full", "modify"))
     # 노트 주인의 저장 공간에 둔다. 본문에 넣지 않으면 한 시간 뒤 정리 대상이 된다.
-    return await store(request, s, c, owner, h)
+    return await store(request, s, c, owner, h, user.id)
 
 
 # ───── 링크 방문자 ─────
