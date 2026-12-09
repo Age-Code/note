@@ -15,7 +15,7 @@ RUN npm run build
 
 # 2) 서버
 FROM python:3.13-slim
-LABEL org.opencontainers.image.source=https://github.com/Age-Code/evernote
+LABEL org.opencontainers.image.source=https://github.com/Age-Code/note
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     NOTE_DB=/data/note.db NOTE_STATIC_DIR=/app/web
 WORKDIR /app
