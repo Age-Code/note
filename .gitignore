@@ -7,3 +7,6 @@ data
 server/.env
 __pycache__
 .pytest_cache
+
+# Pi마다 다른 docker compose 값 (NOTE_BIND, NOTE_IMAGE_TAG)
+/.env

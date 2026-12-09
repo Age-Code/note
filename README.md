@@ -75,7 +75,7 @@
 
 ## 서버 (라즈베리파이)
 
-- 서버는 `server/` 의 Python(FastAPI) + SQLite 파일 하나입니다. 화면도 같은 서버가 내주므로 `docker compose up -d --build` 한 번이면 `http://<주소>:8000` 에서 씁니다. 메모리 40 MB 안팎.
+- 서버는 `server/` 의 Python(FastAPI) + SQLite 파일 하나입니다. 화면도 같은 서버가 내주므로 GitHub Actions가 만든 이미지를 `docker compose pull && docker compose up -d` 로 받아 `http://<주소>:8000` 에서 씁니다(자동 업데이트는 docs/raspberry-pi.md). 메모리 40 MB 안팎.
 - 설치·설정·HTTPS·백업: [docs/raspberry-pi.md](docs/raspberry-pi.md)
 - 서버가 없으면(정적 호스팅, 개발 중 서버 미실행) 예전처럼 로그인 없이 이 브라우저에만 저장합니다.
 
