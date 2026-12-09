@@ -216,7 +216,7 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
           </div>
 
           <div className="mt-2.5 flex flex-col gap-px">
-            <Group title="노트북" icon={<BookOpen size={16} />} onAdd={newNotebook} addLabel="새 노트북" defaultOpen={false}>
+            <Group title="노트북" icon={<BookOpen size={16} />} onAdd={newNotebook} addLabel="새 노트북" onOpen={() => setView({ type: 'notebooks' })} defaultOpen={false}>
               {[...stacks.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([stack, nbs]) => (
                 <div key={stack}>
                   <NavItem depth={1} icon={<Layers size={14} />} label={stack} active={isActive({ type: 'stack', name: stack })} onClick={() => setView({ type: 'stack', name: stack })} />
@@ -229,7 +229,7 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
                 <NavItem key={nb.guid} depth={1} icon={notebookShare?.isShared(nb.guid) ? <Users size={13} aria-label="공유 중" /> : nb.isDefault ? <BookOpen size={13} aria-label="기본 노트북" /> : undefined} label={nb.name} count={counts?.byNb.get(nb.guid)} active={isActive({ type: 'notebook', guid: nb.guid })} onClick={() => setView({ type: 'notebook', guid: nb.guid })} menu={notebookMenu(nb)} />
               ))}
             </Group>
-            <Group title="태그" icon={<Hash size={16} />} onAdd={newTag} addLabel="새 태그" defaultOpen={false}>
+            <Group title="태그" icon={<Hash size={16} />} onAdd={newTag} addLabel="새 태그" onOpen={() => setView({ type: 'tags' })} defaultOpen={false}>
               {renderTags(null, 1)}
             </Group>
             {account.kind === 'user' && <NavItem icon={<Users size={16} />} label="나와 공유됨" active={isActive({ type: 'shared' })} onClick={() => setView({ type: 'shared' })} />}

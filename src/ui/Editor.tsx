@@ -450,6 +450,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
               { label: settings.editor.fullWidth ? '노트 너비: 읽기 좋게' : '노트 너비: 넓게', onSelect: () => void saveSettings((c) => ({ ...c, editor: { ...c.editor, fullWidth: !c.editor.fullWidth } })) },
               { label: '복제', separatorBefore: true, onSelect: () => { flush(); safe(() => repo.duplicateNote(note.guid)); } },
               { label: '노트 링크 복사', onSelect: () => copyNoteLink(note.guid, title).then(() => toast('노트 링크를 복사했습니다. 다른 노트에 붙여 넣으세요.'), () => toast('클립보드에 쓰지 못했습니다.')) },
+              { label: note.attributes.pinned != null ? '목록 고정 풀기' : '목록 맨 위에 고정', onSelect: () => safe(() => repo.setNotePinned(note.guid, note.attributes.pinned == null)) },
               { label: isShortcut ? '바로가기에서 빼기' : '바로가기에 추가', onSelect: () => safe(() => repo.toggleShortcut({ kind: 'note', id: note.guid })) },
               ...(share?.mail ? [{ label: '메일로 보내기', separatorBefore: true, onSelect: () => { void flush(); share.mail!(note.guid); } }] : []),
               { label: settings.editor.floatToc ? '떠 있는 목차 숨기기' : '떠 있는 목차 보이기', onSelect: () => void saveSettings((c) => ({ ...c, editor: { ...c.editor, floatToc: !c.editor.floatToc } })) },
