@@ -41,6 +41,7 @@ import { CommentsPanel, selectedQuote, useComments } from './CommentsPanel';
 import { useAi } from './ai/AiContext';
 import { AiEditPanel } from './ai/AiEditPanel';
 import { RecorderBar, canRecord } from './ai/Recorder';
+import { onNoteIntent, takeNoteIntent, type NoteIntent } from './noteIntent';
 import type { AiAction } from '../core/ai';
 import { encryptSelection, insertMath, insertToggle, richExtensions, type NoteRef, type Person, type RichOptions } from './editorKit';
 import { noteLinkGuids } from '../core/content';
@@ -142,10 +143,11 @@ export async function copyNoteLink(guid: string, title: string) {
 }
 
 /** 파일 고르기 창을 열어 고른 파일을 넣는다 */
-export function pickFiles(onPick: (files: File[]) => void, accept?: string) {
+export function pickFiles(onPick: (files: File[]) => void, accept?: string, onCancel?: () => void) {
   const input = Object.assign(document.createElement('input'), { type: 'file', multiple: true });
   if (accept) input.accept = accept;
-  input.onchange = () => onPick([...(input.files ?? [])]);
+  input.onchange = () => { const fs = [...(input.files ?? [])]; if (fs.length) onPick(fs); else onCancel?.(); };
+  input.addEventListener('cancel', () => onCancel?.());
   input.click();
 }
 
@@ -310,7 +312,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
 
   /** 사진·파일 카드가 골라져 있으면 그것을 덮어쓰지 않고 바로 뒤에 넣는다 */
   const insertPos = (ed: TEditor) => ('node' in ed.state.selection ? ed.state.selection.to : undefined);
-  const attach = (ed: TEditor | null, accept?: string) => ed && pickFiles((fs) => void insertFiles(ed, fs, myFiles, (m) => toast(m), insertPos(ed)), accept);
+  const attach = (ed: TEditor | null, accept?: string, onCancel?: () => void) => ed && pickFiles((fs) => void insertFiles(ed, fs, myFiles, (m) => toast(m), insertPos(ed)), accept, onCancel);
 
   const runSlash = (ed: TEditor, item: SlashItem) => {
     const q = slashQuery(ed);
@@ -354,6 +356,46 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
   const editorRef = useRef<TEditor | null>(null);
   editorRef.current = editor;
   useEffect(() => { if (editor && editor.isEditable !== canEdit) editor.setEditable(canEdit); }, [editor, canEdit]);
+  // 편집기 밖(새로 만들기 메뉴·목록 오른쪽 클릭)에서 고른 동작을 이 노트가 열리면 실행
+  const intentRef = useRef<(k: NoteIntent) => void>(() => {});
+  // 새로 만들기(음성 메모·사진·파일·스케치)로 막 만든 노트: 고르기를 취소하면 빈 노트를 남기지 않는다
+  const blankIntentRef = useRef(false);
+  const dropIfBlank = async () => {
+    if (!blankIntentRef.current) return;
+    blankIntentRef.current = false;
+    const ed = editorRef.current;
+    if (note.title.trim() || (ed && !ed.isEmpty)) return;
+    flush();
+    await safe(async () => { await repo.trashNote(note.guid); await repo.expungeNote(note.guid); });
+    onClosed();
+  };
+  intentRef.current = (k) => {
+    if (!editor) return;
+    const title = note.title;
+    if (['record', 'image', 'file', 'sketch'].includes(k)) blankIntentRef.current = !title.trim() && editor.isEmpty;
+    if (k === 'record') setRecording(true);
+    else if (k === 'image') attach(editor, 'image/*', () => void dropIfBlank());
+    else if (k === 'file') attach(editor, undefined, () => void dropIfBlank());
+    else if (k === 'sketch') void insertSketch(editor, myFiles, (m) => toast(m), undefined, () => void dropIfBlank());
+    else if (k === 'move' || k === 'copy') setPickNb(k);
+    else if (k === 'tags') tagInputRef.current?.focus();
+    else if (k === 'info') setInfo(true);
+    else if (k === 'history') setHistory(true);
+    else if (k === 'share') share?.open(note.guid);
+    else if (k === 'print' || k === 'pdf') { if (k === 'pdf') toast("인쇄 창의 '대상'에서 'PDF로 저장'을 고르세요."); printNote(title, editor.view.dom, printMeta()); }
+    else if (k === 'template') void (async () => {
+      const name = await prompt({ title: '템플릿으로 저장', label: '템플릿 이름', initial: title || '' });
+      if (name == null) return;
+      const t = await safe(() => repo.saveNoteAsTemplate(note.guid, name));
+      if (t) toast(`'${t.name}' 템플릿을 저장했습니다. 사이드바 '템플릿'에서 고칠 수 있습니다.`);
+    })();
+  };
+  useEffect(() => {
+    if (!editor) return;
+    const run = () => { const k = takeNoteIntent(note.guid); if (k && (canEdit || !['record', 'image', 'file', 'sketch', 'tags'].includes(k))) intentRef.current(k); };
+    run();
+    return onNoteIntent(run);
+  }, [editor, note.guid]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ⌘F / Ctrl+F 노트 안 찾기 · ⌥⌘F / Ctrl+H 바꾸기
   const onFindKeys = (e: React.KeyboardEvent) => {
@@ -595,10 +637,11 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
       )}
       {editor && !readOnly && recording && (
         <RecorderBar
-          onCancel={() => setRecording(false)}
+          onCancel={() => { setRecording(false); void dropIfBlank(); }}
           onError={(m) => toast(m)}
           onDone={(file) => {
             setRecording(false);
+            blankIntentRef.current = false;
             const ed = editorRef.current;
             if (ed) void insertFiles(ed, [file], myFiles, (m) => toast(m), insertPos(ed));
           }}

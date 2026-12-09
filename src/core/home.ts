@@ -88,6 +88,15 @@ export function addWidget(layout: HomeLayout, type: WidgetType): HomeLayout {
 
 export const removeWidget = (layout: HomeLayout, id: string): HomeLayout => ({ ...layout, widgets: layout.widgets.filter((x) => x.id !== id) });
 
+/** 끌어 놓기: 위젯을 index 자리로 옮긴다 */
+export function moveWidgetTo(layout: HomeLayout, id: string, index: number): HomeLayout {
+  const i = layout.widgets.findIndex((x) => x.id === id);
+  if (i < 0) return layout;
+  const widgets = layout.widgets.filter((x) => x.id !== id);
+  widgets.splice(Math.max(0, Math.min(index, widgets.length)), 0, layout.widgets[i]);
+  return { ...layout, widgets };
+}
+
 export function moveWidget(layout: HomeLayout, id: string, delta: number): HomeLayout {
   const i = layout.widgets.findIndex((x) => x.id === id);
   const j = i + delta;

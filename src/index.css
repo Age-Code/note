@@ -25,6 +25,7 @@
   --danger: #ff6b5e;
   --event: #3dbb7a;
   --task: #9b84ff;
+  --scratch: #48401a;
   color-scheme: dark;
 }
 [data-theme='light'] {
@@ -45,6 +46,7 @@
   --danger: #d93a2b;
   --event: #1f9a5c;
   --task: #6f55e0;
+  --scratch: #fbf1c4;
   color-scheme: light;
 }
 
@@ -52,6 +54,7 @@
   --color-app: var(--app);
   --color-panel: var(--panel);
   --color-editor: var(--editor);
+  --color-scratch: var(--scratch);
   --color-surface: var(--surface);
   --color-line: var(--line);
   --color-ink: var(--ink);
@@ -1092,3 +1095,22 @@ mark.sn-hit {
 @media print {
   .sn-peer-caret { display: none !important; }
 }
+
+/* 모달 뒤 화면: 살짝 어둡게 + 흐리게 (Evernote 모달과 같은 느낌) */
+.sn-backdrop {
+  background: rgba(20, 20, 20, 0.2);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+[data-theme='light'] .sn-backdrop {
+  background: rgba(20, 20, 20, 0.12);
+}
+
+/* 홈 스크래치 패드 색 (Evernote처럼 노랑·파랑·빨강·초록) */
+.sn-scratch-yellow { background: var(--scratch); }
+.sn-scratch-blue { background: #1f3550; }
+.sn-scratch-red { background: #4d2424; }
+.sn-scratch-green { background: #1f3d2a; }
+[data-theme='light'] .sn-scratch-blue { background: #dbe8fb; }
+[data-theme='light'] .sn-scratch-red { background: #fbe0dc; }
+[data-theme='light'] .sn-scratch-green { background: #dcf3e2; }

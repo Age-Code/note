@@ -245,7 +245,7 @@ export function AppLockDialog({ onClose }: { onClose(): void }) {
   );
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4" role="dialog" aria-label="앱 잠금" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="fixed inset-0 z-[70] flex items-center justify-center sn-backdrop p-4" role="dialog" aria-label="앱 잠금" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="w-full max-w-[400px] rounded-2xl bg-app p-6 text-ink shadow-pop">
         <div className="mb-3 flex items-center gap-2">
           <Lock size={18} className="text-accent" />

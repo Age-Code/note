@@ -13,7 +13,7 @@ import { saveText } from '../db/enexIO';
 
 function Modal({ title, onClose, children }: { title: string; onClose(): void; children: React.ReactNode }) {
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4" role="dialog" aria-label={title} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="fixed inset-0 z-[70] flex items-center justify-center sn-backdrop p-4" role="dialog" aria-label={title} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="w-full max-w-[420px] rounded-2xl bg-app p-6 text-ink shadow-pop">
         <div className="mb-3 flex items-center gap-2">
           <ShieldCheck size={20} className="text-accent" />

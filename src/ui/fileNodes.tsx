@@ -5,7 +5,7 @@
 import { Extension, Node, mergeAttributes, type Editor } from '@tiptap/core';
 import { NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from '@tiptap/react';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Download, ExternalLink, File as FileIcon, FileText, ImageOff, Loader2, PenLine } from 'lucide-react';
 import { Annotator, type SketchPage } from './annotate/Annotator';
 import { annotatedName, type Shape } from '../core/sketch';
@@ -77,8 +77,20 @@ function ImageView(props: ReactNodeViewProps) {
   const [sketch, setSketch] = useState<Sketch | null>(null);
   const [opening, setOpening] = useState(false);
   const onError = (props.extension.options as FileNodeOptions).onError;
-  const openSketch = async () => {
+  // 막 넣은 빈 그림판: 저장하지 않고 닫으면 그림판도 빼고 알린다
+  const freshRef = useRef(false);
+  const closeSketch = () => {
+    setSketch(null);
+    if (!freshRef.current) return;
+    freshRef.current = false;
+    const cancel = a.hash ? sketchCancel.get(a.hash) : undefined;
+    if (a.hash) sketchCancel.delete(a.hash);
+    props.deleteNode();
+    cancel?.();
+  };
+  const openSketch = async (fresh = false) => {
     if (!url || !a.hash) return;
+    freshRef.current = fresh;
     setOpening(true);
     try {
       const { imageSketch } = await import('./annotate/annotate');
@@ -89,11 +101,14 @@ function ImageView(props: ReactNodeViewProps) {
         save: async (shapes) => {
           const out = await sk.save(shapes);
           const hash = await sourceOf(props)!.add!(out.data, 'image/png');
+          if (a.hash) sketchCancel.delete(a.hash);
+          freshRef.current = false;
           props.updateAttributes({ hash, mime: 'image/png', size: out.data.byteLength, fileName: annotatedName(a.fileName, 'png'), width: out.width, height: out.height });
           setSketch(null);
         },
       });
     } catch (e) {
+      freshRef.current = false;
       onError(e instanceof Error ? e.message : String(e));
     } finally {
       setOpening(false);
@@ -101,16 +116,16 @@ function ImageView(props: ReactNodeViewProps) {
   };
   // '/스케치'로 막 넣은 빈 그림판이면 바로 그리기 창을 연다
   useEffect(() => {
-    const on = (ev: Event) => { if ((ev as CustomEvent<string>).detail === a.hash && url) void openSketch(); };
+    const on = (ev: Event) => { if ((ev as CustomEvent<string>).detail === a.hash && url && pendingSketch === a.hash) { pendingSketch = null; void openSketch(true); } };
     window.addEventListener(SKETCH_EVENT, on);
-    if (url && a.hash && pendingSketch === a.hash) { pendingSketch = null; void openSketch(); }
+    if (url && a.hash && pendingSketch === a.hash) { pendingSketch = null; void openSketch(true); }
     return () => window.removeEventListener(SKETCH_EVENT, on);
   }, [url, a.hash]);
   const editable = props.editor.isEditable;
   const setAlign = (align: 'left' | 'right' | null) => props.updateAttributes({ align });
   return (
     <NodeViewWrapper className={`sn-image ${props.selected ? 'is-selected' : ''} ${a.align ? `sn-float-${a.align}` : ''}`} data-drag-handle="">
-      {src && !ext && canSketch(props) && <SketchButton onClick={openSketch} busy={opening} label="그림 위에 그리기" />}
+      {src && !ext && canSketch(props) && <SketchButton onClick={() => void openSketch()} busy={opening} label="그림 위에 그리기" />}
       {editable && props.selected && (
         <div className="sn-image-align" role="group" aria-label="그림 배치">
           <button type="button" aria-pressed={a.align === 'left'} title="왼쪽에 띄우고 글이 오른쪽으로 감싸기" onMouseDown={(e) => e.preventDefault()} onClick={() => setAlign('left')}>왼쪽</button>
@@ -118,7 +133,7 @@ function ImageView(props: ReactNodeViewProps) {
           <button type="button" aria-pressed={a.align === 'right'} title="오른쪽에 띄우고 글이 왼쪽으로 감싸기" onMouseDown={(e) => e.preventDefault()} onClick={() => setAlign('right')}>오른쪽</button>
         </div>
       )}
-      {sketch && <Annotator title={sketch.title} pages={sketch.pages} onSave={(sh) => sketch.save(sh).catch((e) => onError(`저장하지 못했습니다: ${e instanceof Error ? e.message : String(e)}`))} onClose={() => setSketch(null)} />}
+      {sketch && <Annotator title={sketch.title} pages={sketch.pages} onSave={(sh) => sketch.save(sh).catch((e) => onError(`저장하지 못했습니다: ${e instanceof Error ? e.message : String(e)}`))} onClose={closeSketch} />}
       {src ? (
         <img src={src} alt={a.alt ?? a.fileName ?? ''} width={a.width ?? undefined} height={a.height ?? undefined} draggable={false} />
       ) : (
@@ -134,9 +149,11 @@ function ImageView(props: ReactNodeViewProps) {
 
 const SKETCH_EVENT = 'sn-open-sketch';
 let pendingSketch: string | null = null;
+/** 빈 그림판을 저장하지 않고 닫았을 때 부를 것 (그림판 hash별) */
+const sketchCancel = new Map<string, () => void>();
 
 /** '/스케치': 빈 그림판(흰 PNG)을 넣고 바로 그리기 창을 연다 */
-export async function insertSketch(editor: Editor, source: FileSource | null, onError: (m: string) => void, pos?: number) {
+export async function insertSketch(editor: Editor, source: FileSource | null, onError: (m: string) => void, pos?: number, onCancel?: () => void) {
   if (!source?.add) return onError('여기에는 그림을 넣을 수 없습니다.');
   const w = 1200, h = 800;
   const c = document.createElement('canvas');
@@ -150,6 +167,8 @@ export async function insertSketch(editor: Editor, source: FileSource | null, on
   const data = await blob.arrayBuffer();
   const hash = await source.add(data, 'image/png');
   pendingSketch = hash;
+  if (onCancel) sketchCancel.set(hash, onCancel);
+  else sketchCancel.delete(hash);
   const node = { type: IMAGE_NODE, attrs: { hash, mime: 'image/png', size: data.byteLength, fileName: '스케치.png', width: w, height: h } };
   const chain = editor.chain().focus();
   (pos != null ? chain.insertContentAt(pos, node) : chain.insertContent(node)).run();

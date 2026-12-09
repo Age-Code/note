@@ -102,7 +102,7 @@ describe('템플릿·데일리 노트 저장소', () => {
   });
 });
 
-import { DEFAULT_LAYOUT, addWidget, canAdd, greeting, moveWidget, normalizeLayout, removeWidget, scratchToDoc, setBackground } from './home';
+import { DEFAULT_LAYOUT, addWidget, canAdd, greeting, moveWidget, moveWidgetTo, normalizeLayout, removeWidget, scratchToDoc, setBackground } from './home';
 
 describe('홈 위젯 배치', () => {
   it('깨진 값·모르는 위젯·겹친 위젯을 걸러 낸다', () => {
@@ -141,5 +141,15 @@ describe('홈 배경', () => {
     expect(addWidget(removeWidget(l, 'w-notes'), 'tags').background).toBe('coral');
     expect(moveWidget(l, 'w-scratch', 1).background).toBe('coral');
     expect(setBackground(l, null).background).toBeUndefined();
+  });
+});
+
+describe('moveWidgetTo', () => {
+  it('moves a widget to a new index', () => {
+    const l = DEFAULT_LAYOUT;
+    const ids = (x: typeof l) => x.widgets.map((w) => w.type);
+    expect(ids(moveWidgetTo(l, l.widgets[0].id, 2))).toEqual(['scratch', 'daily', 'notes', 'tasks', 'calendar', 'captured']);
+    expect(ids(moveWidgetTo(l, l.widgets[5].id, 0))[0]).toBe('captured');
+    expect(moveWidgetTo(l, 'nope', 1)).toBe(l);
   });
 });

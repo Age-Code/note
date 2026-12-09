@@ -22,8 +22,13 @@ export const tabId = () => `t${Date.now().toString(36)}${(seq++).toString(36)}`;
 export const blankTab = (init?: Partial<Omit<Tab, 'id'>>): Tab => ({ id: tabId(), view: { type: 'all' }, selected: null, pinned: false, ...init });
 
 /** 앱을 처음 열 때(웹은 매번)는 홈 대시보드부터 (명세 ③ §4) */
-export function initialTabs(): TabsState {
-  const t = blankTab({ view: { type: 'home' } });
+/** 앱을 열 때 처음 화면 (설정 › 앱 '앱을 열 때') */
+export type StartView = 'home' | 'notes' | 'last';
+const LAST_OK = new Set(['home', 'all', 'tasks', 'calendar', 'files', 'templates', 'notebooks', 'tags', 'shared']);
+
+export function initialTabs(start: StartView = 'home', last?: unknown): TabsState {
+  const lastView = last && typeof last === 'object' && LAST_OK.has((last as { type?: string }).type ?? '') ? (last as Tab['view']) : null;
+  const t = blankTab({ view: start === 'notes' ? { type: 'all' } : start === 'last' && lastView ? lastView : { type: 'home' } });
   return { tabs: [t], active: t.id };
 }
 

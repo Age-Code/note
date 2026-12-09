@@ -125,6 +125,16 @@ export function NoteInfoDialog({ note, title: curTitle, notebook, tags, readOnly
     onClose();
   };
   const ro = readOnly || !onSave;
+  // 포커스가 창 밖(편집기 제목 등)에 있어도 Esc로 닫히게
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  const formRef = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    (formRef.current?.querySelector<HTMLElement>('input:not([disabled])') ?? formRef.current?.querySelector<HTMLElement>('button'))?.focus();
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeRef.current(); } };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, []);
   const rows: [string, React.ReactNode][] = [
     ['제목', <input key="t" value={f.title} disabled={ro} onChange={(e) => setF({ ...f, title: e.target.value })} aria-label="제목" placeholder="제목 없음" className={input} />],
     ['위치', notebook ? `${notebook.stack ? `${notebook.stack} › ` : ''}${notebook.name}` : '—'],
@@ -141,9 +151,8 @@ export function NoteInfoDialog({ note, title: curTitle, notebook, tags, readOnly
   if (a.placeName) rows.push(['장소', a.placeName]);
   if (a.editProtected) rows.push(['편집 보호', '켜짐']);
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4 backdrop-blur-[2px]" role="dialog" aria-label="노트 정보" onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-      onKeyDown={(e) => e.key === 'Escape' && onClose()}>
-      <form className="w-full max-w-[560px] rounded-2xl bg-app p-6 text-ink shadow-pop" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+    <div className="fixed inset-0 z-[70] flex items-center justify-center sn-backdrop p-4 backdrop-blur-[2px]" role="dialog" aria-modal="true" aria-label="노트 정보" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <form ref={formRef} className="w-full max-w-[560px] rounded-2xl bg-app p-6 text-ink shadow-pop" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <div className="mb-4 flex items-center gap-2">
           <Info size={19} className="text-accent" />
           <h2 className="min-w-0 flex-1 truncate text-[17px] font-semibold">노트 정보</h2>
@@ -259,7 +268,7 @@ export function NotebookPickDialog({ title, notebooks, current, confirmText, onP
     .filter((n) => !q.trim() || `${n.stack ?? ''} ${n.name}`.toLocaleLowerCase().includes(q.trim().toLocaleLowerCase()))
     .sort((a, b) => `${a.stack ?? ''}\u0000${a.name}`.localeCompare(`${b.stack ?? ''}\u0000${b.name}`));
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4 backdrop-blur-[2px]" role="dialog" aria-label={title} onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+    <div className="fixed inset-0 z-[70] flex items-center justify-center sn-backdrop p-4 backdrop-blur-[2px]" role="dialog" aria-label={title} onMouseDown={(e) => e.target === e.currentTarget && onClose()}
       onKeyDown={(e) => e.key === 'Escape' && onClose()}>
       <div className="flex max-h-[80vh] w-full max-w-[440px] flex-col rounded-2xl bg-app p-5 text-ink shadow-pop">
         <div className="mb-3 flex items-center gap-2">

@@ -148,7 +148,7 @@ export function DesktopSettings({ onClose }: { onClose(): void }) {
   };
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-6" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="fixed inset-0 z-40 flex items-center justify-center sn-backdrop p-6" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div role="dialog" aria-label="데스크톱 설정" className="flex max-h-full w-full max-w-[560px] flex-col overflow-hidden rounded-2xl bg-editor shadow-pop">
         <div className="flex items-center px-6 pb-2 pt-5">
           <h2 className="flex-1 text-[18px] font-semibold text-ink">데스크톱 설정</h2>
