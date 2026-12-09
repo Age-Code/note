@@ -86,7 +86,7 @@ export function useOrgMenus({ view, setView, notebookShare }: { view: View; setV
   ];
 
   const colorDialog = colorFor && (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onMouseDown={(e) => { if (e.target === e.currentTarget) setColorFor(null); }}
+    <div className="fixed inset-0 z-50 flex items-center justify-center sn-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setColorFor(null); }}
       onKeyDown={(e) => { if (e.key === 'Escape') setColorFor(null); }} role="dialog" aria-label={`'${colorFor.name}' 태그 색`}>
       <div className="w-[340px] rounded-xl bg-app p-4 shadow-xl">
         <div className="mb-3 text-[15px] font-semibold text-ink">‘{colorFor.name}’ 태그 색</div>

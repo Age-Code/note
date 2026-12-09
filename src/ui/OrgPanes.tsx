@@ -329,7 +329,7 @@ export function TagsPane({ setView }: { setView(v: View): void }) {
         if (t) setCreating(false);
       }} />}
       {colorFor && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4" role="dialog" aria-label={`'${colorFor.name}' 태그 색`} onMouseDown={(e) => e.target === e.currentTarget && setColorFor(null)} onKeyDown={(e) => e.key === 'Escape' && setColorFor(null)}>
+        <div className="fixed inset-0 z-[70] flex items-center justify-center sn-backdrop p-4" role="dialog" aria-label={`'${colorFor.name}' 태그 색`} onMouseDown={(e) => e.target === e.currentTarget && setColorFor(null)} onKeyDown={(e) => e.key === 'Escape' && setColorFor(null)}>
           <div className="rounded-2xl bg-app p-5 shadow-pop">
             <h2 className="mb-3 text-[15px] font-semibold text-ink">'{colorFor.name}' 태그 색</h2>
             <TagColorPicker value={colorFor.color ?? null} onPick={(c) => { const g = colorFor.guid; setColorFor(null); safe(() => repo.setTagColor(g, c)); }} />
@@ -357,7 +357,7 @@ function NewTagDialog({ tags, onCreate, onClose }: { tags: Tag[]; onCreate(name:
   const [parent, setParent] = useState<string>('');
   const [color, setColor] = useState<TagColor | null>(null);
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4 backdrop-blur-[2px]" role="dialog" aria-label="새 태그" onMouseDown={(e) => e.target === e.currentTarget && onClose()} onKeyDown={(e) => e.key === 'Escape' && onClose()}>
+    <div className="fixed inset-0 z-[70] flex items-center justify-center sn-backdrop p-4 backdrop-blur-[2px]" role="dialog" aria-label="새 태그" onMouseDown={(e) => e.target === e.currentTarget && onClose()} onKeyDown={(e) => e.key === 'Escape' && onClose()}>
       <form className="w-full max-w-[440px] rounded-2xl bg-app p-6 text-ink shadow-pop" onSubmit={(e) => { e.preventDefault(); if (name.trim()) onCreate(name.trim(), parent || null, color); }}>
         <div className="mb-4 flex items-center"><h2 className="flex-1 text-[17px] font-semibold">새 태그</h2><button type="button" aria-label="닫기" onClick={onClose} className="rounded-md p-1 text-ink-2 hover:bg-surface"><X size={18} /></button></div>
         <label className="mb-1 block text-[13px] text-ink-2" htmlFor="nt-name">태그 이름</label>

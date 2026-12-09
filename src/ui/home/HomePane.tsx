@@ -289,44 +289,53 @@ function DailyWidget({ actions }: { actions: HomeActions }) {
 
 /** 데일리 노트 설정 (명세 ③ §9 Daily note: 자동 생성 · 템플릿 · 노트북) */
 export function DailySettingsDialog({ onClose }: { onClose(): void }) {
+  const [picking, setPicking] = useState(false);
+  return (
+    <div className="sn-backdrop fixed inset-0 z-40 flex items-center justify-center" onMouseDown={onClose}>
+      <div role="dialog" aria-label="데일리 노트 설정" className="w-[440px] rounded-2xl border border-line bg-app p-6 shadow-modal" onMouseDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.key === 'Escape' && !picking && onClose()}>
+        <h2 className="mb-1 text-[18px] font-semibold text-ink">데일리 노트 설정</h2>
+        <DailySettingsBody picking={picking} setPicking={setPicking} />
+        <div className="mt-5 flex justify-end"><button onClick={onClose} className="h-9 rounded-full bg-primary px-4 text-[14px] font-semibold text-on-primary">완료</button></div>
+      </div>
+    </div>
+  );
+}
+
+/** 데일리 노트 설정 내용 (설정 창 › 환경설정 › 템플릿에서도 쓴다) */
+export function DailySettingsBody({ picking, setPicking }: { picking: boolean; setPicking(v: boolean): void }) {
   const pref = useLiveQuery(() => db.prefs.get(PREF_GUIDS.daily), []);
   const notebooks = useLiveQuery(() => db.notebooks.orderBy('name').toArray(), []) ?? [];
   const mine = useLiveQuery(() => db.templates.toArray(), []) ?? [];
   const cfg = dailySettings(pref);
   const safe = useSafe();
-  const [picking, setPicking] = useState(false);
   const set = (p: Partial<typeof cfg>) => safe(() => repo.setPref('daily', { ...cfg, ...p }));
   const tplName = cfg.templateId === 'blank' ? '빈 노트' : (builtinById(cfg.templateId)?.name ?? mine.find((t) => t.guid === cfg.templateId)?.name ?? '데일리 노트 (기본)');
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/20 backdrop-blur-[2px]" onMouseDown={onClose}>
-      <div role="dialog" aria-label="데일리 노트 설정" className="w-[440px] rounded-2xl border border-line bg-app p-6 shadow-modal" onMouseDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.key === 'Escape' && !picking && onClose()}>
-        <h2 className="mb-1 text-[18px] font-semibold text-ink">데일리 노트 설정</h2>
-        <p className="mb-4 text-[13px] text-ink-2">날마다 노트 하나를 정한 템플릿으로 만듭니다. 사이드바 + 메뉴나 홈에서 '오늘 노트'로 엽니다.</p>
-        <label className="mb-3 block">
-          <span className="mb-1 block text-[12px] font-medium text-ink-2">노트북</span>
-          <select value={cfg.notebookGuid ?? ''} onChange={(e) => void set({ notebookGuid: e.target.value || null })} aria-label="데일리 노트 노트북" className="h-9 w-full rounded-lg border border-line bg-panel px-2 text-[14px] text-ink">
-            <option value="">기본 노트북</option>
-            {notebooks.map((n) => <option key={n.guid} value={n.guid}>{n.stack ? `${n.stack} › ` : ''}{n.name}</option>)}
-          </select>
-        </label>
-        <div className="mb-3">
-          <span className="mb-1 block text-[12px] font-medium text-ink-2">템플릿</span>
-          <button onClick={() => setPicking(true)} className="flex h-9 w-full items-center justify-between rounded-lg border border-line bg-panel px-3 text-[14px] text-ink hover:bg-surface">
-            {tplName} <ChevronRight size={15} className="text-ink-3" />
-          </button>
-        </div>
-        <label className="flex items-start gap-2.5 text-[14px] text-ink">
-          <input type="checkbox" checked={cfg.autoCreate} onChange={(e) => void set({ autoCreate: e.target.checked })} className="mt-1 accent-accent" />
-          <span>앱을 열면 오늘 노트를 자동으로 만들기<span className="block text-[12px] text-ink-3">로그인했으면 첫 동기화가 끝난 뒤에 만들어, 다른 기기에서 만든 오늘 노트와 겹치지 않게 합니다.</span></span>
-        </label>
-        <div className="mt-5 flex justify-end"><button onClick={onClose} className="h-9 rounded-full bg-primary px-4 text-[14px] font-semibold text-on-primary">완료</button></div>
+    <>
+      <p className="mb-4 text-[13px] text-ink-2">날마다 노트 하나를 정한 템플릿으로 만듭니다. 사이드바 + 메뉴나 홈에서 '오늘 노트'로 엽니다.</p>
+      <label className="mb-3 block">
+        <span className="mb-1 block text-[12px] font-medium text-ink-2">노트북</span>
+        <select value={cfg.notebookGuid ?? ''} onChange={(e) => void set({ notebookGuid: e.target.value || null })} aria-label="데일리 노트 노트북" className="h-9 w-full rounded-lg border border-line bg-panel px-2 text-[14px] text-ink">
+          <option value="">기본 노트북</option>
+          {notebooks.map((n) => <option key={n.guid} value={n.guid}>{n.stack ? `${n.stack} › ` : ''}{n.name}</option>)}
+        </select>
+      </label>
+      <div className="mb-3">
+        <span className="mb-1 block text-[12px] font-medium text-ink-2">템플릿</span>
+        <button onClick={() => setPicking(true)} className="flex h-9 w-full items-center justify-between rounded-lg border border-line bg-panel px-3 text-[14px] text-ink hover:bg-surface">
+          {tplName} <ChevronRight size={15} className="text-ink-3" />
+        </button>
       </div>
+      <label className="flex items-start gap-2.5 text-[14px] text-ink">
+        <input type="checkbox" checked={cfg.autoCreate} onChange={(e) => void set({ autoCreate: e.target.checked })} className="mt-1 accent-accent" />
+        <span>앱을 열면 오늘 노트를 자동으로 만들기<span className="block text-[12px] text-ink-3">로그인했으면 첫 동기화가 끝난 뒤에 만들어, 다른 기기에서 만든 오늘 노트와 겹치지 않게 합니다.</span></span>
+      </label>
       {picking && (
         <div onMouseDown={(e) => e.stopPropagation()}>
           <TemplatePicker heading="데일리 노트 템플릿" actionText="이 템플릿으로" blank current={cfg.templateId} onClose={() => setPicking(false)} onPick={(id) => { void set({ templateId: id }); setPicking(false); }} />
         </div>
       )}
-    </div>
+    </>
   );
 }
 

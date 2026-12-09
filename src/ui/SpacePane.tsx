@@ -261,7 +261,7 @@ export function SpacePane({ api, shareApi, id, me, myEmail, onOpenMine, onChange
 
 function Modal({ title, onClose, children }: { title: string; onClose(): void; children: React.ReactNode }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }} onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }} role="dialog" aria-label={title}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center sn-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }} onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }} role="dialog" aria-label={title}>
       <div className="w-[400px] max-w-[92vw] rounded-xl bg-app p-4 shadow-xl">
         <div className="mb-3 text-[15px] font-semibold text-ink">{title}</div>
         {children}

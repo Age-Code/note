@@ -535,7 +535,7 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
       onNewEvent={() => { if (asDrawer) setDrawer(false); planner.current?.newEvent(); }}
       onNewFromTemplate={() => { if (asDrawer) setDrawer(false); setPicker(true); }}
       onDaily={() => { if (asDrawer) setDrawer(false); void openDaily(); }}
-      extras={{ theme, toggleTheme, onPrefs: (t) => setPrefsOpen(t ?? 'ai'), newsDot: appSettings.seenWhatsNew !== LATEST_RELEASE, onSettings: isDesktop ? () => setSettingsOpen(true) : undefined }}
+      extras={{ theme, toggleTheme, onPrefs: (t) => setPrefsOpen(t ?? 'app'), newsDot: appSettings.seenWhatsNew !== LATEST_RELEASE, onSettings: isDesktop ? () => setSettingsOpen(true) : undefined }}
       account={account} query={query} setQuery={setQuery}
       onCollapse={() => (asDrawer ? setDrawer(false) : setCollapsed(true))}
       notebookShare={notebookShare}
@@ -580,7 +580,7 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
         drawer && (
           <div className="fixed inset-0 z-40 flex" role="dialog" aria-label="메뉴">
             {sidebar(true)}
-            <button aria-label="메뉴 닫기" className="flex-1 bg-black/40" onClick={() => setDrawer(false)} />
+            <button aria-label="메뉴 닫기" className="flex-1 sn-backdrop" onClick={() => setDrawer(false)} />
           </div>
         )
       ) : lay.expanded ? null : collapsed ? (
@@ -636,7 +636,7 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
       {assistantOpen && user && !narrow && <AssistantPanel docked key={askText ?? ''} initial={askText} noteGuid={selected} onOpenNote={openNote} onClose={() => { setAssistantOpen(false); setAskText(undefined); }} />}
     </div>
       {settingsOpen && <DesktopSettings onClose={() => setSettingsOpen(false)} />}
-      {prefsOpen && <SettingsDialog initial={prefsOpen} onClose={() => setPrefsOpen(null)} />}
+      {prefsOpen && <SettingsDialog initial={prefsOpen} appearance={{ theme, setTheme: (t) => { if (t !== theme) toggleTheme(); } }} onClose={() => setPrefsOpen(null)} />}
       {assistantOpen && user && narrow && <AssistantPanel key={askText ?? ''} initial={askText} noteGuid={selected} onOpenNote={openNote} onClose={() => { setAssistantOpen(false); setAskText(undefined); }} />}
       {searchOpen && (
         <SearchDialog initial={query} shared={!!user} onClose={() => setSearchOpen(false)} actions={{
