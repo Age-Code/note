@@ -87,16 +87,16 @@ export function AccountBar({ account, extras }: { account: Account; extras: Acco
       tone === 'busy' ? <RefreshCw size={11} className="animate-spin" /> : tone === 'warn' ? <CloudOff size={11} /> : tone === 'error' ? <AlertCircle size={11} /> : <Check size={11} />;
     avatar = <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent text-[13px] font-semibold text-on-primary">{account.email.slice(0, 1).toUpperCase()}</span>;
     name = (
-      <div className="truncate text-[14px] text-ink" title={account.emailConfirmed ? account.email : `${account.email} · 이메일 확인 전에는 공유받은 노트가 보이지 않습니다`}>
+      <span className="block truncate text-[13px] text-ink" title={account.emailConfirmed ? account.email : `${account.email} · 이메일 확인 전에는 공유받은 노트가 보이지 않습니다`}>
         {account.email.split('@')[0]}
         {!account.emailConfirmed && <span className="ml-1 text-[11px] text-primary">· 미확인</span>}
-      </div>
+      </span>
     );
     sub = (
-      <div className={`flex items-center gap-1 text-[11px] leading-4 ${tone === 'error' ? 'text-danger' : tone === 'warn' ? 'text-primary' : 'text-ink-3'}`} title={status?.error ?? account.email} role="status">
+      <span className={`flex items-center gap-1 text-[11px] leading-4 ${tone === 'error' ? 'text-danger' : tone === 'warn' ? 'text-primary' : 'text-ink-3'}`} title={status?.error ?? account.email} role="status">
         {icon}
         <span className="truncate">{text}</span>
-      </div>
+      </span>
     );
     items = [
       { label: '지금 동기화', onSelect: () => void account.controller.syncNow() },
@@ -108,8 +108,8 @@ export function AccountBar({ account, extras }: { account: Account; extras: Acco
     ];
   } else {
     avatar = <img src="/logo.svg" alt="" className="h-7 w-7 shrink-0" />;
-    name = <div className="truncate text-[14px] text-ink">{account.kind === 'guest' ? '로그인 안 함' : 'note'}</div>;
-    sub = <div className="truncate text-[11px] leading-4 text-ink-3">{isDesktop ? '이 컴퓨터에 저장됩니다' : '이 브라우저에 저장됩니다'}</div>;
+    name = <span className="block truncate text-[13px] text-ink">{account.kind === 'guest' ? '로그인 안 함' : 'note'}</span>;
+    sub = <span className="block truncate text-[11px] leading-4 text-ink-3">{isDesktop ? '이 컴퓨터에 저장됩니다' : '이 브라우저에 저장됩니다'}</span>;
     items = [
       ...(account.kind === 'guest' ? [{ label: '로그인하고 동기화', onSelect: account.onSignIn }] : []),
       ...common.map((it, i) => (i === 0 && account.kind === 'guest' ? { ...it, separatorBefore: true } : it)),
@@ -125,11 +125,19 @@ export function AccountBar({ account, extras }: { account: Account; extras: Acco
           <LogIn size={14} /> 로그인하고 동기화
         </button>
       )}
-      <div className="flex items-center gap-2 rounded-lg px-1 py-1">
-        {avatar}
-        <div className="min-w-0 flex-1">
-          {name}
-          {sub}
+      {/* 이름을 누르면 계정 메뉴 (위로 열림), 오른쪽 확성기 = 새 소식 */}
+      <div className="flex items-center gap-1">
+        <div className="min-w-0 flex-1 [&>div]:w-full [&>div>button]:h-auto [&>div>button]:w-full [&>div>button]:justify-start [&>div>button]:rounded-lg [&>div>button]:px-1 [&>div>button]:py-1 [&>div>button]:text-left">
+          <Menu label="계정 메뉴" align="left" up items={account.kind === 'user' ? [{ label: account.email, disabled: true, onSelect: () => undefined }, ...items.map((it, i) => (i === 0 ? { ...it, separatorBefore: true } : it))] : items}
+            trigger={
+              <span className="flex min-w-0 flex-1 items-center gap-2">
+                {avatar}
+                <span className="min-w-0 flex-1">
+                  {name}
+                  {sub}
+                </span>
+              </span>
+            } />
         </div>
         {extras.onPrefs && (
           <button onClick={() => extras.onPrefs!('news')} title="새 소식" aria-label="새 소식" className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-ink-2 hover:bg-surface hover:text-ink">
@@ -137,7 +145,6 @@ export function AccountBar({ account, extras }: { account: Account; extras: Acco
             {extras.newsDot && <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-primary ring-2 ring-app" />}
           </button>
         )}
-        <Menu label="계정 메뉴" align="left" up items={items} />
       </div>
       {twoFactor && account.kind === 'user' && <TwoFactorDialog email={account.email} onClose={() => setTwoFactor(false)} />}
       {lockDlg && <AppLockDialog onClose={() => setLockDlg(false)} />}
