@@ -24,6 +24,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { isDesktop, isMac, windowKind } from './desktop/platform';
 import { onDesktopEvent, openNoteWindow, setGlobalShortcuts, setWindowTitle, toggleFullscreen } from './desktop/bridge';
 import { NoteWindow, QuickNoteWindow } from './desktop/Windows';
+import { AppLockGate } from './ui/AppLock';
 import { PlannerProvider, usePlanner, type PlannerCtx } from './ui/planner/Planner';
 import { AiProvider } from './ui/ai/AiContext';
 import { TasksPane } from './ui/planner/TasksPane';
@@ -69,12 +70,12 @@ export default function App() {
   if (isDesktop && win.kind !== 'main')
     return (
       <DialogProvider>
-        <Themed>{win.kind === 'quick' ? <QuickNoteWindow /> : <NoteWindow guid={win.guid} />}</Themed>
+        <Themed>{win.kind === 'quick' ? <QuickNoteWindow /> : <AppLockGate><NoteWindow guid={win.guid} /></AppLockGate>}</Themed>
       </DialogProvider>
     );
   return (
     <DialogProvider>
-      {shareToken ? <PublicPage token={shareToken} /> : <Gate />}
+      {shareToken ? <PublicPage token={shareToken} /> : <AppLockGate><Gate /></AppLockGate>}
       <TwoFactorPrompt />
     </DialogProvider>
   );
