@@ -28,6 +28,8 @@ export interface AppSettings {
     emoji: boolean;
     /** 오른쪽에 떠 있는 목차 */
     floatToc: boolean;
+    /** 노트 너비: 창 너비에 맞춰 넓게 (끄면 읽기 좋은 너비) */
+    fullWidth: boolean;
   };
   /** 바꾼 앱 단축키 (''는 끔) */
   keys?: Partial<Record<ShortcutId, string>>;
@@ -70,7 +72,7 @@ export function addMemory(list: string[] | undefined, fact: string): string[] {
 
 export const DEFAULT_SETTINGS: AppSettings = {
   ai: { edit: true, search: true, ocr: true, dictation: true, organize: true, assistant: true },
-  editor: { inlineCalc: true, hashTags: true, emoji: true, floatToc: false },
+  editor: { inlineCalc: true, hashTags: true, emoji: true, floatToc: false, fullWidth: false },
 };
 
 export function appSettings(v: unknown): AppSettings {
@@ -91,4 +93,5 @@ export const EDITOR_LABELS: Record<keyof AppSettings['editor'], [string, string]
   hashTags: ['#태그', "본문에 '#여행' 을 쓰면 노트에 태그로 붙이기"],
   emoji: [':이모지', "':웃음' 처럼 쓰면 이모지 고르기"],
   floatToc: ['떠 있는 목차', '넓은 화면에서 본문 오른쪽에 제목 목차를 띄움'],
+  fullWidth: ['노트 너비 넓게', '본문을 창 너비에 맞춰 넓게 (끄면 읽기 좋은 너비)'],
 };

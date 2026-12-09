@@ -42,6 +42,22 @@ def _e(t: Any) -> str:
     return html.escape(str(t if t is not None else ""), quote=True)
 
 
+_COLOR_RE = re.compile(r"^(#[0-9a-f]{3,8}|rgba?\(\d{1,3},\d{1,3},\d{1,3}(,(0|1|0?\.\d+))?\))$")
+
+
+def _safe_color(v: Any) -> str | None:
+    """글자색·형광펜 값은 #hex, rgb()만 style에 넣는다 (src/core/color.ts와 같은 규칙)"""
+    if not isinstance(v, str):
+        return None
+    s = re.sub(r"\s+", "", v.strip().lower())
+    return s if _COLOR_RE.match(s) else None
+
+
+def _align(a: dict) -> str:
+    al = a.get("textAlign")
+    return f"text-align:{al};" if al in ("center", "right", "justify") else ""
+
+
 def _safe_href(href: Any) -> str | None:
     h = str(href or "").strip()
     return h if urlparse(h).scheme.lower() in SAFE_SCHEMES else None
@@ -79,7 +95,16 @@ class Renderer:
             elif k == "code":
                 t = f'<code style="background:#f1f1f1;padding:1px 4px;border-radius:3px">{t}</code>'
             elif k == "highlight":
-                t = f'<mark style="background:#fff3a3">{t}</mark>'
+                bg = _safe_color((m.get("attrs") or {}).get("color")) or "#fff3a3"
+                t = f'<mark style="background:{bg}">{t}</mark>'
+            elif k == "textStyle":
+                col = _safe_color((m.get("attrs") or {}).get("color"))
+                if col:
+                    t = f'<span style="color:{col}">{t}</span>'
+            elif k == "superscript":
+                t = f"<sup>{t}</sup>"
+            elif k == "subscript":
+                t = f"<sub>{t}</sub>"
             elif k == "link":
                 href = _safe_href((m.get("attrs") or {}).get("href"))
                 if href:
@@ -106,10 +131,11 @@ class Renderer:
         if k == "doc":
             return self.kids(n)
         if k == "paragraph":
-            return f"<p style=\"margin:0 0 8px\">{self.kids(n) or '&nbsp;'}</p>"
+            return f"<p style=\"margin:0 0 8px;{_align(a)}\">{self.kids(n) or '&nbsp;'}</p>"
         if k == "heading":
             lv = min(max(int(a.get("level") or 1), 1), 6)
-            return f"<h{lv}>{self.kids(n)}</h{lv}>"
+            al = _align(a)
+            return f"<h{lv} style=\"{al}\">{self.kids(n)}</h{lv}>" if al else f"<h{lv}>{self.kids(n)}</h{lv}>"
         if k == "blockquote":
             return f'<blockquote style="margin:0 0 8px;padding-left:12px;border-left:3px solid #ccc;color:#555">{self.kids(n)}</blockquote>'
         if k == "codeBlock":
@@ -127,6 +153,8 @@ class Renderer:
             return f'<pre style="background:#f6f6f6;padding:8px;border-radius:6px">{_e(a.get("latex"))}</pre>'
         if k == "horizontalRule":
             return "<hr>"
+        if k == "pageBreak":
+            return '<div style="page-break-after:always"></div>'
         if k == "bulletList":
             return f"<ul>{self.kids(n)}</ul>"
         if k == "orderedList":
