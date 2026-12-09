@@ -479,7 +479,7 @@ export function passwordPrompt(o: { title: string; message?: string; confirm?: b
 export async function encryptSelection(editor: Editor): Promise<boolean> {
   const { from, to, empty } = editor.state.selection;
   if (empty) return false;
-  const r = await passwordPrompt({ title: '고른 글 암호화', message: '이 비밀번호를 잊으면 아무도(서버 관리자도) 풀 수 없습니다.', confirm: true, hint: true });
+  const r = await passwordPrompt({ title: '고른 글 암호화', message: '이 비밀번호를 잊으면 아무도(서버 관리자도) 풀 수 없습니다. 이미 서버에 저장된 노트 기록(이전 판)에는 암호화 전 글이 남아 있을 수 있으니, 처음부터 비밀인 글은 새 노트에 바로 암호화해 넣으세요.', confirm: true, hint: true });
   if (!r) return false;
   const div = document.createElement('div');
   div.append(DOMSerializer.fromSchema(editor.schema).serializeFragment(editor.state.doc.slice(from, to).content));
