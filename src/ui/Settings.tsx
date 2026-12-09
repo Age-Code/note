@@ -4,9 +4,9 @@
  */
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { CalendarSync, Download, KeyRound, Keyboard, Lock, ShieldCheck, Megaphone, Plug, RotateCcw, Search, Settings as Gear, SlidersHorizontal, Sparkles, X } from 'lucide-react';
+import { CalendarSync, Download, KeyRound, Keyboard, Lock, ShieldCheck, Megaphone, Plug, RotateCcw, Search, Settings as Gear, SlidersHorizontal, Sparkles, Upload, X } from 'lucide-react';
 import { DailySettingsBody } from './home/HomePane';
-import { importEnex } from '../db/enexIO';
+import { exportNotesToEnex, importEnex } from '../db/enexIO';
 import { useDialogs, useSafe } from './dialogs';
 import { addMemory, AI_LABELS, appSettings, DEFAULT_SETTINGS, EDITOR_LABELS, TASK_REMINDER_CHOICES, upsertPrompt, type AppSettings } from '../core/settings';
 import { FONTS, FONT_SIZES } from './formatKit';
@@ -447,6 +447,13 @@ function ImportSection({ onDone }: { onDone(): void }) {
         <p className="text-[14px] text-ink">파일을 여기에 끌어 놓거나 <button onClick={pick} className="font-medium text-link hover:underline">파일 고르기</button></p>
         <p className="text-[12px] text-ink-3">.enex</p>
       </div>
+      <Section title="내보내기" desc="모든 노트를 ENEX 파일 하나로 내려받습니다. Evernote나 다른 앱으로 옮길 때 씁니다.">
+        <button onClick={async () => {
+          const all = await db.notes.filter((n) => n.active).primaryKeys();
+          if (!all.length) return toast('내보낼 노트가 없습니다.');
+          await safe(() => exportNotesToEnex(all, `note-전체-${new Date().toISOString().slice(0, 10)}`));
+        }} className="flex h-9 items-center gap-2 rounded-lg border border-line px-3 text-[14px] font-medium text-ink hover:bg-surface"><Upload size={15} /> 모든 노트 ENEX로 내보내기</button>
+      </Section>
     </>
   );
 }

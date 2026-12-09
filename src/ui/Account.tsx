@@ -49,7 +49,7 @@ export interface AccountExtras {
   theme: 'dark' | 'light';
   toggleTheme(): void;
   /** 환경설정 열기 (news: 새 소식 탭) */
-  onPrefs?(tab?: 'news'): void;
+  onPrefs?(tab?: 'news' | 'sidebar'): void;
   /** 새 소식에 안 본 것이 있음 */
   newsDot?: boolean;
   /** 데스크톱: 설정 창 열기 */

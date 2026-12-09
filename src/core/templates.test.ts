@@ -102,7 +102,7 @@ describe('템플릿·데일리 노트 저장소', () => {
   });
 });
 
-import { DEFAULT_LAYOUT, addWidget, canAdd, greeting, moveWidget, moveWidgetTo, normalizeLayout, removeWidget, scratchToDoc, setBackground } from './home';
+import { DEFAULT_LAYOUT, addWidget, canAdd, greeting, moveWidget, moveWidgetTo, normalizeLayout, removeWidget, scratchToDoc, setBackground, widgetSize } from './home';
 
 describe('홈 위젯 배치', () => {
   it('깨진 값·모르는 위젯·겹친 위젯을 걸러 낸다', () => {
@@ -144,12 +144,20 @@ describe('홈 배경', () => {
   });
 });
 
+describe('위젯 크기', () => {
+  it('옛 wide는 두 칸, 기본 배치는 노트 m · 스크래치 s · 캡처 l', () => {
+    expect(widgetSize({ id: 'a', type: 'notes', wide: true })).toBe('m');
+    expect(widgetSize({ id: 'a', type: 'notes' })).toBe('s');
+    expect(DEFAULT_LAYOUT.widgets.map(widgetSize)).toEqual(['m', 's', 'l']);
+  });
+});
+
 describe('moveWidgetTo', () => {
   it('moves a widget to a new index', () => {
     const l = DEFAULT_LAYOUT;
     const ids = (x: typeof l) => x.widgets.map((w) => w.type);
-    expect(ids(moveWidgetTo(l, l.widgets[0].id, 2))).toEqual(['scratch', 'daily', 'notes', 'tasks', 'calendar', 'captured']);
-    expect(ids(moveWidgetTo(l, l.widgets[5].id, 0))[0]).toBe('captured');
+    expect(ids(moveWidgetTo(l, l.widgets[0].id, 2))).toEqual(['scratch', 'captured', 'notes']);
+    expect(ids(moveWidgetTo(l, l.widgets[2].id, 0))[0]).toBe('captured');
     expect(moveWidgetTo(l, 'nope', 1)).toBe(l);
   });
 });

@@ -48,7 +48,7 @@ export interface AppSettings {
   /** 새 소식에서 마지막으로 본 판 */
   seenWhatsNew?: string;
   /** 사이드바에서 숨길 항목 (Evernote 설정 › 사이드바) */
-  sidebar?: { hide: SidebarItem[] };
+  sidebar?: { hide: SidebarItem[]; /** 노트 수 보이기 (Evernote 기본 끔) */ counts?: boolean; /** 새 작업·새 일정 단추 (기본 켬) */ quick?: boolean };
   /** 저장한 AI 프롬프트 (AI 편집 창에 단추로) */
   prompts?: SavedPrompt[];
   /** AI가 기억할 것 (AI 비서에 늘 같이 보낸다) */
