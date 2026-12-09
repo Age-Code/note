@@ -1,19 +1,23 @@
 /**
  * 데스크톱 탭 바 (창 맨 위). 탭 = 보고 있던 화면 + 연 노트.
  * 클릭으로 바꾸고, 끌어서 순서를 바꾸고, 가운데 클릭이나 X로 닫고, 우클릭 메뉴로 복제·고정·새 창.
+ * Evernote 데스크톱 탭 줄처럼: 왼쪽 ← → (뒤로·앞으로) · 알약 모양 탭(지금 탭만 어두운 바탕) · + (새 탭: 빠른 열기).
  */
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useRef, useState } from 'react';
-import { Boxes, BookOpen, CalendarDays, CheckCircle2, FileText, Hash, House, Layers, LayoutTemplate, Paperclip, Pin, Plus, Search, Trash2, Users, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Boxes, BookOpen, CalendarDays, CheckCircle2, FileText, Hash, House, Layers, LayoutTemplate, Paperclip, Pin, Plus, Search, Trash2, Users, X } from 'lucide-react';
 import { db } from '../db/db';
 import type { View } from '../ui/view';
-import type { Tab, TabsState } from './tabs';
+import { canGoBack, canGoForward, type Tab, type TabsState } from './tabs';
 import { keyLabel } from './platform';
 
 export interface TabActions {
   activate(id: string): void;
   close(id: string): void;
   closeOthers(id: string): void;
+  closeRight(id: string): void;
+  back(): void;
+  forward(): void;
   duplicate(id: string): void;
   togglePin(id: string): void;
   move(id: string, toIndex: number): void;
@@ -95,9 +99,9 @@ function TabItem({ tab, active, index, actions, onMenu, dragging, setDragging }:
       onMouseDown={(e) => { if (e.button === 0) actions.activate(tab.id); }}
       onAuxClick={(e) => { if (e.button === 1 && !tab.pinned) { e.preventDefault(); actions.close(tab.id); } }}
       onContextMenu={(e) => { e.preventDefault(); onMenu(tab, e.clientX, e.clientY); }}
-      className={`group relative flex h-8 shrink-0 cursor-default select-none items-center gap-1.5 rounded-md px-2.5 text-[12px] ${
-        tab.pinned ? 'w-9 justify-center' : 'w-[184px] min-w-[96px] shrink'
-      } ${active ? 'bg-panel text-ink shadow-pop' : 'text-ink-2 hover:bg-surface/70'} ${over ? 'ring-1 ring-accent' : ''}`}
+      className={`group relative flex h-[30px] shrink-0 cursor-default select-none items-center gap-1.5 rounded-full px-3 text-[13px] ${
+        tab.pinned ? 'w-10 justify-center' : 'w-[156px] min-w-[96px] shrink'
+      } ${active ? 'bg-editor text-ink' : 'text-ink-2 hover:bg-surface/70 hover:text-ink'} ${over ? 'ring-1 ring-accent' : ''}`}
     >
       <Icon size={13} className="shrink-0" />
       {!tab.pinned && <span className="min-w-0 flex-1 truncate">{title}</span>}
@@ -107,7 +111,7 @@ function TabItem({ tab, active, index, actions, onMenu, dragging, setDragging }:
           title={`탭 닫기 (${keyLabel('⌘W', 'Ctrl+W')})`}
           onMouseDown={(e) => e.stopPropagation()}
           onClick={(e) => { e.stopPropagation(); actions.close(tab.id); }}
-          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded hover:bg-surface ${active ? 'opacity-70' : 'opacity-0 group-hover:opacity-70'}`}
+          className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full opacity-0 hover:bg-surface group-hover:opacity-70"
         >
           <X size={12} />
         </button>
@@ -129,36 +133,43 @@ export function TabBar({ state, actions }: { state: TabsState; actions: TabActio
     return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', esc); };
   }, [menu]);
 
+  // Evernote 탭 우클릭: 탭 고정 / 탭 복제 | 탭 닫기 / 다른 탭 닫기 / 오른쪽 탭 닫기 (+ 노트 탭은 새 창에서 열기)
   const items = menu
     ? [
-        { label: '탭 복제', onSelect: () => actions.duplicate(menu.tab.id) },
         { label: menu.tab.pinned ? '탭 고정 해제' : '탭 고정', onSelect: () => actions.togglePin(menu.tab.id) },
+        { label: '탭 복제', onSelect: () => actions.duplicate(menu.tab.id) },
         ...(menu.tab.selected ? [{ label: '새 창에서 열기', onSelect: () => actions.openInWindow(menu.tab) }] : []),
-        { label: '다른 탭 모두 닫기', sep: true, onSelect: () => actions.closeOthers(menu.tab.id) },
-        { label: '탭 닫기', onSelect: () => actions.close(menu.tab.id) },
+        { label: '탭 닫기', sep: true, onSelect: () => actions.close(menu.tab.id) },
+        { label: '다른 탭 닫기', onSelect: () => actions.closeOthers(menu.tab.id) },
+        { label: '오른쪽 탭 닫기', disabled: state.tabs.findIndex((t) => t.id === menu.tab.id) === state.tabs.length - 1, onSelect: () => actions.closeRight(menu.tab.id) },
       ]
     : [];
+  const navBtn = 'flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-ink-2 hover:bg-surface hover:text-ink disabled:pointer-events-none disabled:opacity-35';
 
   return (
-    <div role="tablist" aria-label="탭" className="flex h-10 shrink-0 items-center gap-1 sn-noscrollbar overflow-x-auto px-2 pt-1.5" onDoubleClick={(e) => e.target === e.currentTarget && actions.newTab()}>
+    <div className="flex h-10 shrink-0 items-center gap-1 px-2 pt-1">
+      <button aria-label="뒤로" title={`뒤로 (${keyLabel('⌘[', 'Alt+←')})`} disabled={!canGoBack(state)} onClick={actions.back} className={navBtn}><ArrowLeft size={16} /></button>
+      <button aria-label="앞으로" title={`앞으로 (${keyLabel('⌘]', 'Alt+→')})`} disabled={!canGoForward(state)} onClick={actions.forward} className={navBtn}><ArrowRight size={16} /></button>
+    <div role="tablist" aria-label="탭" className="flex min-w-0 flex-1 items-center gap-1 sn-noscrollbar overflow-x-auto pl-1" onDoubleClick={(e) => e.target === e.currentTarget && actions.newTab()}>
       {state.tabs.map((t, i) => (
         <TabItem key={t.id} tab={t} index={i} active={t.id === state.active} actions={actions} onMenu={(tab, x, y) => setMenu({ tab, x, y })} dragging={dragging} setDragging={setDragging} />
       ))}
       <button
-        aria-label="새 탭"
-        title={`새 탭 (${keyLabel('⇧⌘T', 'Alt+Shift+T')})`}
+        aria-label="새 탭 추가"
+        title={`새 탭 추가 (${keyLabel('⇧⌘T', 'Alt+Shift+T')})`}
         onClick={actions.newTab}
-        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-2 hover:bg-surface hover:text-ink"
+        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-ink-2 hover:bg-surface hover:text-ink"
       >
-        <Plus size={15} />
+        <Plus size={16} />
       </button>
+    </div>
       {menu && (
         <div ref={menuRef} role="menu" style={{ left: menu.x, top: menu.y }} className="fixed z-40 min-w-[180px] rounded-xl border border-line bg-editor p-2 shadow-pop">
           {menu.tab.pinned && <div className="flex items-center gap-1 px-2.5 pb-1 text-[11px] text-ink-3"><Pin size={11} /> 고정된 탭</div>}
           {items.map((it, i) => (
             <div key={i}>
               {it.sep && <div className="my-1.5 border-t border-line" />}
-              <button role="menuitem" onClick={() => { setMenu(null); it.onSelect(); }} className="block w-full rounded-md px-2.5 py-1.5 text-left text-[13px] font-medium text-ink-menu hover:bg-surface">
+              <button role="menuitem" disabled={'disabled' in it && it.disabled} onClick={() => { setMenu(null); it.onSelect(); }} className="block w-full rounded-md px-2.5 py-1.5 text-left text-[13px] font-medium text-ink-menu hover:bg-surface disabled:opacity-40">
                 {it.label}
               </button>
             </div>

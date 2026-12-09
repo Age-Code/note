@@ -49,6 +49,7 @@ import { personLabel } from '../core/comments';
 import { mentionApi } from '../db/server';
 import { Link2, Lock, PanelTop, Sigma } from 'lucide-react';
 import { printNote } from './printNote';
+import { NOTE_CMD } from '../desktop/menu';
 import { FindInNote } from './findInNote';
 import { ColorPalette, FindBar, NoteInfoDialog, NotebookPickDialog, Popover } from './NoteTools';
 import { Eraser, Highlighter, Search, ShieldCheck, Subscript as SubIcon, Superscript as SupIcon } from 'lucide-react';
@@ -257,8 +258,11 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
   useEffect(() => () => void flush(), []); // 노트를 떠날 때 저장
   useEffect(() => {
     const onHide = () => void flush();
+    // 새로 고침(Ctrl+R) 전에 앱이 저장을 기다린다: detail 배열에 저장 약속을 넣어 준다
+    const onFlush = (e: Event) => { (e as CustomEvent<Promise<unknown>[]>).detail?.push(flush()); };
     window.addEventListener('beforeunload', onHide);
-    return () => window.removeEventListener('beforeunload', onHide);
+    window.addEventListener('sn:flush', onFlush);
+    return () => { window.removeEventListener('beforeunload', onHide); window.removeEventListener('sn:flush', onFlush); };
   }, []);
 
   const schedule = (kind: 'content' | 'title', value: unknown) => {
@@ -426,6 +430,47 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
     onClosed();
   };
 
+  const saveAsTemplate = async () => {
+    await flush();
+    const name = await prompt({ title: '템플릿으로 저장', label: '템플릿 이름', initial: title || '' });
+    if (name == null) return;
+    const t = await safe(() => repo.saveNoteAsTemplate(note.guid, name));
+    if (t) toast(`'${t.name}' 템플릿을 저장했습니다. 사이드바 '템플릿'에서 고칠 수 있습니다.`);
+  };
+  const copyLink = () => copyNoteLink(note.guid, title).then(() => toast('노트 링크를 복사했습니다. 다른 노트에 붙여 넣으세요.'), () => toast('클립보드에 쓰지 못했습니다.'));
+  const print = () => { void flush(); printNote(title, editor?.view.dom ?? null, printMeta()); };
+
+  // 데스크톱 메뉴 막대 '노트'·'파일' 메뉴 (src/desktop/menu.ts가 NOTE_CMD 이벤트로 보냄)
+  const noteCmd = (id: string) => {
+    if (readOnly) return id === 'note-print' && print();
+    switch (id) {
+      case 'note-window': if (desktop?.openInWindow) { void flush(); desktop.openInWindow(note.guid); } return;
+      case 'note-tab': if (desktop?.openInNewTab) { flush(); desktop.openInNewTab(note.guid); } return;
+      case 'note-share': if (share) { flush(); share.open(note.guid); } else toast('공유는 서버에 로그인했을 때 쓸 수 있습니다.'); return;
+      case 'note-move': void flush(); setPickNb('move'); return;
+      case 'note-copy': void flush(); setPickNb('copy'); return;
+      case 'note-duplicate': flush(); safe(() => repo.duplicateNote(note.guid)); return;
+      case 'note-tags': tagInputRef.current?.focus(); return;
+      case 'note-shortcut': safe(() => repo.toggleShortcut({ kind: 'note', id: note.guid })); return;
+      case 'note-template': void saveAsTemplate(); return;
+      case 'note-link': void copyLink(); return;
+      case 'note-find': setFind({ replace: true, key: Date.now() }); return;
+      case 'note-info': void flush(); setInfo(true); return;
+      case 'note-history': if (getSession()) { void flush(); setHistory(true); } else toast('노트 기록은 서버에 로그인했을 때 볼 수 있습니다.'); return;
+      case 'note-print': print(); return;
+      case 'note-export-pdf': toast("인쇄 창의 '대상'에서 'PDF로 저장'을 고르세요."); print(); return;
+      case 'note-export': void flush().then(() => safe(() => exportNotesToEnex([note.guid], title || '제목 없음'))); return;
+      case 'note-trash': void trash(); return;
+    }
+  };
+  const noteCmdRef = useRef(noteCmd);
+  noteCmdRef.current = noteCmd;
+  useEffect(() => {
+    const on = (e: Event) => noteCmdRef.current((e as CustomEvent<string>).detail);
+    window.addEventListener(NOTE_CMD, on);
+    return () => window.removeEventListener(NOTE_CMD, on);
+  }, []);
+
   // 공유 중인 내 노트: 같이 연 사람들의 커서 이름표
   const peers = usePresence(editor, me && note.usn > 0 && share?.isShared(note.guid) ? { owner: me, guid: note.guid } : null);
 
@@ -477,11 +522,13 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
   return (
     <div ref={rootRef} className="relative flex min-w-0 flex-1 flex-col" onKeyDownCapture={onFindKeys} onFocusCapture={() => setTbActive(true)} onPointerDownCapture={(e) => { if ((e.target as Element).closest('.ProseMirror, textarea')) setTbActive(true); }}>
       {/* 헤더: 경로 · 저장 상태 · ··· */}
-      <header className="flex h-[52px] shrink-0 items-center gap-2 border-b border-line px-4">
-        <div className="flex min-w-0 flex-1 items-center gap-1 text-[13px] text-ink-2">
+      <header className="@container flex h-[52px] shrink-0 items-center gap-2 border-b border-line px-4">
+        {/* 좁은 창(데스크톱 640~)에서는 경로를 줄여 공유 단추와 겹치지 않게: 제목 → 노트북 순으로 숨김 */}
+        <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden text-[13px] text-ink-2">
           {!lay.expanded && <TB label={lay.listHidden ? '노트 목록 보이기' : '노트 목록 숨기기'} onClick={() => noteLayout.setListHidden(!lay.listHidden)}>{lay.listHidden ? <ChevronsRight size={16} /> : <ChevronsLeft size={16} />}</TB>}
           <TB label={lay.expanded ? '크게 보기 끝내기 (Esc)' : '노트 크게 보기'} active={lay.expanded} onClick={() => noteLayout.setExpanded(!lay.expanded)}>{lay.expanded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}</TB>
-          <div className="mx-1 h-4 w-px shrink-0 bg-line" />
+          <div className="mx-1 h-4 w-px shrink-0 bg-line @max-[400px]:hidden" />
+          <div className="flex min-w-0 items-center gap-1 @max-[400px]:hidden">
           {readOnly ? (
             <span className="truncate">{nb?.stack ? `${nb.stack} › ` : ''}{nb?.name ?? '노트북 없음'}</span>
           ) : (
@@ -492,8 +539,9 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
               items={notebooks.map((n) => ({ label: (n.guid === note.notebookGuid ? '✓ ' : '   ') + (n.stack ? `${n.stack} › ` : '') + n.name, onSelect: () => safe(() => repo.moveNote(note.guid, n.guid)) }))}
             />
           )}
-          <ChevronRight size={13} className="shrink-0" />
-          <span className="truncate">{title || '제목 없음'}</span>
+          <ChevronRight size={13} className="shrink-0 @max-[560px]:hidden" />
+          <span className="truncate @max-[560px]:hidden">{title || '제목 없음'}</span>
+          </div>
         </div>
         {readOnly ? (
           <>
@@ -528,18 +576,12 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
               ...(desktop?.openInNewTab ? [{ label: '새 탭에서 열기', onSelect: () => { flush(); desktop.openInNewTab!(note.guid); } }] : []),
               ...(desktop?.openInWindow ? [{ label: '새 창에서 열기', onSelect: () => { void flush(); desktop.openInWindow!(note.guid); } }] : []),
               ...(share ? [{ label: '공유', separatorBefore: !!desktop, onSelect: () => { flush(); share.open(note.guid); } }] : []),
-              { label: '노트 링크 복사', separatorBefore: !share && !!desktop, onSelect: () => copyNoteLink(note.guid, title).then(() => toast('노트 링크를 복사했습니다. 다른 노트에 붙여 넣으세요.'), () => toast('클립보드에 쓰지 못했습니다.')) },
+              { label: '노트 링크 복사', separatorBefore: !share && !!desktop, onSelect: () => void copyLink() },
               { label: '이동…', separatorBefore: true, onSelect: () => { void flush(); setPickNb('move'); } },
               { label: '다른 노트북에 복사…', onSelect: () => { void flush(); setPickNb('copy'); } },
               { label: '복제', onSelect: () => { flush(); safe(() => repo.duplicateNote(note.guid)); } },
               { label: '태그 고치기', separatorBefore: true, onSelect: () => tagInputRef.current?.focus() },
-              { label: '템플릿으로 저장', separatorBefore: true, onSelect: async () => {
-                await flush();
-                const name = await prompt({ title: '템플릿으로 저장', label: '템플릿 이름', initial: title || '' });
-                if (name == null) return;
-                const t = await safe(() => repo.saveNoteAsTemplate(note.guid, name));
-                if (t) toast(`'${t.name}' 템플릿을 저장했습니다. 사이드바 '템플릿'에서 고칠 수 있습니다.`);
-              } },
+              { label: '템플릿으로 저장', separatorBefore: true, onSelect: () => void saveAsTemplate() },
               { label: isShortcut ? '바로가기에서 빼기' : '바로가기에 추가', separatorBefore: true, onSelect: () => safe(() => repo.toggleShortcut({ kind: 'note', id: note.guid })) },
               { label: note.attributes.pinned != null ? '목록 고정 풀기' : '목록 맨 위에 고정', onSelect: () => safe(() => repo.setNotePinned(note.guid, note.attributes.pinned == null)) },
               { label: '접는 구역 모두 접기', separatorBefore: true, disabled: !hasDetails, onSelect: () => editor && setAllDetails(editor, false) },
@@ -547,7 +589,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
               { label: '노트에서 찾기·바꾸기', separatorBefore: true, onSelect: () => setFind({ replace: true, key: Date.now() }) },
               { label: '노트 정보', onSelect: () => { void flush(); setInfo(true); } },
               ...(getSession() ? [{ label: '노트 기록', onSelect: () => { void flush(); setHistory(true); } }] : []),
-              { label: '인쇄', separatorBefore: true, onSelect: () => { void flush(); printNote(title, editor?.view.dom ?? null, printMeta()); } },
+              { label: '인쇄', separatorBefore: true, onSelect: print },
               { label: 'PDF로 내보내기', onSelect: () => { void flush(); toast("인쇄 창의 '대상'에서 'PDF로 저장'을 고르세요."); printNote(title, editor?.view.dom ?? null, printMeta()); } },
               { label: 'Markdown으로 내보내기', onSelect: () => { flush(); download(`${(title || '제목 없음').replace(/[\\/:*?"<>|]/g, '_')}.md`, toMarkdown(title, editor?.getJSON() ?? note.content)); } },
               { label: 'ENEX로 내보내기', onSelect: async () => { await flush(); await safe(() => exportNotesToEnex([note.guid], title || '제목 없음')); } },
@@ -745,10 +787,10 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
       )}
 
       {/* 하단 바: 태그 · 저장 상태 */}
-      <footer className="flex min-h-10 shrink-0 items-center gap-2 border-t border-line px-4 py-1.5">
+      <footer className="@container flex min-h-10 shrink-0 items-center gap-2 border-t border-line px-4 py-1.5">
         <ReminderButton note={note} disabled={readOnly} />
         <TagIcon size={15} className="shrink-0 text-ink-2" />
-        <div className="flex flex-1 flex-wrap items-center gap-1">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
           {note.tagGuids.map((g) => {
             const t = tags.find((x) => x.guid === g);
             return t && (
@@ -771,7 +813,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
             <MessageSquare size={14} /> {cm.open > 0 ? cm.open : '댓글'}
           </button>
         )}
-        <span className="shrink-0 text-[13px] text-ink-3">{note.contentLength.toLocaleString('ko-KR')}자 · {readOnly ? '휴지통' : save === 'saving' ? '저장 중…' : '저장됨'}</span>
+        <span className="shrink-0 text-[13px] text-ink-3"><span className="@max-[360px]:hidden">{note.contentLength.toLocaleString('ko-KR')}자 · </span>{readOnly ? '휴지통' : save === 'saving' ? '저장 중…' : '저장됨'}</span>
       </footer>
       {editor && aiPanel && !readOnly && (
         <div className="pointer-events-none absolute inset-x-0 bottom-12 top-[92px] z-30">

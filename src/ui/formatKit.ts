@@ -163,7 +163,8 @@ export function formatExtensions() {
     safeStyle(FontSize).configure({ types: ['textStyle'] }),
     Highlight.configure({ multicolor: true }),
     TextAlign.configure({ types: ['heading', 'paragraph'], alignments: ['left', 'center', 'right', 'justify'] }),
-    Subscript,
+    // Mod+,는 설정 창 단축키라 아래 첨자 키는 뺀다 (서식 막대에서는 그대로)
+    Subscript.extend({ addKeyboardShortcuts: () => ({}) }),
     Superscript,
     PageBreak,
     CleanJson,

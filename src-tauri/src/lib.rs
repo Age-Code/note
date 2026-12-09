@@ -8,6 +8,8 @@
 //!
 //! 화면 쪽과는 이벤트 이름 `desktop://…`로 주고받는다 (src/desktop/bridge.ts).
 
+mod menu;
+
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use tauri::{
@@ -22,7 +24,7 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut,
 /// 진짜로 끝내는 중인지 (아니면 메인 창 닫기 = 숨기기)
 static QUITTING: AtomicBool = AtomicBool::new(false);
 
-const MAIN: &str = "main";
+pub(crate) const MAIN: &str = "main";
 const QUICK: &str = "quick";
 
 fn show_main(app: &AppHandle) -> Option<WebviewWindow> {
@@ -50,7 +52,7 @@ fn show_quick(app: &AppHandle) {
         return;
     }
     let _ = WebviewWindowBuilder::new(app, QUICK, WebviewUrl::default())
-        .title("빠른 메모 · note")
+        .title("빠른 메모 - note")
         .inner_size(440.0, 340.0)
         .min_inner_size(320.0, 240.0)
         .always_on_top(true)
@@ -74,7 +76,7 @@ fn open_note_window(app: AppHandle, guid: String, title: Option<String>) -> Resu
     }
     let title = title.filter(|t| !t.trim().is_empty()).unwrap_or_else(|| "제목 없음".into());
     WebviewWindowBuilder::new(&app, label, WebviewUrl::default())
-        .title(format!("{title} · note"))
+        .title(format!("{title} - note"))
         .inner_size(820.0, 760.0)
         .min_inner_size(420.0, 320.0)
         .zoom_hotkeys_enabled(true)
@@ -163,89 +165,24 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Mac 메뉴 막대 (한국어). 복사·붙여넣기 같은 편집 항목이 있어야 Mac 웹뷰에서 ⌘C·⌘V가 동작한다.
-/// ⌘W·⇧⌘T 같은 탭 단축키는 화면 쪽이 처리하므로 메뉴에 단축키를 달지 않는다.
-#[cfg(target_os = "macos")]
-fn build_mac_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
-    use tauri::menu::{AboutMetadata, Submenu};
-    let about = AboutMetadata { name: Some("note".into()), version: Some(app.package_info().version.to_string()), ..Default::default() };
-    let app_menu = Submenu::with_items(
-        app,
-        "note",
-        true,
-        &[
-            &PredefinedMenuItem::about(app, Some("note 정보"), Some(about))?,
-            &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, "settings", "설정…", true, Some("CmdOrCtrl+,"))?,
-            &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::services(app, Some("서비스"))?,
-            &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::hide(app, Some("note 가리기"))?,
-            &PredefinedMenuItem::hide_others(app, Some("기타 가리기"))?,
-            &PredefinedMenuItem::show_all(app, Some("모두 보기"))?,
-            &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::quit(app, Some("note 끝내기"))?,
-        ],
-    )?;
-    let file = Submenu::with_items(
-        app,
-        "파일",
-        true,
-        &[
-            &MenuItem::with_id(app, "new-note", "새 노트", true, None::<&str>)?,
-            &MenuItem::with_id(app, "new-tab", "새 탭", true, None::<&str>)?,
-            &MenuItem::with_id(app, "new-note-window", "새 노트 창", true, None::<&str>)?,
-            &MenuItem::with_id(app, "quick", "빠른 메모", true, None::<&str>)?,
-        ],
-    )?;
-    let edit = Submenu::with_items(
-        app,
-        "편집",
-        true,
-        &[
-            &PredefinedMenuItem::undo(app, Some("실행 취소"))?,
-            &PredefinedMenuItem::redo(app, Some("다시 실행"))?,
-            &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::cut(app, Some("오려두기"))?,
-            &PredefinedMenuItem::copy(app, Some("복사하기"))?,
-            &PredefinedMenuItem::paste(app, Some("붙여넣기"))?,
-            &PredefinedMenuItem::select_all(app, Some("전체 선택"))?,
-            &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, "search", "노트 검색", true, None::<&str>)?,
-        ],
-    )?;
-    let view = Submenu::with_items(app, "보기", true, &[&PredefinedMenuItem::fullscreen(app, Some("전체 화면"))?])?;
-    let window = Submenu::with_items(
-        app,
-        "윈도우",
-        true,
-        &[
-            &PredefinedMenuItem::minimize(app, Some("최소화"))?,
-            &PredefinedMenuItem::maximize(app, Some("확대/축소"))?,
-            &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, "open", "note 창 보기", true, None::<&str>)?,
-        ],
-    )?;
-    Menu::with_items(app, &[&app_menu, &file, &edit, &view, &window])
-}
-
-/// 메뉴(트레이·Mac 메뉴 막대) 항목을 눌렀을 때
+/// 메뉴(트레이·창 메뉴 막대) 항목을 눌렀을 때. 트레이 항목은 여기서, 메뉴 막대 항목은 화면 쪽(desktop://menu)이 처리한다.
 fn on_menu(app: &AppHandle, id: &str) {
     match id {
         "open" => {
             show_main(app);
         }
         "quick" => show_quick(app),
-        "new-note" => main_action(app, "desktop://new-note"),
-        "new-tab" => main_action(app, "desktop://new-tab"),
         "new-note-window" => main_action(app, "desktop://new-note-window"),
-        "search" => main_action(app, "desktop://search"),
-        "settings" => main_action(app, "desktop://settings"),
         "quit" => {
             QUITTING.store(true, Ordering::SeqCst);
             app.exit(0);
         }
-        _ => {}
+        // 테마·노트 폭 체크 항목은 눌린 순간 체크가 뒤집히므로, 화면 쪽이 실제 상태로 다시 맞춘다(set_menu_state)
+        other => {
+            if let Some(w) = show_main(app) {
+                let _ = w.emit("desktop://menu", other.to_string());
+            }
+        }
     }
 }
 
@@ -295,18 +232,22 @@ pub fn run() {
                 .with_state_flags(tauri_plugin_window_state::StateFlags::all() & !tauri_plugin_window_state::StateFlags::VISIBLE)
                 .build(),
         )
-        .invoke_handler(tauri::generate_handler![open_note_window, set_global_shortcuts])
+        .invoke_handler(tauri::generate_handler![open_note_window, set_global_shortcuts, menu::set_menu_state, menu::set_menu_bar_visible])
         .setup(|app| {
             // 트레이를 못 만드는 환경(일부 리눅스 데스크톱)에서도 앱은 뜨게 한다
             if let Err(e) = build_tray(app.handle()) {
                 eprintln!("트레이 아이콘을 만들지 못했습니다: {e}");
             }
+            // 메뉴 막대: Mac은 앱 전체(화면 맨 위), Windows·Linux는 메인 창에만 (빠른 메모·노트 창에는 없음)
+            let (bar, handles) = menu::build(app.handle())?;
+            app.manage(handles);
             #[cfg(target_os = "macos")]
-            {
-                let menu = build_mac_menu(app.handle())?;
-                app.set_menu(menu)?;
-                app.on_menu_event(|app, e| on_menu(app, e.id().as_ref()));
+            app.set_menu(bar)?;
+            #[cfg(not(target_os = "macos"))]
+            if let Some(w) = app.get_webview_window(MAIN) {
+                w.set_menu(bar)?;
             }
+            app.on_menu_event(|app, e| on_menu(app, e.id().as_ref()));
             // 로그인 시 자동 실행(--hidden)이면 창을 띄우지 않고 트레이에만 둔다
             if !std::env::args().any(|a| a == "--hidden") {
                 show_main(app.handle());

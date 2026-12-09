@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, Loader2, Menu as MenuIcon, Plus, Sparkles } from 'lucide-react';
 import { useAi } from './ui/ai/AiContext';
-import { Sidebar, SidebarRail } from './ui/Sidebar';
+import { Sidebar, SidebarRail, importEnexFiles } from './ui/Sidebar';
 import { NoteList, useVisibleNotes } from './ui/NoteList';
 import { SearchDialog } from './ui/SearchDialog';
 import { useNoteLayout } from './ui/noteLayout';
@@ -24,12 +24,14 @@ import { SyncController } from './db/syncController';
 import { authMessage, confirmEmail, finishGoogleWeb, mailAvailable, resendConfirm, signOut, useAuth } from './db/auth';
 import { GOOGLE_ERROR_PARAM } from './core/googleLogin';
 import type { ListMode, SortKey, View } from './ui/view';
-import { useLiveQuery } from 'dexie-react-hooks';
 import { isDesktop, isMac, windowKind } from './desktop/platform';
-import { onDesktopEvent, openNoteWindow, setGlobalShortcuts, setWindowTitle, toggleFullscreen } from './desktop/bridge';
+import { applyZoom, minimizeWindow, onDesktopEvent, onMenuCommand, openExternal, openNoteWindow, setGlobalShortcuts, setMenuBarVisible, setMenuState, setWindowTitle, toggleFullscreen, zoom } from './desktop/bridge';
+import { isNoteCommand, menuCommandFor, runOnce, sendNoteCommand } from './desktop/menu';
+import { ShortcutsPanel } from './ui/ShortcutsPanel';
+import { useOrgMenus } from './ui/orgMenus';
 import { NoteWindow, QuickNoteWindow } from './desktop/Windows';
 import { AppLockGate, lockNow } from './ui/AppLock';
-import { SettingsDialog, useAppSettings, type SettingsTab } from './ui/Settings';
+import { SettingsDialog, saveSettings, useAppSettings, type SettingsTab } from './ui/Settings';
 import { comboFromEvent, effectiveShortcuts, type ShortcutId } from './core/shortcuts';
 import { LATEST_RELEASE } from './core/whatsNew';
 import { PlannerProvider, usePlanner, type PlannerCtx } from './ui/planner/Planner';
@@ -46,12 +48,12 @@ import { TwoFactorPrompt } from './ui/TwoFactor';
 import { TemplatePicker } from './ui/templates/TemplatePicker';
 import { PREF_GUIDS, dailySettings, dayStart } from './core/templates';
 import type { Alert } from './core/tasks';
-import { DesktopSettings, ServerSetup, globalShortcutsOn, serverChosen } from './desktop/Settings';
+import { DesktopSettings, ServerSetup, globalShortcutsOn, menuBarHidden, newTabStart, serverChosen } from './desktop/Settings';
 import { desktopServer } from './db/server';
-import { TabBar, type TabActions } from './desktop/TabBar';
+import { TabBar, useTabTitle, type TabActions } from './desktop/TabBar';
 import {
   activate as activateTab, activeTab, closeOthers as closeOtherTabs, closeTab, cycle as cycleTabs, duplicate as duplicateTab,
-  initialTabs, type StartView, move as moveTab, nth as nthTab, openTab, parseTabs, togglePin, updateActive, type TabsState,
+  closeRight, goHistory, initialTabs, type StartView, move as moveTab, nth as nthTab, openTab, parseTabs, togglePin, updateActive, type TabsState,
 } from './desktop/tabs';
 
 type Theme = 'dark' | 'light';
@@ -272,7 +274,8 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
   const [assistantOpen, setAssistantOpen] = useState(false);
   const appSettings = useAppSettings();
   // 휴대폰 웹·좁은 창: 사이드바는 서랍으로, 노트 목록과 편집기는 한 번에 하나만
-  const narrow = useNarrow();
+  // 데스크톱 창은 휴대폰 화면으로 바뀌지 않는다 (Evernote처럼 좁아지면 사이드바만 아이콘 레일로)
+  const narrow = useNarrow() && !isDesktop;
   const [drawer, setDrawer] = useState(false);
   useEffect(() => { if (!narrow) setDrawer(false); }, [narrow]);
 
@@ -399,6 +402,15 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
     if (v.type !== 'search') setQuery('');
     setSelected(null);
   };
+  // 메뉴 막대 '새 노트북·새 태그' (사이드바와 같은 창)
+  const org = useOrgMenus({ view, setView, notebookShare });
+  // 단축키 패널 (도움말 › 단축키, ⌘/ · Ctrl+/)
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const toggleShortcuts = () => {
+    if (narrow) return setPrefsOpen('keys');
+    setShortcutsOpen((o) => !o);
+    setAssistantOpen(false);
+  };
 
   const newNote = async () => {
     const nbGuid = view.type === 'notebook' ? view.guid : undefined;
@@ -437,17 +449,22 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
     setTabs(n);
     setQuery(v.type === 'search' ? v.query : '');
   };
+  // 새 탭: Evernote처럼 '새 탭에서 열기…' 빠른 열기 창부터 (고른 것을 새 탭으로). 데스크톱 설정에서 홈·노트·노트북으로 바꿀 수 있다
+  const [tabSearch, setTabSearch] = useState(false);
   const newTab = () => {
-    const n = openTab(tabs);
-    blankTab.current = n.active;
-    switchTabs(() => n);
-    setTimeout(focusSearch);
+    const start = newTabStart();
+    if (start === 'quick') { setSearchOpen(false); setTabSearch(true); return; }
+    switchTabs((s) => openTab(s, { view: { type: start } }));
   };
+  const openInNewTab = (init: { view: View; selected?: string | null }) => switchTabs((s) => openTab(s, { view: init.view, selected: init.selected ?? null }));
   const openNoteInNewTab = (guid: string) => switchTabs((s) => openTab(s, { view: view.type === 'search' || view.type === 'shared' ? { type: 'all' } : view, selected: guid }));
   const tabActions: TabActions = {
     activate: (id) => switchTabs((s) => activateTab(s, id)),
     close: (id) => switchTabs((s) => closeTab(s, id)),
     closeOthers: (id) => switchTabs((s) => closeOtherTabs(s, id)),
+    closeRight: (id) => switchTabs((s) => closeRight(s, id)),
+    back: () => switchTabs((s) => goHistory(s, -1)),
+    forward: () => switchTabs((s) => goHistory(s, 1)),
     duplicate: (id) => switchTabs((s) => duplicateTab(s, id)),
     togglePin: (id) => setTabs((s) => togglePin(s, id)),
     move: (id, i) => setTabs((s) => moveTab(s, id, i)),
@@ -476,13 +493,15 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
     return () => offs.forEach((f) => f());
   }, []);
 
-  // 창 제목 = 지금 탭의 노트 제목
-  const activeTitle = useLiveQuery(async () => (selected ? (await db.notes.get(selected))?.title : undefined), [selected]);
-  useEffect(() => { if (isDesktop) void setWindowTitle(activeTitle ? `${activeTitle} · note` : 'note'); }, [activeTitle]);
+  // 창 제목 = 지금 탭 이름 (Evernote '홈 - Evernote'처럼 '노트 제목 - note', '작업 - note')
+  const activeTitle = useTabTitle(activeTab(tabs));
+  useEffect(() => { if (isDesktop) void setWindowTitle(activeTitle ? `${activeTitle} - note` : 'note'); }, [activeTitle]);
 
   // 단축키: ⌘K / Ctrl+K 검색, ⌥⌘S 사이드바, Alt+N 새 노트 (+ 데스크톱 탭·전체 화면)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // 편집기(ProseMirror 등)가 이미 처리한 키는 건드리지 않는다 (예: Ctrl+Alt+1 제목 ↔ 홈으로)
+      if (e.defaultPrevented) return;
       if (isDesktop && desktopKey(e)) return;
       // 환경설정에서 바꿀 수 있는 앱 단축키 (명세 00: ⌘/ 로 목록·수정)
       const combo = comboFromEvent(e, isMac);
@@ -496,7 +515,7 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
       else if (id === 'search') focusSearch();
       else if (id === 'sidebar') setCollapsed((c) => !c);
       else if (id === 'newNote') newNote();
-      else if (id === 'shortcuts') setPrefsOpen('keys');
+      else if (id === 'shortcuts') toggleShortcuts();
       else if (id === 'lockNow') lockNow();
       else if (id === 'assistant') setAssistantOpen((o) => !o);
     };
@@ -504,18 +523,95 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  /** 명세 ⑤ §2-2 탭 단축키 + 전체 화면. 처리했으면 true */
+  /** 데스크톱 메뉴 막대 단축키 (src/desktop/menu.ts MENU_KEYS). 처리했으면 true */
   function desktopKey(e: KeyboardEvent): boolean {
-    const mod = isMac ? e.metaKey : e.ctrlKey;
-    const hit = (fn: () => void) => { e.preventDefault(); fn(); return true; };
-    if (isMac ? e.metaKey && e.shiftKey && !e.altKey && e.code === 'KeyT' : e.altKey && e.shiftKey && e.code === 'KeyT') return hit(newTab);
-    if (mod && !e.shiftKey && !e.altKey && e.code === 'KeyW') return hit(() => tabActions.close(tabs.active));
-    if (e.ctrlKey && e.code === 'Tab') return hit(() => switchTabs((s) => cycleTabs(s, e.shiftKey ? -1 : 1)));
-    const digit = /^Digit([1-9])$/.exec(e.code);
-    if (digit && (isMac ? e.metaKey && e.ctrlKey : e.ctrlKey && e.shiftKey)) return hit(() => switchTabs((s) => nthTab(s, Number(digit[1]))));
-    if (isMac ? e.metaKey && e.ctrlKey && e.code === 'KeyF' : e.code === 'F11') return hit(() => void toggleFullscreen());
-    return false;
+    const id = menuCommandFor(e, isMac);
+    if (!id) return false;
+    e.preventDefault();
+    runMenu(id);
+    return true;
   }
+
+  /** 메뉴 막대 명령 (메뉴를 누르거나 단축키). 키와 메뉴가 둘 다 오면 한 번만 */
+  function runMenu(id: string) {
+    if (!runOnce(id)) return;
+    if (isNoteCommand(id)) {
+      if (notesView && selected) sendNoteCommand(id);
+      return;
+    }
+    const tab = /^tab-(\d)$/.exec(id);
+    if (tab) return switchTabs((s) => nthTab(s, Number(tab[1])));
+    switch (id) {
+      case 'new-note': return void newNote();
+      case 'new-notebook': return void org.newNotebook();
+      case 'new-tag': return void org.newTag();
+      case 'new-space': return void createSpace();
+      case 'new-task': return planner.current?.newTask();
+      case 'new-event': return planner.current?.newEvent();
+      case 'import': return importEnexFiles({ toast, safe: safeRun, setView });
+      case 'logout': return account.kind === 'user' ? account.onSignOut() : toast('로그인하지 않았습니다.');
+      case 'search': return focusSearch();
+      case 'reload': {
+        // 저장 대기 중인 입력이 있으면 먼저 저장하고 새로 고친다 (최대 2초)
+        const jobs: Promise<unknown>[] = [];
+        window.dispatchEvent(new CustomEvent('sn:flush', { detail: jobs }));
+        void Promise.race([Promise.all(jobs), new Promise((r) => setTimeout(r, 2000))]).finally(() => location.reload());
+        return;
+      }
+      case 'back': return switchTabs((s) => goHistory(s, -1));
+      case 'forward': return switchTabs((s) => goHistory(s, 1));
+      case 'zoom-reset': return void zoom(0);
+      case 'zoom-in': return void zoom(1);
+      case 'zoom-out': return void zoom(-1);
+      case 'fullscreen': return void toggleFullscreen();
+      case 'sidebar': return setCollapsed((c) => !c);
+      case 'theme-dark': if (theme !== 'dark') toggleTheme(); return void syncMenu(true);
+      case 'theme-light': if (theme !== 'light') toggleTheme(); return void syncMenu(true);
+      case 'width-read': case 'width-full':
+        void saveSettings((c) => ({ ...c, editor: { ...c.editor, fullWidth: id === 'width-full' } }));
+        return void syncMenu(true);
+      case 'new-tab': return newTab();
+      case 'next-tab': return switchTabs((s) => cycleTabs(s, 1));
+      case 'prev-tab': return switchTabs((s) => cycleTabs(s, -1));
+      case 'close-tab': return tabActions.close(tabs.active);
+      case 'minimize': return void minimizeWindow();
+      case 'account': return setPrefsOpen('personal');
+      case 'desktop-settings': return setSettingsOpen(true);
+      case 'settings': return setPrefsOpen('editor');
+      case 'help': return void openExternal('https://github.com/Age-Code/note#readme');
+      case 'shortcuts': return toggleShortcuts();
+      case 'whats-new': return setPrefsOpen('news');
+    }
+  }
+  const runMenuRef = useRef(runMenu);
+  runMenuRef.current = runMenu;
+  useEffect(() => onMenuCommand((id) => runMenuRef.current(id)), []);
+
+  // 메뉴 막대 상태: 노트를 열었을 때만 '노트' 메뉴 켜기, 테마·노트 폭 체크 (체크 항목은 누르면 저절로 뒤집혀서 다시 맞춘다)
+  const noteOpen = notesView && !!selected;
+  const syncMenu = (later = false) => {
+    const run = () => setMenuState({ noteOpen: menuState.current.noteOpen, theme: menuState.current.theme, fullWidth: menuState.current.fullWidth }).catch(() => undefined);
+    if (later) setTimeout(run, 50); else void run();
+  };
+  const menuState = useRef({ noteOpen, theme: theme as string, fullWidth: appSettings.editor.fullWidth });
+  menuState.current = { noteOpen, theme, fullWidth: appSettings.editor.fullWidth };
+  useEffect(() => { if (isDesktop) syncMenu(); }, [noteOpen, theme, appSettings.editor.fullWidth]);
+  // 앱을 켤 때: 지난번 화면 배율, 메뉴 막대 숨김
+  useEffect(() => {
+    if (!isDesktop) return;
+    void applyZoom().catch(() => undefined);
+    if (menuBarHidden()) void setMenuBarVisible(false).catch(() => undefined);
+  }, []);
+  // Evernote처럼 창이 좁아지거나(760px 미만) AI 비서를 열면 사이드바를 아이콘 레일로 접는다 (넓혀도 접힌 채, F10으로 펼침)
+  useEffect(() => {
+    if (!isDesktop) return;
+    const m = window.matchMedia('(max-width: 759px)');
+    const on = () => { if (m.matches) setCollapsed(true); };
+    on();
+    m.addEventListener('change', on);
+    return () => m.removeEventListener('change', on);
+  }, []);
+  useEffect(() => { if (isDesktop && assistantOpen) setCollapsed(true); }, [assistantOpen]);
 
   latest.current = { newNote, newTab, focusSearch, openSelectedInWindow };
 
@@ -545,6 +641,13 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
   };
   useAlerts((a) => toast(`🔔 ${a.title} · ${a.body}`, { label: '열기', run: () => openAlert(a) }), openAlert);
 
+  const createSpace = async () => {
+    if (!user) return toast('스페이스는 서버에 로그인했을 때 만들 수 있습니다.');
+    const name = await ask({ title: '새 스페이스', label: '이름 (예: 우리 팀, 가족 여행)' });
+    if (!name) return;
+    try { const s = await spacesApi.create(name); await refreshSpaces(); setView({ type: 'space', id: s.id }); } catch (e) { toast(e instanceof Error ? e.message : String(e)); }
+  };
+
   const sidebar = (asDrawer: boolean) => (
     <Sidebar ref={searchRef} view={view} drawer={asDrawer} onOpenNote={(g) => { if (asDrawer) setDrawer(false); openNote(g); }} onOpenSearch={() => { if (asDrawer) setDrawer(false); setSearchOpen(true); }}
       setView={(v) => { setView(v); if (asDrawer) setDrawer(false); }}
@@ -566,9 +669,7 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
       notebookShare={notebookShare}
       spaces={user ? { list: spaces, create: async () => {
         if (asDrawer) setDrawer(false);
-        const name = await ask({ title: '새 스페이스', label: '이름 (예: 우리 팀, 가족 여행)' });
-        if (!name) return;
-        try { const s = await spacesApi.create(name); await refreshSpaces(); setView({ type: 'space', id: s.id }); } catch (e) { toast(e instanceof Error ? e.message : String(e)); }
+        await createSpace();
       } } : undefined} />
   );
 
@@ -658,11 +759,21 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
           ) : null}
       </main>
       )}
+      {shortcutsOpen && !narrow && <ShortcutsPanel onClose={() => setShortcutsOpen(false)} onCustomize={() => { setShortcutsOpen(false); setPrefsOpen('keys'); }} />}
       {assistantOpen && user && !narrow && <AssistantPanel docked key={askText ?? ''} initial={askText} noteGuid={selected} onOpenNote={openNote} onClose={() => { setAssistantOpen(false); setAskText(undefined); }} />}
     </div>
-      {settingsOpen && <DesktopSettings onClose={() => setSettingsOpen(false)} />}
+      {settingsOpen && <DesktopSettings onClose={() => setSettingsOpen(false)} onShortcuts={() => setShortcutsOpen(true)} />}
+      {org.colorDialog}
       {prefsOpen && <SettingsDialog initial={prefsOpen} email={user?.email ?? null} appearance={{ theme, system: followSystem, setSystem: setFollowSystem, setTheme: (t) => { setFollowSystem(false); if (t !== theme) flipTheme(); } }} onClose={() => setPrefsOpen(null)} />}
       {assistantOpen && user && narrow && <AssistantPanel key={askText ?? ''} initial={askText} noteGuid={selected} onOpenNote={openNote} onClose={() => { setAssistantOpen(false); setAskText(undefined); }} />}
+      {tabSearch && (
+        <SearchDialog newTab shared={!!user} onClose={() => setTabSearch(false)} actions={{
+          search: (q) => { openInNewTab({ view: { type: 'search', query: q } }); setQuery(q); },
+          openNote: (g) => openInNewTab({ view: { type: 'all' }, selected: g }),
+          newNote: async (title) => { const n = await safeRun(() => repo.createNote(undefined, title ? { title } : {})); if (n) { setFreshGuid(n.guid); openInNewTab({ view: { type: 'all' }, selected: n.guid }); } },
+          setView: (v) => openInNewTab({ view: v }),
+        }} />
+      )}
       {searchOpen && (
         <SearchDialog initial={query} shared={!!user} onClose={() => setSearchOpen(false)} actions={{
           search: (q) => { setQuery(q); setViewRaw({ type: 'search', query: q }); setSelected(null); },

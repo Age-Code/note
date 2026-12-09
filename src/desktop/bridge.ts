@@ -54,6 +54,57 @@ export function onDesktopEvent(name: 'new-note' | 'new-tab' | 'search' | 'new-no
   };
 }
 
+/** 창 메뉴 막대 항목(src-tauri/src/menu.rs)을 눌렀을 때 그 id */
+export function onMenuCommand(fn: (id: string) => void): () => void {
+  if (!isDesktop) return () => {};
+  let off: (() => void) | null = null;
+  let dead = false;
+  void import('@tauri-apps/api/webviewWindow').then(({ getCurrentWebviewWindow }) =>
+    getCurrentWebviewWindow()
+      .listen<string>('desktop://menu', (e) => fn(e.payload))
+      .then((u) => (dead ? u() : (off = u))),
+  );
+  return () => {
+    dead = true;
+    off?.();
+  };
+}
+
+/** 메뉴 막대 상태 맞추기: 노트 메뉴 켜기·끄기, 테마·노트 폭 체크 */
+export async function setMenuState(s: { noteOpen: boolean; theme: string; fullWidth: boolean }) {
+  if (!isDesktop) return;
+  await (await core()).invoke('set_menu_state', { noteOpen: s.noteOpen, theme: s.theme, fullWidth: s.fullWidth });
+}
+
+/** Windows·리눅스 메뉴 막대 숨기기 (데스크톱 설정) */
+export async function setMenuBarVisible(visible: boolean) {
+  if (!isDesktop) return;
+  await (await core()).invoke('set_menu_bar_visible', { visible });
+}
+
+export async function minimizeWindow() {
+  if (!isDesktop) return;
+  await (await win()).getCurrentWindow().minimize();
+}
+
+/** 화면 확대·축소 (보기 › 실제 크기·확대·축소). 배율은 다음 실행에도 남는다 */
+const ZOOM_KEY = 'sn.zoom';
+const ZOOMS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+export const currentZoom = () => Number(localStorage.getItem(ZOOM_KEY)) || 1;
+export async function zoom(step: -1 | 0 | 1) {
+  if (!isDesktop) return;
+  const cur = currentZoom();
+  const i = ZOOMS.findIndex((z) => z >= cur - 0.001);
+  const next = step === 0 ? 1 : ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, (i < 0 ? 5 : i) + step))];
+  localStorage.setItem(ZOOM_KEY, String(next));
+  await applyZoom(next);
+}
+export async function applyZoom(z = currentZoom()) {
+  if (!isDesktop) return;
+  const { getCurrentWebview } = await import('@tauri-apps/api/webview');
+  await getCurrentWebview().setZoom(z);
+}
+
 export async function setWindowTitle(title: string) {
   if (!isDesktop) return;
   await (await win()).getCurrentWindow().setTitle(title);

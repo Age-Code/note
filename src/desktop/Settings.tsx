@@ -4,7 +4,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Loader2, X } from 'lucide-react';
 import { desktopServer, getSession, normalizeServerUrl, probeServer, setDesktopServer } from '../db/server';
-import { autostartEnabled, setAutostart, setGlobalShortcuts } from './bridge';
+import { autostartEnabled, setAutostart, setGlobalShortcuts, setMenuBarVisible } from './bridge';
 import { isMac, keyLabel } from './platform';
 
 export const SKIP_SERVER_KEY = 'note.server.skip';
@@ -106,27 +106,33 @@ function Switch({ on, onChange, label }: { on: boolean; onChange(v: boolean): vo
   );
 }
 
-const SHORTCUTS: [string, string, string][] = [
-  ['빠른 메모 (어디서든)', '⌃⌘N', 'Ctrl+Alt+H'],
-  ['새 노트 창 (어디서든)', '⌃⌥⌘N', 'Ctrl+Alt+N'],
-  ['note에서 검색 (어디서든)', '⌃⌘E', 'Ctrl+Shift+K'],
-  ['새 탭', '⇧⌘T', 'Alt+Shift+T'],
-  ['탭 닫기', '⌘W', 'Ctrl+W'],
-  ['다음·이전 탭', '⌃Tab · ⌃⇧Tab', 'Ctrl+Tab · Ctrl+Shift+Tab'],
-  ['1~9번째 탭', '⌘⌃1–9', 'Ctrl+Shift+1–9'],
-  ['노트를 새 탭에서', '⌘+클릭', 'Ctrl+클릭'],
-  ['화면 확대·축소·원래대로', '⌘= · ⌘- · ⌘0', 'Ctrl+= · Ctrl+- · Ctrl+0'],
-  ['전체 화면', '⌃⌘F', 'F11'],
-  ['검색', '⌘K', 'Ctrl+K'],
-  ['새 노트', '⌥N', 'Alt+N'],
-  ['사이드바 접기', '⌥⌘S', 'Ctrl+Alt+S'],
+/** 앱 밖에서도 되는 전역 단축키 (Rust lib.rs shortcuts()) — 단축키 패널에도 보여 준다 */
+export const GLOBAL_KEYS: [string, string, string][] = [
+  ['빠른 메모', '⌃⌘N', 'Ctrl+Alt+H'],
+  ['새 노트 창', '⌃⌥⌘N', 'Ctrl+Alt+N'],
+  ['note에서 검색', '⌃⌘E', 'Ctrl+Shift+K'],
 ];
 
-export function DesktopSettings({ onClose }: { onClose(): void }) {
+/** 새 탭을 열 때 (Evernote 설정 › 애플리케이션 '새 탭을 열 때') */
+export type NewTabStart = 'quick' | 'home' | 'all' | 'notebooks';
+const NEW_TAB_KEY = 'sn.newTabStart';
+const NEW_TAB_LABEL: Record<NewTabStart, string> = { quick: '빠른 열기에서 시작', home: '홈 화면에서 시작', all: '노트에서 시작', notebooks: '노트북에서 시작' };
+export const newTabStart = (): NewTabStart => {
+  const v = localStorage.getItem(NEW_TAB_KEY) as NewTabStart | null;
+  return v && v in NEW_TAB_LABEL ? v : 'quick';
+};
+
+/** Windows·리눅스 메뉴 막대 숨기기 (Evernote 설정 '메뉴 막대 숨기기') */
+const MENU_BAR_KEY = 'sn.menuBarHidden';
+export const menuBarHidden = () => localStorage.getItem(MENU_BAR_KEY) === '1';
+
+export function DesktopSettings({ onClose, onShortcuts }: { onClose(): void; /** 단축키 패널 열기 */ onShortcuts?(): void }) {
   const [editServer, setEditServer] = useState(false);
   const [autostart, setAuto] = useState<boolean | null>(null);
   const [shortcuts, setShortcuts] = useState(globalShortcutsOn());
   const [taken, setTaken] = useState<string[]>([]);
+  const [tabStart, setTabStart] = useState<NewTabStart>(newTabStart);
+  const [barHidden, setBarHidden] = useState(menuBarHidden);
   const server = desktopServer();
   const signedIn = !!getSession();
 
@@ -141,6 +147,12 @@ export function DesktopSettings({ onClose }: { onClose(): void }) {
     setShortcuts(on);
     localStorage.setItem(GLOBAL_SHORTCUTS_KEY, String(on));
     setTaken(await setGlobalShortcuts(on).catch(() => []));
+  };
+  const pickTabStart = (v: NewTabStart) => { setTabStart(v); localStorage.setItem(NEW_TAB_KEY, v); };
+  const toggleMenuBar = (hidden: boolean) => {
+    setBarHidden(hidden);
+    localStorage.setItem(MENU_BAR_KEY, hidden ? '1' : '0');
+    void setMenuBarVisible(!hidden);
   };
   const toggleAutostart = async (on: boolean) => {
     setAuto(on);
@@ -179,17 +191,27 @@ export function DesktopSettings({ onClose }: { onClose(): void }) {
           <Row title="창을 닫으면" desc={`note는 ${isMac ? '메뉴 막대' : '트레이'}에 남아 동기화와 전역 단축키를 계속합니다. 끝내려면 ${isMac ? '⌘Q 또는 메뉴 막대 아이콘' : '트레이 아이콘'} → note 끝내기.`}>
             <span />
           </Row>
-          <h3 className="mb-2 mt-5 text-[13px] font-semibold text-ink-2">단축키</h3>
-          <table className="w-full text-[13px]">
-            <tbody>
-              {SHORTCUTS.map(([what, mac, other]) => (
-                <tr key={what} className="border-b border-line last:border-0">
-                  <td className="py-1.5 text-ink">{what}</td>
-                  <td className="py-1.5 text-right font-mono text-[12px] text-ink-2">{keyLabel(mac, other)}</td>
-                </tr>
+          {!isMac && (
+            <Row title="메뉴 막대 숨기기" desc="창 위쪽 파일·편집·보기… 메뉴를 숨깁니다. 단축키는 그대로 동작합니다.">
+              <Switch on={barHidden} onChange={toggleMenuBar} label="메뉴 막대 숨기기" />
+            </Row>
+          )}
+          <div className="border-b border-line py-3.5" role="radiogroup" aria-label="새 탭을 열 때">
+            <div className="text-[14px] font-medium text-ink">새 탭을 열 때</div>
+            <div className="mt-2 flex flex-col gap-1.5">
+              {(Object.keys(NEW_TAB_LABEL) as NewTabStart[]).map((k) => (
+                <label key={k} className="flex cursor-pointer items-center gap-2 text-[13px] text-ink">
+                  <input type="radio" name="new-tab-start" checked={tabStart === k} onChange={() => pickTabStart(k)} className="accent-[var(--accent)]" />
+                  {NEW_TAB_LABEL[k]}
+                </label>
               ))}
-            </tbody>
-          </table>
+            </div>
+          </div>
+          {onShortcuts && (
+            <Row title="단축키" desc="메뉴·탭·편집기 단축키를 모두 봅니다.">
+              <button onClick={() => { onClose(); onShortcuts(); }} className="h-8 rounded-full border border-line px-3 text-[13px] text-ink hover:bg-surface">단축키 보기 ({keyLabel('⌘/', 'Ctrl+/')})</button>
+            </Row>
+          )}
         </div>
       </div>
     </div>

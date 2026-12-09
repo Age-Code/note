@@ -79,20 +79,7 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
   const { notebookMenu, tagMenu, colorDialog, newNotebook, newTag, shortcuts } = useOrgMenus({ view, setView, notebookShare });
   const [hintClosed, setHintClosed] = useState(() => localStorage.getItem(HINT_KEY) === '1');
 
-  const importFile = () => {
-    const input = Object.assign(document.createElement('input'), { type: 'file', accept: '.enex,application/enex+xml,application/xml,text/xml', multiple: true });
-    input.onchange = async () => {
-      for (const f of [...(input.files ?? [])]) {
-        toast(`'${f.name}' 가져오는 중…`);
-        const r = await safe(async () => importEnex(await f.text(), f.name));
-        if (r) {
-          toast(`노트 ${r.notes.toLocaleString('ko-KR')}개${r.files ? `, 첨부 ${r.files.toLocaleString('ko-KR')}개` : ''}를 '${r.notebookName}' 노트북으로 가져왔습니다.`);
-          setView({ type: 'notebook', guid: r.notebookGuid });
-        }
-      }
-    };
-    input.click();
-  };
+  const importFile = () => importEnexFiles({ toast, safe, setView });
   const exportAll = async () => {
     const all = await db.notes.filter((n) => n.active).primaryKeys();
     if (!all.length) return toast('내보낼 노트가 없습니다.');
@@ -399,4 +386,20 @@ function NavItem({ icon, label, count, active, onClick, depth = 0, menu }: { ico
       )}
     </div>
   );
+}
+
+/** ENEX 파일 골라 가져오기 (사이드바 더보기 · 데스크톱 메뉴 파일 › 가져오기) */
+export function importEnexFiles({ toast, safe, setView }: { toast(msg: string): void; safe: <T>(f: () => Promise<T>) => Promise<T | undefined>; setView(v: View): void }) {
+  const input = Object.assign(document.createElement('input'), { type: 'file', accept: '.enex,application/enex+xml,application/xml,text/xml', multiple: true });
+  input.onchange = async () => {
+    for (const f of [...(input.files ?? [])]) {
+      toast(`'${f.name}' 가져오는 중…`);
+      const r = await safe(async () => importEnex(await f.text(), f.name));
+      if (r) {
+        toast(`노트 ${r.notes.toLocaleString('ko-KR')}개${r.files ? `, 첨부 ${r.files.toLocaleString('ko-KR')}개` : ''}를 '${r.notebookName}' 노트북으로 가져왔습니다.`);
+        setView({ type: 'notebook', guid: r.notebookGuid });
+      }
+    }
+  };
+  input.click();
 }
