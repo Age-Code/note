@@ -1,5 +1,6 @@
 /**
  * 다른 캘린더와 연결 (캘린더 화면 위 '다른 캘린더' 단추).
+ * - 같이 쓰기(로그인 때): 구글·아웃룩 계정을 연결해 일정을 양방향으로 맞춘다 (CalendarSync).
  * - 내 캘린더 보내기: 서버의 구독 주소(.ics)를 켜고 복사하거나 구글 캘린더에 바로 추가. 일정·작업 마감·노트 리마인더가 보인다(읽기 전용).
  * - 가져오기: 다른 캘린더에서 내려받은 .ics 파일의 일정을 넣는다. 같은 일정(UID)은 다시 가져오면 덮어쓴다.
  */
@@ -10,6 +11,7 @@ import { calFeedApi, getSession, shareOrigin } from '../../db/server';
 import { db } from '../../db/db';
 import { repo } from '../../db/repo';
 import { useDialogs } from '../dialogs';
+import { CalendarSync } from './CalendarSync';
 
 export function CalendarConnect({ onClose }: { onClose(): void }) {
   const { confirm, toast } = useDialogs();
@@ -76,6 +78,12 @@ export function CalendarConnect({ onClose }: { onClose(): void }) {
           <h2 className="min-w-0 flex-1 text-[20px] font-semibold text-ink">다른 캘린더와 연결</h2>
           <button onClick={onClose} aria-label="닫기" className="rounded-full p-1 text-ink-2 hover:bg-surface"><X size={18} /></button>
         </div>
+
+        {loggedIn && (
+          <div className="mb-6 border-b border-line pb-5">
+            <CalendarSync btn={btn} />
+          </div>
+        )}
 
         <section aria-label="내 캘린더 보내기">
           <h3 className="text-[15px] font-semibold text-ink">구글·애플·아웃룩 캘린더에서 보기</h3>

@@ -1,5 +1,5 @@
 /**
- * 다른 캘린더와 연결 (휴대폰) — 서버의 캘린더 구독 주소(.ics)를 켜고 보낸다.
+ * 다른 캘린더와 연결 (휴대폰) — 구글·아웃룩 계정 양방향 연결(CalendarSyncSection)과 서버의 캘린더 구독 주소(.ics).
  * 휴대폰 캘린더 앱(구글·애플·아웃룩)에 이 주소를 추가하면 이 앱의 일정·작업 마감·노트 리마인더가 보인다(읽기 전용).
  * .ics 파일 가져오기는 웹·데스크톱에서 한다.
  */
@@ -13,6 +13,7 @@ import { useTheme } from '../lib/theme';
 import { confirm, toast } from '../ui/dialogs';
 import { Button } from '../ui/form';
 import { Empty, Header } from '../ui/kit';
+import { CalendarSyncSection } from '../ui/CalendarSyncSection';
 
 export default function CalendarFeedScreen() {
   const t = useTheme();
@@ -48,7 +49,8 @@ export default function CalendarFeedScreen() {
         <ActivityIndicator style={{ marginTop: 40 }} color={t.accent} />
       ) : (
         <ScrollView contentContainerStyle={s.body}>
-          <View style={{ alignItems: 'center', marginBottom: 4 }}><CalendarSync size={40} color={t.ink3} /></View>
+          <CalendarSyncSection />
+          <View style={{ alignItems: 'center', marginTop: 8, marginBottom: 4, borderTopWidth: StyleSheet.hairlineWidth, borderColor: t.line, paddingTop: 16 }}><CalendarSync size={40} color={t.ink3} /></View>
           <Text style={[s.p, { color: t.ink2 }]}>
             구독 주소를 휴대폰이나 컴퓨터의 캘린더 앱에 '주소(URL)로 캘린더 추가'하면 이 앱의 일정이 그쪽에도 보입니다. 읽기 전용이고, 그쪽 앱이 몇 시간마다 새로 읽습니다.
           </Text>

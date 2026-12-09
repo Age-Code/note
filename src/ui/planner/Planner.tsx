@@ -391,6 +391,9 @@ function EventForm({ initial, isNew, onClose, openNote }: { initial: CalEvent; i
         onKeyDown={(x) => { if (x.key === 'Enter' && !x.nativeEvent.isComposing) { x.preventDefault(); void save(); } }}
         className="h-10 w-full rounded-lg border border-line bg-panel px-3 text-[15px] font-medium text-ink outline-none focus:border-accent"
       />
+      {e.external && (
+        <p className="mt-1.5 text-[12px] text-ink-3">{e.external.provider === 'google' ? '구글 캘린더' : '아웃룩 캘린더'}와 연결된 일정 · 고치거나 지우면 그쪽에도 반영됩니다</p>
+      )}
       <Row icon={<CalendarDays size={16} />} label="시간">
         <div className="flex w-full flex-wrap items-center gap-1.5">
           <input type="date" aria-label="시작 날짜" className={inputCls} value={toDateInput(e.start)} onChange={(x) => setStart(x.target.value, toTimeInput(e.start))} />

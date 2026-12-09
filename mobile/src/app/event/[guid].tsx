@@ -16,9 +16,10 @@ import { Chip, FormRow, s } from '../../ui/planner';
 const nextHour = () => { const d = new Date(); d.setMinutes(0, 0, 0); return d.getTime() + 3_600_000; };
 
 export default function EventScreen() {
-  const { guid, noteGuid } = useLocalSearchParams<{ guid: string; noteGuid?: string }>();
+  const { guid, noteGuid, day } = useLocalSearchParams<{ guid: string; noteGuid?: string; day?: string }>();
   const stored = guid !== 'new' ? get('event', guid) : undefined;
-  const [e, setE] = useState<CalEvent>(() => stored ?? makeEvent({ start: nextHour(), noteGuid: noteGuid ?? null }));
+  // 달력에서 고른 날(day, 그날 0시 ms)에 만들면 그날 오전 9시로 시작
+  const [e, setE] = useState<CalEvent>(() => stored ?? makeEvent({ start: day && Number(day) > 0 ? Number(day) + 9 * 3_600_000 : nextHour(), noteGuid: noteGuid ?? null }));
   const t = useTheme();
   const set = (p: Partial<CalEvent>) => setE((c) => ({ ...c, ...p }));
   const [f, setF] = useState(() => ({
@@ -66,6 +67,7 @@ export default function EventScreen() {
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 40 }}>
         <View style={[s.formRow, { borderBottomColor: t.line }]}>
           <TextInput value={e.title} onChangeText={(v) => set({ title: v })} placeholder="일정 이름" placeholderTextColor={t.ink3} autoFocus={!stored} accessibilityLabel="일정 이름" style={{ fontSize: 20, fontWeight: '600', color: t.ink }} />
+          {e.external ? <Text style={{ fontSize: 12, color: t.ink3, marginTop: 4 }}>{e.external.provider === 'google' ? '구글 캘린더' : '아웃룩 캘린더'}와 연결된 일정 · 고치면 그쪽에도 반영됩니다</Text> : null}
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <Switch
               value={e.allDay}

@@ -1,5 +1,5 @@
 /**
- * 작업 탭: 작업(마감일로 묶음) · 일정(앞으로 30일, 날짜별로 일정과 마감 작업). 웹의 작업 화면·캘린더를 휴대폰에 맞게 줄인 것.
+ * 작업 탭: 작업(마감일로 묶음) · 일정(앞으로 30일, 날짜별로 일정과 마감 작업) · 달력(한 달 격자, MonthGrid). 웹의 작업 화면·캘린더를 휴대폰에 맞게 줄인 것.
  */
 import { useMemo, useState } from 'react';
 import { Pressable, SectionList, Text, TextInput, View } from 'react-native';
@@ -11,11 +11,12 @@ import { useTheme } from '../../lib/theme';
 import { Empty, Fab, Header } from '../../ui/kit';
 import { SyncBadge } from '../../ui/SyncBadge';
 import { AssignedTasks } from '../../ui/AssignedTasks';
+import { MonthGrid } from '../../ui/MonthGrid';
 import { online } from '../../lib/share';
 import { safe } from '../../ui/dialogs';
 import { Chip, newEventScreen, newTaskScreen, openEvent, openTask, s, TaskCheck, TaskRow } from '../../ui/planner';
 
-type Mode = 'tasks' | 'agenda';
+type Mode = 'tasks' | 'agenda' | 'month';
 type Filter = 'open' | 'flagged' | 'done' | 'assigned';
 const ORDER: DueBucket[] = ['overdue', 'today', 'tomorrow', 'week', 'later', 'none', 'done'];
 
@@ -25,6 +26,7 @@ export default function TasksTab() {
   const [mode, setMode] = useState<Mode>('tasks');
   const [filter, setFilter] = useState<Filter>('open');
   const [draft, setDraft] = useState('');
+  const [day, setDay] = useState(() => startOfDay(Date.now()));
 
   const visible = (x: Task) => !x.noteGuid || get('note', x.noteGuid)?.active !== false;
 
@@ -68,9 +70,10 @@ export default function TasksTab() {
   return (
     <View style={{ flex: 1, backgroundColor: t.panel }}>
       <Header title="작업" right={<SyncBadge />} />
-      <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingVertical: 10 }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 16, paddingVertical: 10 }}>
         <Chip label="작업" on={mode === 'tasks'} onPress={() => setMode('tasks')} color={t.task} />
         <Chip label="일정" on={mode === 'agenda'} onPress={() => setMode('agenda')} color={t.event} />
+        <Chip label="달력" on={mode === 'month'} onPress={() => setMode('month')} color={t.event} />
         {mode === 'tasks' ? (
           <View style={{ flexDirection: 'row', gap: 6, marginLeft: 'auto' }}>
             <Chip label="할 일" on={filter === 'open'} onPress={() => setFilter('open')} />
@@ -80,7 +83,9 @@ export default function TasksTab() {
           </View>
         ) : null}
       </View>
-      {mode === 'tasks' && filter === 'assigned' ? (
+      {mode === 'month' ? (
+        <MonthGrid v={v} selected={day} onSelect={setDay} />
+      ) : mode === 'tasks' && filter === 'assigned' ? (
         <AssignedTasks />
       ) : mode === 'tasks' ? (
         <SectionList
@@ -133,7 +138,7 @@ export default function TasksTab() {
           ListEmptyComponent={<Empty icon={<CalendarDays size={40} color={t.ink3} />} title="앞으로 30일 동안 일정이 없습니다" body="+ 버튼으로 일정을 만드세요." />}
         />
       )}
-      <Fab onPress={() => (mode === 'tasks' ? newTaskScreen() : newEventScreen())} />
+      <Fab onPress={() => (mode === 'tasks' ? newTaskScreen() : newEventScreen(mode === 'month' ? { day: String(day) } : {}))} />
     </View>
   );
 }
