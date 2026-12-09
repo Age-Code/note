@@ -5,6 +5,8 @@ import { ensureFile } from '../lib/server';
 import type { FileScope } from '@core/fileApi';
 import { blobSafeMime } from '@core/files';
 import type { FoundItem, FromEditor, Snapshot, ToEditor } from './protocol';
+import { base64ToBytes } from '@core/enex';
+import { storeFile } from '../lib/store';
 
 export interface EditorEvents {
   onChange?(content: unknown): void;
@@ -58,6 +60,17 @@ export function requestSnapshot(post: (m: ToEditor) => void, timeoutMs = 3000): 
   });
 }
 
+/** 인쇄: 편집기에 지금 그려진 본문을 HTML로 달라고 한다 */
+const prints = new Map<number, (html: string) => void>();
+export function requestPrintHtml(post: (m: ToEditor) => void, timeoutMs = 8000): Promise<string> {
+  const id = nextId++;
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => { prints.delete(id); reject(new Error('편집기가 응답하지 않습니다.')); }, timeoutMs);
+    prints.set(id, (h) => { clearTimeout(t); resolve(h); });
+    post({ type: 'printHtml', id });
+  });
+}
+
 export function handleMessage(raw: string, post: (m: ToEditor) => void, ev: EditorEvents) {
   let m: FromEditor;
   try {
@@ -91,6 +104,22 @@ export function handleMessage(raw: string, post: (m: ToEditor) => void, ev: Edit
     }
     case 'openNote':
       return ev.onOpenNote?.(m.guid);
+    case 'addFile': {
+      // 내 노트에만 (공유받은 노트의 첨부는 주인의 공간에 올려야 해서 휴대폰에서는 아직 안 함)
+      if (ev.files && ev.files.kind !== 'mine') return post({ type: 'added', id: m.id, hash: null, error: '공유받은 노트에서는 그린 그림을 저장할 수 없습니다.' });
+      try {
+        post({ type: 'added', id: m.id, hash: storeFile(base64ToBytes(m.base64), m.mime) });
+      } catch (e) {
+        post({ type: 'added', id: m.id, hash: null, error: e instanceof Error ? e.message : String(e) });
+      }
+      return;
+    }
+    case 'printHtml': {
+      const done = prints.get(m.id);
+      prints.delete(m.id);
+      done?.(m.html);
+      return;
+    }
     case 'mentioned':
       return ev.onMention?.(m.email, m.label);
     case 'snapshot': {

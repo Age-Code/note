@@ -48,9 +48,25 @@ const urlCache = new Map<string, Promise<string | null>>();
 /** 그린 주소 → 첨부 (열기·내려받기를 앱으로 넘길 때 쓴다) */
 const byUrl = new Map<string, { hash: string; mime: string }>();
 
+const adds = new Map<number, (r: { hash: string | null; error?: string }) => void>();
+function toBase64(data: ArrayBuffer): string {
+  const bytes = new Uint8Array(data);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
 const appFiles: FileSource = {
   async read() {
     return null;
+  },
+  /** 그림 위에 그린 결과를 앱에 저장 */
+  add(data, mime) {
+    const id = nextId++;
+    return new Promise<string>((resolve, reject) => {
+      adds.set(id, (r) => (r.hash ? resolve(r.hash) : reject(new Error(r.error ?? '저장하지 못했습니다.'))));
+      send({ type: 'addFile', id, base64: toBase64(data), mime });
+    });
   },
   url(hash, mime = 'application/octet-stream') {
     let p = urlCache.get(hash);
@@ -89,7 +105,7 @@ HTMLAnchorElement.prototype.click = function (this: HTMLAnchorElement) {
   else origClick.call(this);
 };
 
-const files = { source: appFiles, onError: (message: string) => send({ type: 'error', message }) };
+const files = { source: appFiles, onError: (message: string) => send({ type: 'error', message }), noPdfSketch: true };
 
 // ── [[ 노트 찾기 · @ 사람 찾기: 앱에 묻고 답을 기다린다 ──
 const finds = new Map<number, (items: FoundItem[]) => void>();
@@ -120,6 +136,20 @@ function extensions(placeholder: string) {
     AttachmentNode.configure(files),
     ...richExtensions(rich),
   ];
+}
+
+/** 인쇄용 HTML: 지금 그려진 본문(그림은 data: 주소, 수식은 KaTeX 결과)과 이 페이지의 스타일 */
+function printHtml(editor: Editor): string {
+  const c = editor.view.dom.cloneNode(true) as HTMLElement;
+  c.querySelectorAll('button, .sn-ai-file, .ProseMirror-gapcursor, .ProseMirror-separator').forEach((e) => e.remove());
+  c.querySelectorAll('[contenteditable]').forEach((e) => e.removeAttribute('contenteditable'));
+  c.querySelectorAll('[data-type="detailsContent"][hidden]').forEach((e) => e.removeAttribute('hidden'));
+  c.querySelectorAll('[data-type="details"]').forEach((e) => e.classList.add('is-open'));
+  c.removeAttribute('contenteditable');
+  const css = [...document.querySelectorAll('style')].map((s) => s.textContent ?? '').join('\n');
+  return `<!doctype html><html data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>${css}
+@page { margin: 16mm 14mm; } body { background: #fff; color: #111; margin: 0; } img { max-width: 100%; } .sn-prose { color: #111; }
+h1.sn-print-title { font-size: 24pt; margin: 0 0 4px; } .sn-print-meta { font-size: 9pt; color: #666; margin-bottom: 14pt; }</style></head><body>__TITLE__<div class="sn-prose">${c.innerHTML}</div></body></html>`;
 }
 
 function activeOf(e: Editor): ActiveState {
@@ -216,6 +246,13 @@ function App({ init }: { init: Extract<ToEditor, { type: 'load' }> }) {
         case 'file':
           waiting.get(m.id)?.(m.dataUrl);
           waiting.delete(m.id);
+          break;
+        case 'added':
+          adds.get(m.id)?.({ hash: m.hash, error: m.error });
+          adds.delete(m.id);
+          break;
+        case 'printHtml':
+          send({ type: 'printHtml', id: m.id, html: printHtml(editor) });
           break;
         case 'found':
           finds.get(m.id)?.(m.items);

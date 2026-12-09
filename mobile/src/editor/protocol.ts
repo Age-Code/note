@@ -26,7 +26,11 @@ export type ToEditor =
   /** AI 편집 결과 넣기 (from·to는 snapshot 때의 고른 범위) */
   | { type: 'apply'; how: AiApply; html: string; from: number; to: number }
   /** find에 대한 답 */
-  | { type: 'found'; id: number; items: FoundItem[] };
+  | { type: 'found'; id: number; items: FoundItem[] }
+  /** addFile에 대한 답 (못 넣었으면 hash null) */
+  | { type: 'added'; id: number; hash: string | null; error?: string }
+  /** 인쇄용 HTML을 달라 */
+  | { type: 'printHtml'; id: number };
 
 /** [[ 노트 찾기 · @ 사람 찾기 결과 (노트: guid·title, 사람: email·label) */
 export interface FoundItem {
@@ -70,4 +74,8 @@ export type FromEditor =
   /** 노트 링크를 눌렀다 */
   | { type: 'openNote'; guid: string }
   /** 사람을 언급했다 (알림 보내기) */
-  | { type: 'mentioned'; email: string; label: string };
+  | { type: 'mentioned'; email: string; label: string }
+  /** 새 파일 저장 (그림 위에 그린 결과) */
+  | { type: 'addFile'; id: number; base64: string; mime: string }
+  /** 인쇄용 HTML (그림은 data: 주소, 스타일 포함) */
+  | { type: 'printHtml'; id: number; html: string };

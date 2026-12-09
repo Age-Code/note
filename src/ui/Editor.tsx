@@ -40,6 +40,7 @@ import { noteLinkGuids } from '../core/content';
 import { personLabel } from '../core/comments';
 import { mentionApi } from '../db/server';
 import { Link2, Sigma } from 'lucide-react';
+import { printNote } from './printNote';
 
 /** 내 노트의 첨부: 이 기기 → (로그인했으면) 서버 */
 export const myFiles = localFileSource(() => (getSession() ? fileApi : null));
@@ -307,6 +308,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
   const hostRef = useRef<HTMLDivElement>(null);
 
   const nb = notebooks.find((n) => n.guid === note.notebookGuid);
+  const printMeta = () => [nb?.name, `수정 ${new Date(note.updated).toLocaleString('ko-KR')}`, note.tagGuids.map((g) => tags.find((t) => t.guid === g)?.name).filter(Boolean).map((n) => `#${n}`).join(' ')].filter(Boolean).join(' · ');
   const isShortcut = shortcuts.some((s) => s.kind === 'note' && s.id === note.guid);
 
   const trash = async () => {
@@ -385,6 +387,8 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
               { label: '복제', onSelect: () => { flush(); safe(() => repo.duplicateNote(note.guid)); } },
               { label: '노트 링크 복사', onSelect: () => copyNoteLink(note.guid, title).then(() => toast('노트 링크를 복사했습니다. 다른 노트에 붙여 넣으세요.'), () => toast('클립보드에 쓰지 못했습니다.')) },
               { label: isShortcut ? '바로가기에서 빼기' : '바로가기에 추가', onSelect: () => safe(() => repo.toggleShortcut({ kind: 'note', id: note.guid })) },
+              { label: '인쇄', separatorBefore: true, onSelect: () => { void flush(); printNote(title, editor?.view.dom ?? null, printMeta()); } },
+              { label: 'PDF로 내보내기', onSelect: () => { void flush(); toast("인쇄 창의 '대상'에서 'PDF로 저장'을 고르세요."); printNote(title, editor?.view.dom ?? null, printMeta()); } },
               { label: 'Markdown으로 내보내기', onSelect: () => { flush(); download(`${(title || '제목 없음').replace(/[\\/:*?"<>|]/g, '_')}.md`, toMarkdown(title, editor?.getJSON() ?? note.content)); } },
               { label: 'ENEX로 내보내기', onSelect: async () => { await flush(); await safe(() => exportNotesToEnex([note.guid], title || '제목 없음')); } },
               ...(getSession() ? [{ label: '노트 기록', onSelect: () => { void flush(); setHistory(true); } }] : []),
