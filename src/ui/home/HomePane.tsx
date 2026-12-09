@@ -47,6 +47,9 @@ export function HomePane({ actions }: { actions: HomeActions }) {
   // 꾸미기: 들어갈 때 배치를 기억해 두었다가 '취소'면 되돌린다
   const [editing, setEditing] = useState<HomeLayout | null>(null);
   const [drag, setDrag] = useState<string | null>(null);
+  // 스크래치 패드 색도 꾸미기에서 바꾸므로, '취소'면 같이 되돌린다
+  const scratchPref = useLiveQuery(() => db.prefs.get(PREF_GUIDS.scratch), []);
+  const [scratchSnap, setScratchSnap] = useState<string | null>(null);
   const safe = useSafe();
   const save = (l: HomeLayout) => safe(() => repo.setPref('home', l));
   const bg = homeBackground(layout.background);
@@ -62,14 +65,19 @@ export function HomePane({ actions }: { actions: HomeActions }) {
           <div role="region" aria-label="홈 꾸미기" className="mb-6 flex items-center gap-3 rounded-lg border border-accent/60 bg-accent/15 px-4 py-3 text-[14px]">
             <span className="font-semibold text-ink">홈 꾸미기</span>
             <span className="min-w-0 flex-1 text-ink-2">위젯을 원하는 곳으로 끌어다 놓고, 크기를 고르세요.</span>
-            <button onClick={() => { void save(editing); setEditing(null); }} className="h-8 rounded-md px-3 font-medium text-accent hover:bg-accent/10">취소</button>
+            <button onClick={() => {
+              void save(editing);
+              const cur = scratchPref?.value as { text?: string; color?: string } | undefined;
+              if (scratchSnap && (cur?.color ?? 'yellow') !== scratchSnap) void safe(() => repo.setPref('scratch', { text: cur?.text ?? '', color: scratchSnap }));
+              setEditing(null);
+            }} className="h-8 rounded-md px-3 font-medium text-accent hover:bg-accent/10">취소</button>
             <button onClick={() => setEditing(null)} className="h-8 rounded-md bg-accent px-3.5 font-semibold text-white">완료</button>
           </div>
         )}
         {/* Evernote 홈처럼: 왼쪽 '홈' 제목, 오른쪽 둥근 연필(꾸미기) */}
         <header className={`mb-8 flex items-center gap-3 ${bg ? 'min-h-[120px] items-end' : ''}`}>
           <h1 className={`min-w-0 flex-1 text-[22px] font-bold leading-[30px] ${bg ? 'text-white [text-shadow:0_1px_3px_rgba(0,0,0,.4)]' : 'text-ink'}`}>홈</h1>
-          {!edit && <button onClick={() => setEditing(layout)} title="홈 꾸미기" aria-label="홈 꾸미기" className="flex h-10 w-10 items-center justify-center rounded-full border border-line/80 bg-panel text-ink hover:bg-surface"><Pencil size={17} /></button>}
+          {!edit && <button onClick={() => { setEditing(layout); setScratchSnap(((scratchPref?.value as { color?: string } | undefined)?.color) ?? 'yellow'); }} title="홈 꾸미기" aria-label="홈 꾸미기" className="flex h-10 w-10 items-center justify-center rounded-full border border-line/80 bg-panel text-ink hover:bg-surface"><Pencil size={17} /></button>}
         </header>
 
         {!edit && <Inspiration onUse={actions.useTemplate} />}
