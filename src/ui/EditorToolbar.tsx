@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Editor } from '@tiptap/react';
 import type { ComponentType } from 'react';
-import { ChevronDown, ChevronRight, PlusCircle, AtSign, Calendar, CalendarDays, CalendarPlus, ChevronsDownUp, CircleCheck, Clock, Code, FilePlus2, FileSymlink, Hash, Heading1, Heading2, Heading3, Heading4, Image as ImageIcon, Link2, List, ListChecks, ListOrdered, ListTree, MessageSquareQuote, Mic, Minus, Paperclip, PenLine, Pilcrow, Quote, SeparatorHorizontal, Sigma, SquareArrowOutUpRight, SquareCode, SquareSigma, Table, Workflow } from 'lucide-react';
+import { ChevronDown, ChevronRight, PlusCircle, AtSign, Calendar, CalendarDays, CalendarPlus, ChevronsDownUp, CircleCheck, Clock, Code, FilePlus2, FileSymlink, Hash, Heading1, Heading2, Heading3, Heading4, Image as ImageIcon, Link2, List, ListChecks, ListOrdered, ListTree, MessageSquareQuote, Mic, Minus, Paperclip, PenLine, Pilcrow, Quote, SeparatorHorizontal, Sigma, SquareArrowOutUpRight, SquareCode, SquareSigma, Table, Workflow, AlignLeft, AlignCenter, AlignRight, AlignJustify, IndentIncrease, IndentDecrease, Strikethrough, Superscript, Subscript, RemoveFormatting, Eraser, Lock } from 'lucide-react';
 import { SLASH_SECTIONS, filterSlash, type SlashItem } from './slash';
 import { DEFAULT_FONT_SIZE, FONTS, FONT_SIZES } from './formatKit';
 import { Popover, indent } from './NoteTools';
@@ -33,7 +33,7 @@ function InsertList({ onRun, hide }: { onRun(item: SlashItem): void; hide?: (id:
   useEffect(() => { input.current?.focus(); }, []);
   useEffect(() => setIdx(0), [q]);
   return (
-    <div className="w-[300px]">
+    <div className="w-[316px]">
       <div className="p-2">
         <input ref={input} value={q} onChange={(e) => setQ(e.target.value)} placeholder="넣을 것 찾기…" aria-label="넣을 것 찾기"
           onKeyDown={(e) => {
@@ -44,7 +44,7 @@ function InsertList({ onRun, hide }: { onRun(item: SlashItem): void; hide?: (id:
           }}
           className="h-8 w-full rounded-md border border-line bg-editor px-2 text-[13px] text-ink outline-none focus:border-accent" />
       </div>
-      <div className="max-h-[420px] overflow-y-auto px-1.5 pb-2" role="listbox" aria-label="넣기">
+      <div className="max-h-[min(500px,65vh)] overflow-y-auto px-1.5 pb-2" role="listbox" aria-label="넣기">
         {list.length === 0 && <div className="px-2.5 py-2 text-[13px] text-ink-3">맞는 항목이 없어요.</div>}
         {SLASH_SECTIONS.map((sec) => {
           const items = list.filter((i) => i.section === sec);
@@ -77,6 +77,7 @@ const Item = ({ onClick, active, children, disabled, style }: { onClick(): void;
   <button type="button" role="menuitem" disabled={disabled} onMouseDown={(e) => e.preventDefault()} onClick={onClick} style={style}
     className={`${row} ${active ? 'text-primary' : ''}`}>{children}</button>
 );
+const I = ({ c: C }: { c: ComponentType<{ size?: number }> }) => <span className="flex w-4 justify-center text-ink-2" aria-hidden><C size={16} /></span>;
 const Line = () => <div className="my-1 h-px bg-line" />;
 
 /** Aa ▾ — 문단 종류 바꾸기 */
@@ -164,35 +165,30 @@ export function AiMenu({ open }: { open(a?: AiAction): void }) {
   );
 }
 
-/** 더 보기 ▾ — 목록·링크·정렬·들여쓰기·취소선·첨자·서식 정리 */
-export function MoreFormatMenu({ editor, onLink, onToggle }: { editor: Editor; onLink(): void; onToggle(): void }) {
+/** 더 보기 ▾ — Evernote 'More': 정렬·들여쓰기 | 취소선·첨자 | 서식 정리 (+ 이 앱의 인라인 코드·링크 카드·암호화) */
+export function MoreFormatMenu({ editor, extra = [] }: { editor: Editor; extra?: { label: string; disabled?: boolean; icon?: ComponentType<{ size?: number }>; run(): void }[] }) {
   const run = (close: () => void, f: () => void) => () => { close(); f(); };
   const empty = editor.state.selection.empty;
   return (
-    <MenuPop label="서식 더 보기" width={220} trigger={<span className="flex items-center gap-0.5 px-1.5 text-[13px]">더 보기 <ChevronDown size={11} /></span>}>
+    <MenuPop label="서식 더 보기" width={230} trigger={<span className="flex items-center gap-0.5 px-1.5 text-[13px] font-medium">더 보기 <ChevronDown size={11} /></span>}>
       {(close) => (
         <>
-          <Item active={editor.isActive('bulletList')} onClick={run(close, () => editor.chain().focus().toggleBulletList().run())}>글머리 목록</Item>
-          <Item active={editor.isActive('orderedList')} onClick={run(close, () => editor.chain().focus().toggleOrderedList().run())}>번호 목록</Item>
-          <Item active={editor.isActive('taskList')} onClick={run(close, () => editor.chain().focus().toggleTaskList().run())}>체크리스트</Item>
-          <Item onClick={run(close, onToggle)}>토글</Item>
+          <Item active={editor.isActive({ textAlign: 'left' })} onClick={run(close, () => editor.chain().focus().setTextAlign('left').run())}><I c={AlignLeft} />왼쪽 정렬</Item>
+          <Item active={editor.isActive({ textAlign: 'center' })} onClick={run(close, () => editor.chain().focus().setTextAlign('center').run())}><I c={AlignCenter} />가운데 정렬</Item>
+          <Item active={editor.isActive({ textAlign: 'right' })} onClick={run(close, () => editor.chain().focus().setTextAlign('right').run())}><I c={AlignRight} />오른쪽 정렬</Item>
+          <Item active={editor.isActive({ textAlign: 'justify' })} onClick={run(close, () => editor.chain().focus().setTextAlign('justify').run())}><I c={AlignJustify} />양쪽 정렬</Item>
+          <Item onClick={run(close, () => indent(editor, 1))}><I c={IndentIncrease} />들여쓰기</Item>
+          <Item onClick={run(close, () => indent(editor, -1))}><I c={IndentDecrease} />내어쓰기</Item>
           <Line />
-          <Item active={editor.isActive('link')} onClick={run(close, onLink)}>링크 넣기</Item>
+          <Item active={editor.isActive('strike')} onClick={run(close, () => editor.chain().focus().toggleStrike().run())}><I c={Strikethrough} />취소선</Item>
+          <Item active={editor.isActive('superscript')} onClick={run(close, () => editor.chain().focus().toggleSuperscript().run())}><I c={Superscript} />위 첨자</Item>
+          <Item active={editor.isActive('subscript')} onClick={run(close, () => editor.chain().focus().toggleSubscript().run())}><I c={Subscript} />아래 첨자</Item>
+          <Item active={editor.isActive('code')} onClick={run(close, () => editor.chain().focus().toggleCode().run())}><I c={Code} />인라인 코드</Item>
           <Line />
-          <Item active={editor.isActive({ textAlign: 'left' })} onClick={run(close, () => editor.chain().focus().setTextAlign('left').run())}>왼쪽 정렬</Item>
-          <Item active={editor.isActive({ textAlign: 'center' })} onClick={run(close, () => editor.chain().focus().setTextAlign('center').run())}>가운데 정렬</Item>
-          <Item active={editor.isActive({ textAlign: 'right' })} onClick={run(close, () => editor.chain().focus().setTextAlign('right').run())}>오른쪽 정렬</Item>
-          <Item active={editor.isActive({ textAlign: 'justify' })} onClick={run(close, () => editor.chain().focus().setTextAlign('justify').run())}>양쪽 정렬</Item>
-          <Item onClick={run(close, () => indent(editor, 1))}>들여쓰기</Item>
-          <Item onClick={run(close, () => indent(editor, -1))}>내어쓰기</Item>
-          <Line />
-          <Item active={editor.isActive('strike')} onClick={run(close, () => editor.chain().focus().toggleStrike().run())}>취소선</Item>
-          <Item active={editor.isActive('superscript')} onClick={run(close, () => editor.chain().focus().toggleSuperscript().run())}>위 첨자</Item>
-          <Item active={editor.isActive('subscript')} onClick={run(close, () => editor.chain().focus().toggleSubscript().run())}>아래 첨자</Item>
-          <Item active={editor.isActive('code')} onClick={run(close, () => editor.chain().focus().toggleCode().run())}>인라인 코드</Item>
-          <Line />
-          <Item disabled={empty} onClick={run(close, () => simplifyFormatting(editor))}>서식 단순하게</Item>
-          <Item disabled={empty} onClick={run(close, () => editor.chain().focus().unsetAllMarks().unsetTextAlign().run())}>서식 모두 지우기</Item>
+          <Item disabled={empty} onClick={run(close, () => simplifyFormatting(editor))}><I c={RemoveFormatting} />서식 단순하게</Item>
+          <Item disabled={empty} onClick={run(close, () => editor.chain().focus().unsetAllMarks().unsetTextAlign().run())}><I c={Eraser} />서식 모두 지우기</Item>
+          {extra.length > 0 && <Line />}
+          {extra.map((x) => <Item key={x.label} disabled={x.disabled} onClick={run(close, x.run)}><I c={x.icon ?? (x.label.includes('암호') ? Lock : SquareArrowOutUpRight)} />{x.label}</Item>)}
         </>
       )}
     </MenuPop>

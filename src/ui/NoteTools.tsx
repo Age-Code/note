@@ -177,10 +177,40 @@ export function NoteInfoDialog({ note, title: curTitle, notebook, tags, readOnly
 }
 
 /** 글자색·형광펜 고르기 (툴바·떠 있는 툴바 공용) */
-export function ColorPalette({ editor, onDone, groups = 'both' }: { editor: Editor; onDone(): void; groups?: 'both' | 'pastel' | 'bright' }) {
+export function ColorPalette({ editor, onDone, groups = 'both', only }: { editor: Editor; onDone(): void; groups?: 'both' | 'pastel' | 'bright'; /** 툴바의 글자색 단추·형광펜 단추가 따로 연다 */ only?: 'color' | 'highlight' }) {
   const cur = editor.getAttributes('textStyle').color as string | undefined;
   const hl = editor.getAttributes('highlight').color as string | undefined;
   const sw = 'flex h-6 w-6 items-center justify-center rounded-md ring-1 ring-line hover:ring-ink-2';
+  if (only === 'highlight') {
+    // Evernote: 둥근 견본 6개 한 줄 (지름 20, 간격 8), 지금 값은 흰 고리
+    const list = HIGHLIGHTS.filter((h) => h.group === (groups === 'bright' ? '선명' : '파스텔'));
+    return (
+      <div className="flex items-center gap-2 p-2.5" onMouseDown={(e) => e.preventDefault()}>
+        {list.map((h) => (
+          <button key={h.value} title={h.name} aria-label={`형광펜 ${h.name}`} aria-pressed={hl === h.value}
+            onClick={() => { if (hl === h.value) editor.chain().focus().unsetHighlight().run(); else editor.chain().focus().setHighlight({ color: h.value }).run(); onDone(); }}
+            className={`h-5 w-5 rounded-full ${hl === h.value ? 'ring-2 ring-ink ring-offset-2 ring-offset-editor' : ''}`} style={{ background: h.value }} />
+        ))}
+        <button onClick={() => { editor.chain().focus().unsetHighlight().run(); onDone(); }} title="형광펜 지우기" aria-label="형광펜 지우기" className="ml-1 flex h-5 w-5 items-center justify-center rounded-full text-ink-2 ring-1 ring-line hover:text-ink">∅</button>
+      </div>
+    );
+  }
+  if (only === 'color') {
+    // Evernote: 2줄 × 8칸 (첫 칸 자동)
+    return (
+      <div className="w-[236px] p-2.5" onMouseDown={(e) => e.preventDefault()}>
+        <div className="grid grid-cols-8 gap-1.5">
+          <button title="자동" aria-label="글자색 자동" aria-pressed={!cur} onClick={() => { editor.chain().focus().unsetColor().run(); onDone(); }}
+            className={`sn-auto-color h-[22px] w-[22px] rounded-full ${!cur ? 'ring-2 ring-accent ring-offset-2 ring-offset-editor' : ''}`} />
+          {TEXT_COLORS.filter((c) => c.value).slice(0, 15).map((c) => (
+            <button key={c.name} title={c.name} aria-label={`글자색 ${c.name}`} aria-pressed={cur === c.value}
+              onClick={() => { editor.chain().focus().setColor(c.value!).run(); onDone(); }}
+              className={`h-[22px] w-[22px] rounded-full ${cur === c.value ? 'ring-2 ring-accent ring-offset-2 ring-offset-editor' : ''}`} style={{ background: c.value! }} />
+          ))}
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="w-[236px] p-2" onMouseDown={(e) => e.preventDefault()}>
       <div className="mb-1 px-0.5 text-[11px] font-semibold text-ink-3">글자색</div>

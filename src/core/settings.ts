@@ -40,7 +40,7 @@ export interface AppSettings {
     hideBubble: boolean;
   };
   /** 노트 기본 글꼴·크기·형광펜 팔레트 (Evernote 설정 › 노트) */
-  notes?: { font: string | null; size: number; highlight: 'both' | 'pastel' | 'bright' };
+  notes?: { font: string | null; size: number; highlight: 'both' | 'pastel' | 'bright'; /** 노트 기본 글자색 (null = 테마 색) */ color?: string | null; /** 제목 단계별 글꼴·크기·색 */ heads?: Partial<Record<'h1' | 'h2' | 'h3' | 'h4', { font?: string | null; size?: number; color?: string | null }>> };
   /** 작업: 마감일을 정하면 자동으로 달 알림(마감 몇 분 전, 최대 5개) */
   tasks?: { autoReminders: boolean; reminders: number[] };
   /** 바꾼 앱 단축키 (''는 끔) */
