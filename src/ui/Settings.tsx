@@ -17,12 +17,27 @@ import { LATEST_RELEASE, RELEASES } from '../core/whatsNew';
 import { PREF_GUIDS } from '../core/templates';
 import { db } from '../db/db';
 import { repo } from '../db/repo';
-import { isMac } from '../desktop/platform';
+import { isDesktop, isMac } from '../desktop/platform';
 import { SIDEBAR_ITEMS } from '../core/settings';
 import { TwoFactorDialog } from './TwoFactor';
 import { AppLockDialog } from './AppLock';
 import { CalendarConnect } from './planner/CalendarConnect';
 import { sendPasswordReset, authMessage } from '../db/auth';
+
+/** 앱을 열 때 처음 화면 (이 기기에만) — Evernote '새 탭을 열 때' */
+function StartViewSection() {
+  const [v, setV] = useState<string>(() => { try { return JSON.parse(localStorage.getItem('sn.startView') ?? '"home"'); } catch { return 'home'; } });
+  const pick = (x: string) => { setV(x); localStorage.setItem('sn.startView', JSON.stringify(x)); };
+  return (
+    <Section title="앱을 열 때" desc="처음 보일 화면입니다. 이 기기에만 적용됩니다.">
+      <div role="radiogroup" aria-label="앱을 열 때" className="grid max-w-[440px] grid-cols-2 gap-x-9 gap-y-3">
+        {([['home', '홈에서 시작'], ['notes', '노트에서 시작'], ['last', '마지막으로 본 화면']] as const).map(([id, l]) => (
+          <Radio key={id} name="st-start" checked={v === id} label={l} onChange={() => pick(id)} />
+        ))}
+      </div>
+    </Section>
+  );
+}
 
 function PasswordReset({ email }: { email: string }) {
   const [state, setState] = useState<'idle' | 'busy' | 'sent' | string>('idle');
@@ -90,8 +105,8 @@ function Toggle({ on, label, hint, onChange }: { on: boolean; label: string; hin
   return (
     <div className="flex items-center gap-4 py-2.5">
       <div className="min-w-0 flex-1">
-        <div className="text-[14px] text-ink">{label}</div>
-        {hint && <div className="mt-0.5 text-[12px] leading-[17px] text-ink-3">{hint}</div>}
+        <div className="text-[14px] font-semibold text-ink">{label}</div>
+        {hint && <div className="mt-0.5 text-[13px] leading-5 text-ink-2">{hint}</div>}
       </div>
       <Switch on={on} label={label} onChange={onChange} />
     </div>
@@ -101,10 +116,10 @@ function Toggle({ on, label, hint, onChange }: { on: boolean; label: string; hin
 /** 구역: 제목(14px) + 설명(12px 회색), 구역 사이는 1px 선 */
 function Section({ title, desc, children }: { title?: string; desc?: string; children?: React.ReactNode }) {
   return (
-    <section className="border-b border-line/70 py-4 first:pt-0 last:border-b-0">
-      {title && <h4 className="text-[14px] font-semibold text-ink">{title}</h4>}
-      {desc && <p className="mt-1 text-[12px] leading-[17px] text-ink-3">{desc}</p>}
-      {children && <div className={title || desc ? 'mt-2' : ''}>{children}</div>}
+    <section className="border-b border-line/70 py-5 first:pt-1 last:border-b-0">
+      {title && <h4 className="text-[16px] font-bold text-ink">{title}</h4>}
+      {desc && <p className="mt-1 text-[13px] leading-5 text-ink-2">{desc}</p>}
+      {children && <div className={title || desc ? 'mt-3' : ''}>{children}</div>}
     </section>
   );
 }
@@ -238,6 +253,7 @@ export function SettingsDialog({ onClose, initial = 'app', appearance, email }: 
                         </div>
                       ) : <p className="text-[13px] text-ink-3">계정 메뉴에서 바꿀 수 있습니다.</p>}
                     </Section>
+                    {!isDesktop && <StartViewSection />}
                     <Section title="새 소식" desc="새 기능이 나오면 사이드바 확성기에 점이 생깁니다.">
                       <button onClick={() => setTab('news')} className="text-[13px] font-medium text-link hover:underline">새 소식 보기</button>
                     </Section>
@@ -434,11 +450,11 @@ function NoteDefaults({ s }: { s: AppSettings }) {
   return (
     <>
       <Section title="형광펜 색" desc="노트에서 형광펜으로 쓸 색 묶음을 고릅니다.">
-        <div role="radiogroup" aria-label="형광펜 색" className="flex flex-wrap gap-x-6 gap-y-2">
+        <div role="radiogroup" aria-label="형광펜 색" className="flex flex-col gap-3">
           {([['pastel', '파스텔'], ['bright', '선명'], ['both', '모두']] as const).map(([v, l]) => (
-            <label key={v} className="flex cursor-pointer items-center gap-2 text-[13px] text-ink">
-              <input type="radio" name="st-hl" checked={n.highlight === v} onChange={() => set({ highlight: v })} className="accent-accent" />{l}
-              {v !== 'both' && <span className="flex gap-0.5">{HL_DOTS[v].map((c) => <span key={c} className="h-3 w-3 rounded-full" style={{ background: c }} />)}</span>}
+            <label key={v} className="flex cursor-pointer items-center gap-2.5 text-[14px] font-medium text-ink">
+              <input type="radio" name="st-hl" checked={n.highlight === v} onChange={() => set({ highlight: v })} className="h-4 w-4 accent-accent" /><span className="w-[60px]">{l}</span>
+              {v !== 'both' && <span className="flex gap-1.5">{HL_DOTS[v].map((c) => <span key={c} className="h-5 w-5 rounded-full" style={{ background: c }} />)}</span>}
             </label>
           ))}
         </div>

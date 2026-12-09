@@ -51,7 +51,7 @@ import { desktopServer } from './db/server';
 import { TabBar, type TabActions } from './desktop/TabBar';
 import {
   activate as activateTab, activeTab, closeOthers as closeOtherTabs, closeTab, cycle as cycleTabs, duplicate as duplicateTab,
-  initialTabs, move as moveTab, nth as nthTab, openTab, parseTabs, togglePin, updateActive, type TabsState,
+  initialTabs, type StartView, move as moveTab, nth as nthTab, openTab, parseTabs, togglePin, updateActive, type TabsState,
 } from './desktop/tabs';
 
 type Theme = 'dark' | 'light';
@@ -251,9 +251,11 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
   }, [followSystem, sysLight, theme]); // eslint-disable-line react-hooks/exhaustive-deps
   const toggleTheme = () => { setFollowSystem(false); flipTheme(); };
   // 탭: 데스크톱은 여러 개(탭 바, 다시 열면 복원), 웹은 늘 하나라서 예전과 같다
-  const [tabs, setTabs] = useState<TabsState>(() => (isDesktop ? parseTabs(load('tabs', null)) : initialTabs()));
+  const [tabs, setTabs] = useState<TabsState>(() => (isDesktop ? parseTabs(load('tabs', null)) : initialTabs(load<StartView>('startView', 'home'), load('lastView', null))));
   useEffect(() => { if (isDesktop) localStorage.setItem('sn.tabs', JSON.stringify(tabs)); }, [tabs]);
   const { view, selected } = activeTab(tabs);
+  // '마지막으로 본 화면'에서 시작할 때 쓰도록 지금 화면을 적어 둔다
+  useEffect(() => { try { localStorage.setItem('sn.lastView', JSON.stringify(view)); } catch { /* 저장 못 해도 괜찮다 */ } }, [view]);
   const setViewRaw = (v: View) => setTabs((s) => updateActive(s, { view: v }));
   const setSelected = (g: string | null) => setTabs((s) => updateActive(s, { selected: g }));
   const [sort, setSort] = useStored<SortKey>('sort', 'updated');
