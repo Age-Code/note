@@ -1,6 +1,7 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Loader2 } from 'lucide-react';
-import { authMessage, finishPasswordReset, sendPasswordReset, signIn, signUp } from '../db/auth';
+import { authMessage, finishPasswordReset, googleAvailable, sendPasswordReset, signIn, signUp, startGoogleDesktop, startGoogleWeb } from '../db/auth';
+import type { GoogleAppLogin } from '../core/googleLogin';
 import { LIMITS } from '../core/limits';
 import { isDesktop } from '../desktop/platform';
 
@@ -31,6 +32,41 @@ export function AuthScreen({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+
+  const [google, setGoogle] = useState(false);
+  /** 데스크톱: 브라우저에서 Google 로그인을 기다리는 중 (확인 코드) */
+  const [waiting, setWaiting] = useState<string | null>(null);
+  const pending = useRef<GoogleAppLogin | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void googleAvailable().then((v) => alive && setGoogle(v));
+    return () => {
+      alive = false;
+      pending.current?.cancel();
+    };
+  }, []);
+
+  const withGoogle = async () => {
+    setError(null);
+    setInfo(null);
+    if (!isDesktop) return startGoogleWeb();
+    pending.current?.cancel();
+    try {
+      const login = await startGoogleDesktop();
+      pending.current = login;
+      setWaiting(login.code);
+      await login.wait();
+    } catch (err) {
+      setError(authMessage(err));
+    } finally {
+      setWaiting(null);
+    }
+  };
+  const cancelGoogle = () => {
+    pending.current?.cancel();
+    pending.current = null;
+    setWaiting(null);
+  };
 
   const go = (m: Mode) => {
     setMode(m);
@@ -118,6 +154,34 @@ export function AuthScreen({
             {button[mode]}
           </button>
 
+          {google && (mode === 'signin' || mode === 'signup') && (
+            <>
+              <div className="my-1 flex items-center gap-3 text-[12px] text-ink-3">
+                <span className="h-px flex-1 bg-line" />
+                또는
+                <span className="h-px flex-1 bg-line" />
+              </div>
+              {waiting ? (
+                <div role="status" className="flex flex-col items-center gap-1 rounded-lg border border-line px-3 py-3 text-center text-[13px] leading-5 text-ink-2">
+                  <span>브라우저에서 Google 로그인을 마쳐 주세요. 확인 화면의 코드가 같은지 보세요.</span>
+                  <span className="font-mono text-[22px] font-bold tracking-[0.3em] text-ink">{waiting}</span>
+                  <button type="button" onClick={cancelGoogle} className="text-[13px] font-semibold text-link hover:underline">
+                    취소
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={withGoogle}
+                  className="flex h-10 items-center justify-center gap-2 rounded-full border border-line bg-editor text-[14px] font-semibold text-ink hover:bg-surface"
+                >
+                  <GoogleMark />
+                  Google로 계속하기
+                </button>
+              )}
+            </>
+          )}
+
           {mode === 'signin' && (
             <button type="button" onClick={() => go('reset')} className="self-center text-[13px] text-ink-2 hover:text-ink">
               비밀번호를 잊으셨나요?
@@ -155,5 +219,16 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
       <span className="text-[12px] font-medium text-ink-2">{label}</span>
       {children}
     </label>
+  );
+}
+
+function GoogleMark() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
+      <path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z" />
+      <path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" />
+      <path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z" />
+      <path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z" />
+    </svg>
   );
 }

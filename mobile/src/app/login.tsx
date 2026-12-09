@@ -1,9 +1,10 @@
 /** 로그인·가입 (자체 서버, 이메일 + 비밀번호). 로그인하지 않고 이 기기에서만 쓸 수도 있다. */
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { authMessage, getServerUrl, sendPasswordReset, signIn, signUp } from '../lib/server';
+import { authMessage, getServerUrl, googleAvailable, sendPasswordReset, signIn, signUp, startGoogleLogin } from '../lib/server';
+import type { GoogleAppLogin } from '@core/googleLogin';
 import { activeNotes } from '../lib/store';
 import { useTheme } from '../lib/theme';
 import { Logo } from '../ui/kit';
@@ -19,6 +20,41 @@ export default function Login() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const local = activeNotes().length;
+  const [google, setGoogle] = useState(false);
+  /** 브라우저에서 Google 로그인을 기다리는 중 (확인 코드) */
+  const [waiting, setWaiting] = useState<string | null>(null);
+  const pending = useRef<GoogleAppLogin | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void googleAvailable().then((v) => alive && setGoogle(v));
+    return () => {
+      alive = false;
+      pending.current?.cancel();
+    };
+  }, []);
+
+  const withGoogle = async () => {
+    setErr(null);
+    pending.current?.cancel();
+    try {
+      const login = await startGoogleLogin();
+      pending.current = login;
+      setWaiting(login.code);
+      if (await login.wait()) {
+        toast('로그인했습니다. 노트를 맞추는 중…');
+        router.replace('/');
+      }
+    } catch (e) {
+      setErr(authMessage(e));
+    } finally {
+      setWaiting(null);
+    }
+  };
+  const cancelGoogle = () => {
+    pending.current?.cancel();
+    pending.current = null;
+    setWaiting(null);
+  };
 
   const submit = async () => {
     if (!email.trim() || !pw) return setErr('이메일과 비밀번호를 입력하세요.');
@@ -59,6 +95,21 @@ export default function Login() {
         {err ? <Text style={[s.err, { color: t.danger }]}>{err}</Text> : null}
         {local > 0 ? <Text style={[s.help, { color: t.ink3 }]}>{`이 기기에 있는 노트 ${local}개는 처음 로그인한 계정으로 올라갑니다.`}</Text> : null}
         <Button title={mode === 'in' ? '로그인' : '가입'} onPress={submit} busy={busy} />
+        {google ? (
+          waiting ? (
+            <View style={[s.wait, { borderColor: t.line }]}>
+              <Text style={[s.help, { color: t.ink2, marginTop: 0, textAlign: 'center' }]}>브라우저에서 Google 로그인을 마쳐 주세요. 확인 화면의 코드가 이것과 같은지 보세요.</Text>
+              <Text style={[s.code, { color: t.ink }]}>{waiting}</Text>
+              <Pressable onPress={cancelGoogle} hitSlop={8}>
+                <Text style={[s.link, { color: t.accent }]}>취소</Text>
+              </Pressable>
+            </View>
+          ) : (
+            <View style={{ marginTop: 10 }}>
+              <Button title="Google로 계속하기" kind="plain" onPress={withGoogle} />
+            </View>
+          )
+        ) : null}
         <View style={s.links}>
           <Pressable onPress={() => { setMode(mode === 'in' ? 'up' : 'in'); setErr(null); }}>
             <Text style={[s.link, { color: t.accent }]}>{mode === 'in' ? '계정 만들기' : '이미 계정이 있어요'}</Text>
@@ -86,5 +137,7 @@ const s = StyleSheet.create({
   help: { fontSize: 13, lineHeight: 19, marginTop: 10 },
   links: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 16 },
   link: { fontSize: 14, fontWeight: '600' },
+  wait: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 12, padding: 14, marginTop: 12, alignItems: 'center', gap: 6 },
+  code: { fontSize: 26, fontWeight: '800', letterSpacing: 6, fontFamily: Platform.select({ ios: 'Menlo', default: 'monospace' }) },
   or: { borderTopWidth: StyleSheet.hairlineWidth, marginTop: 20, marginBottom: 4 },
 });

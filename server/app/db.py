@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 ALL_KINDS = ("note", "notebook", "tag", "search", "task", "event", "template", "pref")
 
 SCHEMA = """
@@ -20,7 +20,30 @@ create table if not exists users (
   email text not null unique,
   password_hash text not null,
   email_confirmed_at integer,
-  created_at integer not null
+  created_at integer not null,
+  -- Google 로그인으로 연결한 계정의 Google 사용자 번호(sub). 비밀번호 없이 Google로만 만든 계정은 password_hash가 '!'
+  google_sub text
+);
+create unique index if not exists users_google on users (google_sub) where google_sub is not null;
+
+-- Google 로그인 진행 중 상태 (10분). state·PKCE verifier는 서버에만 둔다.
+-- app_hash가 있으면 데스크톱·휴대폰 앱이 시작한 로그인(앱이 가진 비밀의 sha256)
+create table if not exists oauth_states (
+  state_hash text primary key,
+  verifier text not null,
+  app_hash text,
+  expires_at integer not null
+);
+
+-- Google 로그인 결과를 앱·화면에 넘기는 일회용 표. key_hash: 웹은 로그인 코드(쿠키)의 해시, 앱은 app_hash.
+-- 앱은 브라우저에서 '이 기기에서 시작한 로그인'을 확인(ticket)해야 approved가 된다.
+create table if not exists oauth_grants (
+  key_hash text primary key,
+  user_id text references users (id) on delete cascade,
+  ticket_hash text,
+  status text not null check (status in ('pending', 'approved', 'error')),
+  error text,
+  expires_at integer not null
 );
 
 create table if not exists sessions (
@@ -201,7 +224,10 @@ _KIND_TABLES = {
 
 
 def migrate(conn: sqlite3.Connection) -> None:
-    """예전 판 DB를 지금 스키마로. v5: 작업(task)·일정(event), v6: 템플릿(template)·공용 설정(pref) 종류 추가"""
+    """예전 판 DB를 지금 스키마로. v5: 작업(task)·일정(event), v6: 템플릿(template)·공용 설정(pref) 종류 추가, v10: users.google_sub"""
+    users = conn.execute("select 1 from sqlite_master where type = 'table' and name = 'users'").fetchone()
+    if users and not any(r[1] == "google_sub" for r in conn.execute("pragma table_info(users)")):
+        conn.execute("alter table users add column google_sub text")
     for table, (cols, index) in _KIND_TABLES.items():
         row = conn.execute("select sql from sqlite_master where type = 'table' and name = ?", (table,)).fetchone()
         if row is None or "'pref'" in row[0]:
