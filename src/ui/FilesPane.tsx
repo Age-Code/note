@@ -59,15 +59,15 @@ export function FilesPane({ onOpenNote }: { onOpenNote(guid: string): void }) {
   return (
     <div className="flex min-w-0 flex-1 flex-col bg-editor">
       <header className="flex shrink-0 flex-wrap items-center gap-3 border-b border-line px-6 py-4">
-        <h1 className="flex items-center gap-2 text-[22px] font-semibold text-ink"><Paperclip size={20} /> 첨부</h1>
+        <h1 className="flex items-center gap-2 text-[22px] font-semibold text-ink"><Paperclip size={20} /> 파일</h1>
         <span className="text-[13px] text-ink-3">{all.length}개</span>
         <div className="flex-1" />
         <label className="flex h-9 w-[260px] items-center gap-2 rounded-full bg-surface px-3 text-ink-2">
           <Search size={15} />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="파일·노트 이름으로 찾기" aria-label="첨부 찾기" className="min-w-0 flex-1 bg-transparent text-[13px] text-ink outline-none placeholder:text-ink-3" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="파일·노트 이름으로 찾기" aria-label="파일 찾기" className="min-w-0 flex-1 bg-transparent text-[13px] text-ink outline-none placeholder:text-ink-3" />
         </label>
       </header>
-      <div className="flex shrink-0 gap-1.5 overflow-x-auto px-6 py-3" role="tablist" aria-label="첨부 종류">
+      <div className="flex shrink-0 gap-1.5 overflow-x-auto px-6 py-3" role="tablist" aria-label="파일 종류">
         {KINDS.map((k) => (
           <button key={k.id} role="tab" aria-selected={kind === k.id} onClick={() => setKind(k.id)} className={`h-8 shrink-0 rounded-full px-3.5 text-[13px] ${kind === k.id ? 'bg-primary font-semibold text-on-primary' : 'border border-line text-ink-2 hover:bg-surface'}`}>
             {k.label} {counts[k.id] > 0 && <span className="opacity-70">{counts[k.id]}</span>}
@@ -75,7 +75,7 @@ export function FilesPane({ onOpenNote }: { onOpenNote(guid: string): void }) {
         ))}
       </div>
       <div className="flex-1 overflow-y-auto px-6 pb-10">
-        {!shown.length && <div className="py-20 text-center text-[14px] text-ink-3">{all.length ? '맞는 첨부가 없습니다' : '노트에 이미지나 파일을 넣으면 여기에 모입니다'}</div>}
+        {!shown.length && <div className="py-20 text-center text-[14px] text-ink-3">{all.length ? '맞는 파일이 없습니다' : '노트에 이미지나 파일을 넣으면 여기에 모입니다'}</div>}
         {images.length > 0 && (
           <section className="mb-6">
             {kind === 'all' && <h2 className="mb-2 text-[13px] font-semibold text-ink-2">이미지 {images.length}</h2>}

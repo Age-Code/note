@@ -58,7 +58,7 @@ export function useTabTitle(tab: Tab): string {
         case 'calendar': return '캘린더';
         case 'home': return '홈';
         case 'templates': return '템플릿';
-        case 'files': return '첨부';
+        case 'files': return '파일';
         case 'space': return '스페이스';
       }
     }, [tab.selected, JSON.stringify(tab.view)]) ?? ''
