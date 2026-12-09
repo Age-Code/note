@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { MoreHorizontal } from 'lucide-react';
 
 export interface MenuItem {
@@ -13,17 +14,48 @@ export interface MenuItem {
 export function Menu({ items, trigger, align = 'right', label = '더보기', up = false }: { items: MenuItem[]; trigger?: ReactNode; align?: 'left' | 'right'; label?: string; up?: boolean }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const popRef = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<CSSProperties>({ position: 'fixed', visibility: 'hidden', top: 0, left: 0 });
   useEffect(() => {
     if (!open) return;
-    const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const close = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (!ref.current?.contains(t) && !popRef.current?.contains(t)) setOpen(false);
+    };
     const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    // 화면이 움직이면 위치가 어긋나므로 닫는다 (팝업 안 스크롤은 제외)
+    const scroll = (e: Event) => !popRef.current?.contains(e.target as Node) && setOpen(false);
+    const resize = () => setOpen(false);
     document.addEventListener('mousedown', close);
     document.addEventListener('keydown', esc);
+    window.addEventListener('scroll', scroll, true);
+    window.addEventListener('resize', resize);
     return () => {
       document.removeEventListener('mousedown', close);
       document.removeEventListener('keydown', esc);
+      window.removeEventListener('scroll', scroll, true);
+      window.removeEventListener('resize', resize);
     };
   }, [open]);
+  // 팝업을 body에 띄워 사이드바·패널의 overflow/z-index에 잘리지 않게 하고, 화면 밖으로 나가지 않게 맞춘다
+  useLayoutEffect(() => {
+    if (!open) return;
+    const btn = ref.current?.getBoundingClientRect();
+    const pop = popRef.current;
+    if (!btn || !pop) return;
+    const w = pop.offsetWidth;
+    const h = pop.offsetHeight;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const M = 8;
+    let left = align === 'right' ? btn.right - w : btn.left;
+    left = Math.max(M, Math.min(left, vw - w - M));
+    let top = up ? btn.top - 4 - h : btn.bottom + 4;
+    if (!up && top + h > vh - M && btn.top - 4 - h >= M) top = btn.top - 4 - h;
+    if (up && top < M && btn.bottom + 4 + h <= vh - M) top = btn.bottom + 4;
+    top = Math.max(M, Math.min(top, vh - h - M));
+    setPos({ position: 'fixed', top, left, maxHeight: vh - 2 * M });
+  }, [open, align, up, items.length]);
   return (
     <div ref={ref} className="relative">
       <button
@@ -37,10 +69,13 @@ export function Menu({ items, trigger, align = 'right', label = '더보기', up 
       >
         {trigger ?? <MoreHorizontal size={16} />}
       </button>
-      {open && (
+      {open && createPortal(
         <div
+          ref={popRef}
           role="menu"
-          className={`absolute ${up ? 'bottom-8' : 'top-8'} z-30 min-w-[200px] rounded-xl border border-line bg-editor p-2 shadow-pop ${align === 'right' ? 'right-0' : 'left-0'}`}
+          style={pos}
+          onMouseDown={(e) => e.stopPropagation()}
+          className="z-[1000] min-w-[200px] overflow-y-auto rounded-xl border border-line bg-editor p-2 shadow-pop"
         >
           {items.map((it, i) => (
             <div key={i}>
@@ -59,7 +94,8 @@ export function Menu({ items, trigger, align = 'right', label = '더보기', up 
               </button>
             </div>
           ))}
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );
