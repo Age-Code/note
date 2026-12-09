@@ -28,14 +28,33 @@ cp server/.env.example server/.env
 nano server/.env      # 필요한 것만 고치기 (아래 '설정' 참고). 그대로 둬도 뜹니다.
 ```
 
-### 3. 빌드하고 실행
+### 3. 이미지 받기와 실행
 
-```bash
-docker compose up -d --build     # 첫 빌드는 Pi 4에서 5~10분
-docker compose logs -f note      # 로그 보기 (Ctrl+C로 나가기)
-```
+서버 이미지는 main에 머지될 때마다 GitHub Actions가 Pi용(linux/arm64)으로 빌드해 `ghcr.io/age-code/evernote` 에 올립니다.
+Pi는 받아서 실행만 하므로 빌드 부담이 없습니다. 저장소가 비공개라 이미지도 비공개여서, 받으려면 한 번 로그인해야 합니다.
 
-브라우저에서 `http://<라즈베리파이 IP>:8000` 을 열면 로그인 화면이 나옵니다. IP는 Pi에서 `hostname -I` 로 확인합니다.
+1. GitHub → Settings → Developer settings → Personal access tokens → **Tokens (classic)** → Generate new token (classic).
+   권한은 **`read:packages` 하나만** 체크합니다(이미지 받기 전용). 만료일은 원하는 대로.
+   (Fine-grained 토큰은 GitHub 패키지 레지스트리에 쓸 수 없습니다.)
+2. Pi에서 로그인합니다. 토큰은 화면에 보이지 않게 붙여 넣으면 됩니다.
+
+   ```bash
+   docker login ghcr.io -u <GitHub 아이디>      # Password: 에 토큰 붙여 넣기
+   ```
+
+3. 받아서 실행합니다.
+
+   ```bash
+   docker compose pull
+   docker compose up -d
+   docker compose logs -f note      # 로그 보기 (Ctrl+C로 나가기)
+   ```
+
+포트는 기본으로 **Pi 안에서만**(`127.0.0.1:8000`) 열립니다. Cloudflare Tunnel처럼 Pi 안에서 접속하는 경우 그대로 두면 됩니다.
+집 안 다른 기기에서 `http://<라즈베리파이 IP>:8000` 으로 열려면 저장소 맨 위에 `.env` 파일을 만들어 `NOTE_BIND=0.0.0.0` 을 넣고 `docker compose up -d` 합니다.
+(`docker-compose.yml` 은 고치지 마세요. 고치면 `git pull` 이 막힙니다. Pi마다 다른 값은 `.env` 에 넣고, 이 파일은 git이 무시합니다.)
+
+Pi에서 직접 빌드하고 싶으면 `docker build -t ghcr.io/age-code/evernote:latest .` 후 `docker compose up -d` (Pi 3에서는 수 분 동안 CPU를 다 씁니다. 자동 업데이트를 켜 두면 다음 확인 때 받은 이미지로 바뀝니다).
 
 ### 4. 내 계정 만들기
 
@@ -47,14 +66,32 @@ docker compose exec note python -m app.cli create-user me@example.com
 
 혼자(또는 가족만) 쓸 거면 계정을 다 만든 뒤 `server/.env` 에서 `NOTE_ALLOW_SIGNUP=false` 로 바꾸고 `docker compose up -d` 로 다시 띄우세요. 남이 가입할 수 없게 됩니다.
 
-### 업데이트
+### 자동 업데이트 (권장)
+
+한 번만 켜 두면 main에 머지된 뒤 몇 분 안에 Pi가 새 이미지를 받아 교체합니다(교체 중 몇 초 끊김).
+
+```bash
+./deploy/install-autoupdate.sh                # 5분마다 확인하는 systemd 타이머를 만듦 (sudo 비밀번호 물음)
+journalctl -u note-update -n 20               # 기록 보기
+sudo systemctl start note-update              # 지금 바로 한 번 확인
+```
+
+- 확인할 때마다 `git pull` 로 `docker-compose.yml` 같은 배포 파일도 최신으로 맞추고, 새 이미지가 있을 때만 컨테이너를 바꾸고 예전 이미지를 지웁니다.
+- 이미지는 머지 후 GitHub에서 빌드가 끝나야 올라옵니다(테스트 포함 10분 안팎). 진행은 저장소의 Actions → server-image 에서 봅니다.
+- 끄기: `sudo systemctl disable --now note-update.timer`
+
+### 직접 업데이트
 
 ```bash
 git pull
-docker compose up -d --build
+docker compose pull && docker compose up -d
 ```
 
-데이터는 볼륨에 남아 있어 그대로 이어집니다.
+### 예전 버전으로 되돌리기
+
+이미지는 `latest` 와 함께 커밋마다 `sha-<커밋 7자리>` 태그로도 남습니다(GitHub 저장소 → Packages → evernote 에서 목록 확인).
+저장소 맨 위 `.env` 에 `NOTE_IMAGE_TAG=sha-abc1234` 를 넣고 `docker compose up -d` 하면 그 버전으로 고정됩니다(자동 업데이트도 그 태그만 봅니다).
+줄을 지우면 다시 최신을 따라갑니다. 데이터는 볼륨에 남아 있어 그대로 이어집니다.
 
 ---
 
@@ -175,7 +212,7 @@ docker compose exec note python -m app.cli set-password me@example.com      # �
    NOTE_CLIENT_IP_HEADER=CF-Connecting-IP
    ```
 
-   `CF-Connecting-IP` 는 Cloudflare가 매번 새로 채우는 값이라 바깥에서 위조할 수 없습니다. 단, 서버 포트(8000)에 터널을 거치지 않고 닿을 수 있으면 위조할 수 있으니, 집 안에서도 터널 주소로만 쓸 거면 `docker-compose.yml` 의 `ports` 를 `"127.0.0.1:8000:8000"` 으로 바꾸세요. `FORWARDED_ALLOW_IPS=*` 는 쓰지 마세요(아무나 IP를 꾸밀 수 있음).
+   `CF-Connecting-IP` 는 Cloudflare가 매번 새로 채우는 값이라 바깥에서 위조할 수 없습니다. 단, 서버 포트(8000)에 터널을 거치지 않고 닿을 수 있으면 위조할 수 있으니, 기본 설정(`127.0.0.1:8000`, Pi 안에서만)을 그대로 두세요. `NOTE_BIND=0.0.0.0` 으로 열면 집 안 기기는 IP를 꾸밀 수 있습니다. `FORWARDED_ALLOW_IPS=*` 는 쓰지 마세요(아무나 IP를 꾸밀 수 있음).
 4. **AI 요금**: AI는 서버 주인의 키로 요금이 나갑니다. 이메일을 확인한 계정만 쓸 수 있고, 계정마다 하루 `NOTE_AI_DAILY_LIMIT` 번까지입니다. 메일 서버가 없으면 `python -m app.cli confirm 이메일` 로 확인 처리합니다.
 5. **HTTPS**: `NOTE_PUBLIC_URL` 이 `https://` 로 시작하면 서버가 HSTS(앞으로 https로만 접속) 머리글을 붙입니다. Cloudflare의 'Always Use HTTPS'도 켜 두세요.
 6. **API 문서**: `/api/docs` 는 누구나 볼 수 있습니다(로그인 없이 쓸 수 있는 API는 없음). 숨기고 싶으면 Cloudflare에서 그 경로를 막으세요.

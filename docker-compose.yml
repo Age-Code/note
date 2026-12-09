@@ -1,12 +1,16 @@
-# 라즈베리파이에서: docker compose up -d --build
+# 라즈베리파이에서: docker compose pull && docker compose up -d
+# 이미지는 main에 머지될 때 GitHub Actions가 만들어 올린다. Pi는 받기만 한다(빌드 없음).
+# 자동 교체: deploy/install-autoupdate.sh (docs/raspberry-pi.md '자동 업데이트')
 # 설정은 server/.env (server/.env.example을 복사). 데이터는 note-data 볼륨(/data/note.db)에 남는다.
+# 이 파일은 고치지 말고, Pi마다 다른 값은 저장소 맨 위 .env 에 넣는다(git이 무시하는 파일):
+#   NOTE_BIND=0.0.0.0     집 안 다른 기기에서 http://Pi주소:8000 으로 열 때 (기본은 Pi 안에서만 = 터널 전용)
+#   NOTE_IMAGE_TAG=sha-abc1234   특정 버전으로 고정·되돌리기 (기본 latest)
 services:
   note:
-    build: .
-    image: note-server
+    image: ghcr.io/age-code/evernote:${NOTE_IMAGE_TAG:-latest}
     restart: unless-stopped
     ports:
-      - "8000:8000"
+      - "${NOTE_BIND:-127.0.0.1}:8000:8000"
     env_file:
       - path: server/.env
         required: false
