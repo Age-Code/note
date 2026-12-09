@@ -71,6 +71,21 @@ class Settings:
     embed_key: str = field(default_factory=lambda: os.environ.get("NOTE_EMBED_KEY", ""))
     embed_model: str = field(default_factory=lambda: os.environ.get("NOTE_EMBED_MODEL", "text-embedding-3-small"))
 
+    # ───── 계정별 AI 키 (각자 자기 Claude·OpenAI·Gemini·직접 주소 키를 넣어 자기 요금으로 씀) ─────
+    # 사용자가 환경설정 → AI 기능에서 자기 키를 넣을 수 있게 할지
+    ai_user_keys: bool = field(default_factory=lambda: _bool("NOTE_AI_USER_KEYS", True))
+    # true면 서버 키(ANTHROPIC_API_KEY·NOTE_STT_URL·NOTE_EMBED_URL)를 아무에게도 빌려주지 않고, 자기 키를 넣은 계정만 AI를 쓴다
+    ai_require_user_key: bool = field(default_factory=lambda: _bool("NOTE_AI_REQUIRE_USER_KEY", False))
+    # 사용자 키를 암호화하는 비밀 값(아무 긴 글자). 비우면 DB 옆에 ai-secret.key 파일을 만들어 쓴다(DB 백업에는 들어가지 않음).
+    # 이 값을 잃으면 저장된 키는 못 풀어 사용자가 다시 넣어야 한다.
+    secret_key: str = field(default_factory=lambda: os.environ.get("NOTE_SECRET_KEY", ""))
+    # '직접 주소' AI 서버로 허용할 내부 주소(쉼표로). 이름(ollama.local) 또는 대역(192.168.0.0/24). 기본은 공인 https 주소만.
+    ai_url_allowlist: str = field(default_factory=lambda: os.environ.get("NOTE_AI_URL_ALLOWLIST", "").strip())
+    # 계정 하나가 1분에 보낼 수 있는 AI 요청 수 (자기 키·서버 키 모두)
+    ai_user_rpm: int = field(default_factory=lambda: int(os.environ.get("NOTE_AI_USER_RPM", "20")))
+    # (코드 안에서만) 받아쓰기·임베딩 주소가 사용자가 넣은 것이면 True — 내부 주소 검사를 거쳐 나간다
+    ai_user_net: bool = False
+
     # Google 로그인. Google Cloud 콘솔에서 만든 OAuth '웹 애플리케이션' 클라이언트의 ID와 비밀.
     # 둘 다 있어야 켜지고, 승인된 리디렉션 URI에 <NOTE_PUBLIC_URL>/api/auth/google/callback 을 넣어야 한다.
     google_client_id: str = field(default_factory=lambda: os.environ.get("GOOGLE_CLIENT_ID", "").strip())

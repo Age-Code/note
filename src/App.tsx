@@ -695,10 +695,13 @@ function MobileBar({ back, onMenu, onNewNote }: { back?: () => void; onMenu(): v
 function AiFab({ onAssistant, onPrefs, raised }: { onAssistant?: () => void; onPrefs(): void; /** 편집기 아래 막대(글자 수·저장 상태)를 가리지 않게 올린다 */ raised?: boolean }) {
   const ai = useAi();
   const ready = !!onAssistant && ai.on.assistant;
+  // 꺼진 까닭에 맞춰 안내 (계정별 키: 키 없음 · 다시 넣어야 함 · 멈춤)
+  const reason = ai.status?.reason;
+  const hint = reason === 'paused' ? 'AI를 멈춰 두었습니다 (환경설정에서 다시 켜기)' : reason === 'broken' ? 'AI 키를 다시 넣어 주세요 (환경설정)' : reason === 'no_key' ? 'AI 켜기: 환경설정에서 내 AI 키 넣기' : 'AI 기능 켜기 (환경설정)';
   return (
     <button
       onClick={ready ? onAssistant : onPrefs}
-      title={ready ? 'AI 비서' : 'AI 기능 켜기 (환경설정)'}
+      title={ready ? 'AI 비서' : hint}
       aria-label={ready ? 'AI 비서 열기' : 'AI 기능 설정'}
       className={`fixed right-5 z-30 flex h-12 w-12 ${raised ? 'bottom-[68px]' : 'bottom-5'} items-center justify-center rounded-full border border-line bg-surface text-ink shadow-pop transition hover:scale-105 hover:text-primary`}
     >

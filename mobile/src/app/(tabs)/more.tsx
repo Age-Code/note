@@ -3,7 +3,7 @@ import { useMemo } from 'react';
 import { ScrollView, View } from 'react-native';
 import { router } from 'expo-router';
 import Constants from 'expo-constants';
-import { Book, CalendarSync, Cloud, FileText, Info, LayoutTemplate, Paperclip, ScanLine, Sun, Users, LogIn, LogOut, Moon, RefreshCw, Search, Server, Star, Tag as TagIcon, Trash2, ShieldCheck, Sparkles, Boxes, Lock, Bot } from 'lucide-react-native';
+import { Book, CalendarSync, Cloud, FileText, Info, LayoutTemplate, Paperclip, ScanLine, Sun, Users, LogIn, LogOut, Moon, RefreshCw, Search, Server, Star, Tag as TagIcon, Trash2, ShieldCheck, Sparkles, Boxes, Lock, Bot, KeyRound } from 'lucide-react-native';
 import { getServerUrl, getSession, signOut, sync, useSyncStatus } from '../../lib/server';
 import { get, getSetting, getShortcuts, openDailyNote, pendingChanges, setSetting, toggleShortcut, trashedNotes, useVersion } from '../../lib/store';
 import { useTheme, type ThemePref } from '../../lib/theme';
@@ -84,6 +84,7 @@ export default function MoreTab() {
             <ListRow icon={<Cloud size={18} color={t.accent} />} label={session.user.email} detail={session.user.emailConfirmed ? undefined : '이메일 확인 전'} />
             <ListRow icon={<RefreshCw size={18} color={t.ink2} />} label="지금 동기화" detail={syncText} onPress={() => void sync.syncNow()} />
             <ListRow icon={<ShieldCheck size={18} color={t.ink2} />} label="2단계 인증" detail="인증 앱 코드" onPress={() => router.push('/twofa')} />
+            <ListRow icon={<KeyRound size={18} color={ai?.enabled ? t.accent : t.ink2} />} label="내 AI 키" detail={ai?.source === 'user' ? '내 키로 사용 중' : ai?.paused ? 'AI 멈춤' : ai?.enabled ? '서버 AI 사용 중' : '키를 넣으면 AI가 켜짐'} onPress={() => router.push('/ai-key')} />
             <ListRow icon={<LogOut size={18} color={t.danger} />} label="로그아웃" danger onPress={logout} />
           </>
         ) : server ? (

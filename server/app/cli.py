@@ -86,7 +86,8 @@ def main(argv: list[str] | None = None) -> None:
             with db.write(conn):
                 conn.execute("update users set password_hash = ? where id = ?", (pw, row["id"]))
                 conn.execute("delete from sessions where user_id = ?", (row["id"],))
-            print("비밀번호를 바꿨습니다. 모든 기기에서 다시 로그인해야 합니다.")
+                conn.execute("delete from ai_keys where user_id = ?", (row["id"],))
+            print("비밀번호를 바꿨습니다(계정별 AI 키도 지움). 모든 기기에서 다시 로그인해야 합니다.")
         elif args.cmd == "confirm":
             with db.write(conn):
                 conn.execute("update users set email_confirmed_at = coalesce(email_confirmed_at, ?) where id = ?", (now_ms(), row["id"]))

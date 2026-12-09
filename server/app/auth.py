@@ -233,6 +233,10 @@ def finish_reset(body: NewPassword, c: sqlite3.Connection = Depends(conn), s: Se
         c.execute("update users set password_hash = ?, email_confirmed_at = coalesce(email_confirmed_at, ?) where id = ?", (pw, now_ms(), uid))
         c.execute("delete from sessions where user_id = ?", (uid,))
         c.execute("delete from api_tokens where user_id = ?", (uid,))
+        # 계정별 AI 키도 지운다 (계정을 빼앗겼을 수 있으므로 키는 주인이 다시 넣게)
+        from . import aikeys
+
+        aikeys.forget(c, uid)
         row = c.execute("select * from users where id = ?", (uid,)).fetchone()
         # 2단계 인증이 켜져 있으면 메일만으로는 들어오지 못하게 코드를 한 번 더 묻는다
         return twofa.login_result(c, s, row)

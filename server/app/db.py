@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
-SCHEMA_VERSION = 16
+SCHEMA_VERSION = 17
 ALL_KINDS = ("note", "notebook", "tag", "search", "task", "event", "template", "pref")
 
 SCHEMA = """
@@ -301,6 +301,47 @@ create table if not exists mailin_codes (
   user_id text primary key references users (id) on delete cascade,
   code text not null unique,
   created_at integer not null
+);
+-- 계정별 AI 키 (aikeys.py). key_enc는 AES-GCM으로 암호화한 키(비밀 값은 DB 밖). 키 자체는 어떤 응답에도 내보내지 않는다
+create table if not exists ai_keys (
+  user_id text primary key references users (id) on delete cascade,
+  provider text not null,
+  model text not null,
+  base_url text not null default '',
+  key_enc text not null default '',
+  key_hint text not null default '',
+  stt_model text not null default '',
+  embed_model text not null default '',
+  saved_at integer not null
+);
+-- 계정별 AI 한도·멈춤 (0이면 제한 없음)
+create table if not exists ai_prefs (
+  user_id text primary key references users (id) on delete cascade,
+  paused integer not null default 0,
+  daily_requests integer not null default 100,
+  monthly_requests integer not null default 1500,
+  monthly_tokens integer not null default 2000000,
+  auto_ocr integer not null default 0
+);
+-- AI 호출 기록 (사용량 화면·한도 계산). 40일 지난 것은 지운다
+create table if not exists ai_calls (
+  id integer primary key,
+  user_id text not null references users (id) on delete cascade,
+  at integer not null,
+  feature text not null,
+  source text not null,
+  model text not null,
+  input_tokens integer not null default 0,
+  output_tokens integer not null default 0,
+  status text not null default 'pending'
+);
+create index if not exists ai_calls_user_at on ai_calls (user_id, at);
+-- 비밀번호 없는 계정(Google 로그인)이 AI 키를 바꿀 때 메일로 받는 확인 코드 (10분)
+create table if not exists ai_reauth_codes (
+  user_id text primary key references users (id) on delete cascade,
+  code_hash text not null,
+  expires_at integer not null,
+  tries integer not null default 0
 );
 """
 
