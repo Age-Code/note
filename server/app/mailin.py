@@ -256,14 +256,18 @@ def to_note(c: sqlite3.Connection, s: Settings, raw: bytes) -> dict | None:
 
 MAX_TRIES = 3
 _failures: dict[str, int] = {}
+_given_up: set[str] = set()  # 계속 실패해 메일함에 남겨 둔 메일 (서버를 다시 띄우면 다시 시도)
 
 
 def handle_mail(c: sqlite3.Connection, s: Settings, raw: bytes | None) -> str:
     """메일 하나를 처리한다. 'note'(노트 생김) · 'done'(받을 사람이 없는 등 버려도 되는 메일) ·
-    'retry'(예외 — 지우지 말고 다음에 다시) · 'failed'(MAX_TRIES번 실패, 지우지 말고 옆에 남김)."""
+    'retry'(예외 — 지우지 말고 다음에 다시) · 'failed'(MAX_TRIES번 실패, 지우지 말고 옆에 남김) ·
+    'skip'(이미 포기한 메일)."""
     if not raw:
         return "done"
     key = hashlib.sha256(raw).hexdigest()
+    if key in _given_up:
+        return "skip"
     try:
         made = to_note(c, s, raw)
     except Exception:  # noqa: BLE001
@@ -290,16 +294,38 @@ def poll_dir(c: sqlite3.Connection, s: Settings) -> int:
     return n
 
 
+_ADDR_HEADERS = "(BODY.PEEK[HEADER.FIELDS (TO CC DELIVERED-TO X-ORIGINAL-TO ENVELOPE-TO)])"
+
+
+_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def _imap_since(days: int = 7) -> str:
+    """IMAP SEARCH SINCE 날짜 (로캘과 상관없이 영어 달 이름)"""
+    import datetime as _dt
+
+    d = _dt.date.today() - _dt.timedelta(days=days)
+    return f"{d.day:02d}-{_MONTHS[d.month - 1]}-{d.year}"
+
+
 def poll_imap(c: sqlite3.Connection, s: Settings) -> int:
+    """메일함에서 받는 주소(+코드)에 맞는 메일만 노트로 만들고 지운다.
+    - 읽음 여부는 보지 않는다(사람이 메일함에서 먼저 열어 봐도 들어오게).
+    - 코드가 맞지 않는 메일은 건드리지 않는다(개인 메일함을 잘못 넣어도 메일을 잃지 않게)."""
     n = 0
     m = imaplib.IMAP4_SSL(s.mailin_imap_host, s.mailin_imap_port, timeout=60)
     try:
         m.login(s.mailin_imap_user, s.mailin_imap_password)
         m.select("INBOX")
-        typ, data = m.search(None, "UNSEEN")
-        ids = (data[0] or b"").split()[:PER_RUN] if typ == "OK" else []
+        typ, data = m.search(None, "UNDELETED", "SINCE", _imap_since())
+        ids = (data[0] or b"").split()[-PER_RUN * 4:] if typ == "OK" else []
+        mine = []
         for i in ids:
-            # PEEK: 읽음 표시를 붙이지 않아 처리에 실패하면 다음 번에 다시 읽는다
+            typ, parts = m.fetch(i, _ADDR_HEADERS)
+            head = next((p[1] for p in parts or [] if isinstance(p, tuple)), None)
+            if head and user_for(c, email.message_from_bytes(head, policy=policy.default)) is not None:  # type: ignore[arg-type]
+                mine.append(i)
+        for i in mine[:PER_RUN]:
             typ, parts = m.fetch(i, "(BODY.PEEK[])")
             raw = next((p[1] for p in parts or [] if isinstance(p, tuple)), None)
             r = handle_mail(c, s, raw)
@@ -307,7 +333,8 @@ def poll_imap(c: sqlite3.Connection, s: Settings) -> int:
             if r in ("note", "done"):
                 m.store(i, "+FLAGS", "\\Deleted")
             elif r == "failed":
-                m.store(i, "+FLAGS", "\\Seen")  # 계속 실패하는 메일은 지우지 않고 읽음으로만 두어 사람이 볼 수 있게
+                log.error("메일로 노트 넣기: 메일 %s를 %d번 처리하지 못해 메일함에 남겨 둠", i.decode(), MAX_TRIES)
+                _given_up.add(hashlib.sha256(raw or b"").hexdigest())
             # 'retry'는 그대로 두면 다음 번에 다시 읽는다
         m.expunge()
     finally:

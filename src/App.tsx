@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Loader2 } from 'lucide-react';
+import { ArrowLeft, Loader2, Menu as MenuIcon, Plus, Sparkles } from 'lucide-react';
+import { useAi } from './ui/ai/AiContext';
 import { Sidebar, SidebarRail } from './ui/Sidebar';
 import { NoteList, useVisibleNotes } from './ui/NoteList';
 import { NotebooksPane, TagsPane } from './ui/OrgPanes';
@@ -250,6 +251,10 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
   const [prefsOpen, setPrefsOpen] = useState<null | 'ai' | 'keys' | 'news' | 'connect'>(null);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const appSettings = useAppSettings();
+  // 휴대폰 웹·좁은 창: 사이드바는 서랍으로, 노트 목록과 편집기는 한 번에 하나만
+  const narrow = useNarrow();
+  const [drawer, setDrawer] = useState(false);
+  useEffect(() => { if (!narrow) setDrawer(false); }, [narrow]);
 
   // 데스크톱: 전역 단축키 등록 (다른 앱이 쓰는 것은 알림)
   useEffect(() => {
@@ -262,6 +267,8 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
 
   // 공유: 내가 공유 중인 노트 목록과 공유 창
   const user = account.kind === 'user' ? account : null;
+  /** 노트 목록 + 편집기를 보여 주는 보기 */
+  const notesView = !NOTELESS.has(view.type) || ((view.type === 'shared' || view.type === 'space') && !user);
   const [sharedGuids, setSharedGuids] = useState<Set<string>>(new Set());
   const [shareFor, setShareFor] = useState<{ guid: string; title: string } | null>(null);
   const [mailFor, setMailFor] = useState<{ guid: string; title: string } | null>(null);
@@ -517,6 +524,26 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
   };
   useAlerts((a) => toast(`🔔 ${a.title} · ${a.body}`, { label: '열기', run: () => openAlert(a) }), openAlert);
 
+  const sidebar = (asDrawer: boolean) => (
+    <Sidebar ref={searchRef} view={view} drawer={asDrawer}
+      setView={(v) => { setView(v); if (asDrawer) setDrawer(false); }}
+      onNewNote={() => { if (asDrawer) setDrawer(false); void newNote(); }}
+      onNewTask={() => { if (asDrawer) setDrawer(false); planner.current?.newTask(); }}
+      onNewEvent={() => { if (asDrawer) setDrawer(false); planner.current?.newEvent(); }}
+      onNewFromTemplate={() => { if (asDrawer) setDrawer(false); setPicker(true); }}
+      onDaily={() => { if (asDrawer) setDrawer(false); void openDaily(); }}
+      extras={{ theme, toggleTheme, onPrefs: (t) => setPrefsOpen(t ?? 'ai'), newsDot: appSettings.seenWhatsNew !== LATEST_RELEASE, onSettings: isDesktop ? () => setSettingsOpen(true) : undefined }}
+      account={account} query={query} setQuery={setQuery}
+      onCollapse={() => (asDrawer ? setDrawer(false) : setCollapsed(true))}
+      notebookShare={notebookShare}
+      spaces={user ? { list: spaces, create: async () => {
+        if (asDrawer) setDrawer(false);
+        const name = await ask({ title: '새 스페이스', label: '이름 (예: 우리 팀, 가족 여행)' });
+        if (!name) return;
+        try { const s = await spacesApi.create(name); await refreshSpaces(); setView({ type: 'space', id: s.id }); } catch (e) { toast(e instanceof Error ? e.message : String(e)); }
+      } } : undefined} />
+  );
+
   return (
     <AiProvider>
     <PlannerProvider openNote={openNote} assign={user ? {
@@ -538,59 +565,76 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
     <PlannerBridge target={planner} />
     <div className="flex h-full flex-col bg-app">
     {isDesktop && <TabBar state={tabs} actions={tabActions} />}
-    <div className="flex min-h-0 flex-1">
-      {collapsed ? (
+    {narrow && (
+      <MobileBar
+        back={notesView && !!selected ? () => setSelected(null) : undefined}
+        onMenu={() => setDrawer(true)}
+        onNewNote={newNote}
+      />
+    )}
+    <div className="relative flex min-h-0 flex-1">
+      {narrow ? (
+        drawer && (
+          <div className="fixed inset-0 z-40 flex" role="dialog" aria-label="메뉴">
+            {sidebar(true)}
+            <button aria-label="메뉴 닫기" className="flex-1 bg-black/40" onClick={() => setDrawer(false)} />
+          </div>
+        )
+      ) : collapsed ? (
         <SidebarRail setView={setView} onExpand={() => setCollapsed(false)} onNewNote={newNote} onSearch={() => { setCollapsed(false); setTimeout(() => searchRef.current?.focus()); }} />
       ) : (
-        <Sidebar ref={searchRef} view={view} setView={setView} onNewNote={newNote} onNewTask={() => planner.current?.newTask()} onNewEvent={() => planner.current?.newEvent()} onNewFromTemplate={() => setPicker(true)} onDaily={() => void openDaily()} theme={theme} toggleTheme={toggleTheme} account={account} query={query} setQuery={setQuery} onCollapse={() => setCollapsed(true)} notebookShare={notebookShare} onSettings={isDesktop ? () => setSettingsOpen(true) : undefined} onPrefs={(t) => setPrefsOpen(t ?? 'ai')} onAssistant={user ? () => setAssistantOpen((o) => !o) : undefined} newsDot={appSettings.seenWhatsNew !== LATEST_RELEASE}
-          spaces={user ? { list: spaces, create: async () => {
-            const name = await ask({ title: '새 스페이스', label: '이름 (예: 우리 팀, 가족 여행)' });
-            if (!name) return;
-            try { const s = await spacesApi.create(name); await refreshSpaces(); setView({ type: 'space', id: s.id }); } catch (e) { toast(e instanceof Error ? e.message : String(e)); }
-          } } : undefined} />
+        sidebar(false)
       )}
-      <main className="my-2 mr-2 flex min-w-0 flex-1 overflow-hidden rounded-lg bg-panel shadow-pop">
-        {view.type === 'space' && user ? (
-          <SpacePane key={view.id} api={spacesApi} shareApi={shareApi} id={view.id} me={user.userId} myEmail={user.email} onOpenMine={openNote}
-            onChanged={() => void refreshSpaces()} onGone={() => setView({ type: 'home' })} beforeAddNotebook={() => user.controller.syncNow().then(() => undefined)} />
-        ) : view.type === 'shared' && user ? (
-          <SharedPane key={view.open ? `${view.open.owner}/${view.open.guid}` : 'list'} api={shareApi} myEmail={user.email} emailConfirmed={user.emailConfirmed} initial={view.open} />
-        ) : view.type === 'tasks' ? (
-          <TasksPane assigned={user ? {
-            myEmail: user.email,
-            load: () => assignApi.assignedToMe(),
-            complete: async (t, done) => {
-              // 반복 작업은 다음 회차 마감을 이 기기 시간대로 계산해 보낸다
-              const p = completionPatch({ due: t.due, dueAllDay: t.dueAllDay, repeat: t.repeat } as Task, done);
-              await assignApi.complete(t.owner, t.guid, done, done && t.repeat && p.due != null ? p.due : null);
-            },
-            openNote: (owner, guid) => setView({ type: 'shared', open: { owner, guid } }),
-          } : undefined} />
-        ) : view.type === 'calendar' ? (
-          <CalendarPane />
-        ) : view.type === 'home' ? (
-          <HomePane actions={{ openNote, setView, newNote: () => void newNote(), openDaily: () => void openDaily(), newFromTemplate: () => setPicker(true) }} />
-        ) : view.type === 'files' ? (
-          <FilesPane onOpenNote={openNote} />
-        ) : view.type === 'notebooks' ? (
-          <NotebooksPane setView={setView} notebookShare={notebookShare} />
-        ) : view.type === 'tags' ? (
-          <TagsPane setView={setView} />
-        ) : view.type === 'templates' ? (
-          <TemplatesPane onUse={(id) => void newFromTemplate(id)} />
-        ) : (
-          <>
-            <NoteList view={view} selected={selected} onSelect={setSelected} onOpenInNewTab={isDesktop ? openNoteInNewTab : undefined} sort={sort} setSort={setSort} mode={mode} setMode={setMode} onNewNote={newNote} />
-            <div className="flex min-w-0 flex-1 bg-editor">
+      {notesView ? (
+        // 노트 목록은 바탕 위에, 편집기는 따로 둥근 판 위에 (명세 ④ 3단 배치)
+        <main className="flex min-w-0 flex-1 overflow-hidden">
+          {!(narrow && selected) && (
+            <NoteList view={view} selected={selected} onSelect={setSelected} onOpenInNewTab={isDesktop ? openNoteInNewTab : undefined} sort={sort} setSort={setSort} mode={mode} setMode={setMode} onNewNote={newNote} narrow={narrow} />
+          )}
+          {(!narrow || selected) && (
+            <div className={`flex min-w-0 flex-1 overflow-hidden bg-editor ${narrow ? '' : 'my-2 mr-2 rounded-lg border border-line/70 shadow-pop'}`}>
               {selected ? <NoteEditor guid={selected} focusTitle={selected === freshGuid} onClosed={() => setSelected(null)} share={share} desktop={isDesktop ? { openInNewTab: openNoteInNewTab, openInWindow: openSelectedInWindow } : undefined} /> : <Empty onNewNote={newNote} />}
             </div>
-          </>
-        )}
+          )}
+        </main>
+      ) : (
+      <main className={`flex min-w-0 flex-1 overflow-hidden bg-panel ${narrow ? '' : 'my-2 mr-2 rounded-lg border border-line/70 shadow-pop'}`}>
+          {view.type === 'space' && user ? (
+            <SpacePane key={view.id} api={spacesApi} shareApi={shareApi} id={view.id} me={user.userId} myEmail={user.email} onOpenMine={openNote}
+              onChanged={() => void refreshSpaces()} onGone={() => setView({ type: 'home' })} beforeAddNotebook={() => user.controller.syncNow().then(() => undefined)} />
+          ) : view.type === 'shared' && user ? (
+            <SharedPane key={view.open ? `${view.open.owner}/${view.open.guid}` : 'list'} api={shareApi} myEmail={user.email} emailConfirmed={user.emailConfirmed} initial={view.open} />
+          ) : view.type === 'tasks' ? (
+            <TasksPane assigned={user ? {
+              myEmail: user.email,
+              load: () => assignApi.assignedToMe(),
+              complete: async (t, done) => {
+                // 반복 작업은 다음 회차 마감을 이 기기 시간대로 계산해 보낸다
+                const p = completionPatch({ due: t.due, dueAllDay: t.dueAllDay, repeat: t.repeat } as Task, done);
+                await assignApi.complete(t.owner, t.guid, done, done && t.repeat && p.due != null ? p.due : null);
+              },
+              openNote: (owner, guid) => setView({ type: 'shared', open: { owner, guid } }),
+            } : undefined} />
+          ) : view.type === 'calendar' ? (
+            <CalendarPane />
+          ) : view.type === 'home' ? (
+            <HomePane actions={{ openNote, setView, newNote: () => void newNote(), openDaily: () => void openDaily(), newFromTemplate: () => setPicker(true) }} />
+          ) : view.type === 'files' ? (
+            <FilesPane onOpenNote={openNote} />
+          ) : view.type === 'notebooks' ? (
+            <NotebooksPane setView={setView} notebookShare={notebookShare} />
+          ) : view.type === 'tags' ? (
+            <TagsPane setView={setView} />
+          ) : view.type === 'templates' ? (
+            <TemplatesPane onUse={(id) => void newFromTemplate(id)} />
+          ) : null}
       </main>
+      )}
     </div>
       {settingsOpen && <DesktopSettings onClose={() => setSettingsOpen(false)} />}
       {prefsOpen && <SettingsDialog initial={prefsOpen} onClose={() => setPrefsOpen(null)} />}
       {assistantOpen && user && <AssistantPanel noteGuid={selected} onOpenNote={openNote} onClose={() => setAssistantOpen(false)} />}
+      {!assistantOpen && !(narrow && drawer) && <AiFab raised={notesView && !!selected} onAssistant={user ? () => setAssistantOpen(true) : undefined} onPrefs={() => setPrefsOpen('ai')} />}
       {picker && (
         <TemplatePicker onClose={() => setPicker(false)} onPick={(id) => { setPicker(false); void newFromTemplate(id); }} />
       )}
@@ -614,4 +658,51 @@ function PlannerBridge({ target }: { target: { current: PlannerCtx | null } }) {
   const p = usePlanner();
   target.current = p;
   return null;
+}
+
+/** 휴대폰 웹·좁은 창(768px 미만) */
+function useNarrow() {
+  const q = '(max-width: 767px)';
+  const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.(q).matches);
+  useEffect(() => {
+    const m = window.matchMedia?.(q);
+    if (!m) return;
+    const on = () => setNarrow(m.matches);
+    m.addEventListener('change', on);
+    return () => m.removeEventListener('change', on);
+  }, []);
+  return narrow;
+}
+
+/** 좁은 화면 위쪽 막대: 메뉴(사이드바 서랍) · 이름표 · 새 노트. 노트를 열었으면 목록으로 돌아가기 */
+function MobileBar({ back, onMenu, onNewNote }: { back?: () => void; onMenu(): void; onNewNote(): void }) {
+  return (
+    <div className="flex h-12 shrink-0 items-center gap-1 border-b border-line/60 px-2">
+      {back ? (
+        <button onClick={back} className="flex h-9 items-center gap-1 rounded-lg px-2 text-[14px] text-ink hover:bg-surface"><ArrowLeft size={18} /> 목록</button>
+      ) : (
+        <button onClick={onMenu} aria-label="메뉴 열기" title="메뉴" className="flex h-9 w-9 items-center justify-center rounded-lg text-ink hover:bg-surface"><MenuIcon size={19} /></button>
+      )}
+      <div className="flex flex-1 items-center gap-1.5 pl-1">
+        {!back && <><img src="/logo.svg" alt="" className="h-5 w-5" /><span className="text-[15px] font-semibold text-ink">note</span></>}
+      </div>
+      <button onClick={onNewNote} aria-label="새 노트" title="새 노트" className="flex h-9 w-9 items-center justify-center rounded-full bg-primary text-on-primary"><Plus size={18} strokeWidth={2.5} /></button>
+    </div>
+  );
+}
+
+/** 오른쪽 아래 떠 있는 AI 단추: AI 비서가 켜져 있으면 비서를, 아니면 환경설정의 AI 탭을 연다 */
+function AiFab({ onAssistant, onPrefs, raised }: { onAssistant?: () => void; onPrefs(): void; /** 편집기 아래 막대(글자 수·저장 상태)를 가리지 않게 올린다 */ raised?: boolean }) {
+  const ai = useAi();
+  const ready = !!onAssistant && ai.on.assistant;
+  return (
+    <button
+      onClick={ready ? onAssistant : onPrefs}
+      title={ready ? 'AI 비서' : 'AI 기능 켜기 (환경설정)'}
+      aria-label={ready ? 'AI 비서 열기' : 'AI 기능 설정'}
+      className={`fixed right-5 z-30 flex h-12 w-12 ${raised ? 'bottom-[68px]' : 'bottom-5'} items-center justify-center rounded-full border border-line bg-surface text-ink shadow-pop transition hover:scale-105 hover:text-primary`}
+    >
+      <Sparkles size={20} />
+    </button>
+  );
 }

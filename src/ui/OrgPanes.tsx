@@ -13,7 +13,7 @@ import { useDialogs, useSafe } from './dialogs';
 import { TagColorPicker, tagIconStyle } from './tagStyle';
 import { relTime, type View } from './view';
 
-export interface NotebookShareHook { isShared(guid: string): boolean; open(nb: Notebook): void }
+import type { NotebookShareHook } from './orgMenus';
 
 type NbSort = 'name' | 'updated' | 'count';
 
