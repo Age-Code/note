@@ -80,11 +80,25 @@ sudo systemctl start note-update              # 지금 바로 한 번 확인
 - 이미지는 머지 후 GitHub에서 빌드가 끝나야 올라옵니다(테스트 포함 10분 안팎). 진행은 저장소의 Actions → server-image 에서 봅니다.
 - 끄기: `sudo systemctl disable --now note-update.timer`
 
+#### 자동 업데이트를 켠 뒤 손으로 다시 띄울 때
+
+설정(`.env`, `server/.env`)을 바꾸고 다시 띄울 때는 `docker compose up -d` 대신 아래 명령을 쓰세요.
+자동 업데이트와 같은 잠금을 써서, 타이머가 컨테이너를 바꾸는 중이면 끝날 때까지 기다렸다가 띄웁니다.
+둘이 겹치면 `The container name "/<id>_note-note-1" is already in use` 같은 이름 충돌이 날 수 있는데, 이 명령은 그렇게 남은 컨테이너도 지우고 띄웁니다(데이터는 볼륨에 있어 안전).
+
+```bash
+./deploy/note-up.sh            # 설정 바꾼 뒤 다시 띄우기
+./deploy/note-up.sh --pull     # 최신 이미지를 받아서 띄우기
+```
+
+이미 `docker compose up -d` 로 충돌이 났다면 `./deploy/note-up.sh` 를 한 번 돌리면 됩니다.
+아래와 이 문서의 다른 곳에 나오는 `docker compose up -d` 도 자동 업데이트를 켰다면 `./deploy/note-up.sh` 로 바꿔 쓰세요.
+
 ### 직접 업데이트
 
 ```bash
 git pull
-docker compose pull && docker compose up -d
+./deploy/note-up.sh --pull     # 자동 업데이트를 안 켰다면 docker compose pull && docker compose up -d 도 됩니다
 ```
 
 ### 예전 버전으로 되돌리기
