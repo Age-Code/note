@@ -41,6 +41,26 @@ def note_row(c: sqlite3.Connection, owner: str, guid: str) -> sqlite3.Row | None
     return c.execute("select usn, data from sync_entities where user_id = ? and kind = 'note' and guid = ?", (owner, guid)).fetchone()
 
 
+def space_permission(c: sqlite3.Connection, owner: str, nb: str | None, user: User) -> str | None:
+    """노트북이 든 스페이스에서 이 사용자가 받는 가장 큰 권한 (스페이스 주인은 full)"""
+    if not nb:
+        return None
+    best: str | None = None
+    for r in c.execute(
+        """
+        select s.owner_id, m.role from space_notebooks sn
+          join spaces s on s.id = sn.space_id
+          left join space_members m on m.space_id = s.id and m.email = ?
+         where sn.owner_id = ? and sn.notebook_guid = ?
+        """,
+        (user.confirmed_email or "\x00", owner, nb),
+    ):
+        role = "full" if r["owner_id"] == user.id else r["role"]
+        if role and (best is None or RANK[role] > RANK[best]):
+            best = role
+    return best
+
+
 def access(c: sqlite3.Connection, owner: str, guid: str, user: User | None) -> str | None:
     """이 사용자의 권한: owner / full / modify / read / None"""
     if user is None or note_row(c, owner, guid) is None:
@@ -59,6 +79,9 @@ def access(c: sqlite3.Connection, owner: str, guid: str, user: User | None) -> s
         ).fetchone()
         if n and (best is None or RANK[n["permission"]] > RANK[best]):
             best = n["permission"]
+        sp = space_permission(c, owner, nb, user)
+        if sp and (best is None or RANK[sp] > RANK[best]):
+            best = sp
     return best
 
 

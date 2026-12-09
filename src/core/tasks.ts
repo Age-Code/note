@@ -71,6 +71,28 @@ export function addDays(t: Timestamp, n: number): Timestamp {
   return d.getTime();
 }
 
+const SYNC_KEYS = new Set(['usn', 'dirty', 'guid', 'created', 'updated']);
+
+/**
+ * 편집 창이 바꾼 칸만 (열 때의 사본 original과 저장할 edited 비교).
+ * 열어 둔 사이 동기화로 바뀐 usn·완료 같은 값을 연 순간의 옛 값으로 덮지 않게, 저장은 이 차이만 넘긴다.
+ */
+export function editPatch<T extends object>(original: T, edited: T): Partial<T> {
+  const out: Partial<T> = {};
+  for (const k of Object.keys(edited) as (keyof T)[]) {
+    if (SYNC_KEYS.has(k as string)) continue;
+    if (JSON.stringify(edited[k] ?? null) !== JSON.stringify(original[k] ?? null)) out[k] = edited[k];
+  }
+  return out;
+}
+
+/** 고치기에 넘긴 값에서 동기화 표시(usn·dirty·guid·created)는 버린다 */
+export function stripSync<T extends object>(patch: Partial<T>): Partial<T> {
+  const out = { ...patch } as Record<string, unknown>;
+  for (const k of ['usn', 'dirty', 'guid', 'created']) delete out[k];
+  return out as Partial<T>;
+}
+
 export function makeTask(init: Partial<Task> = {}, now = Date.now()): Task {
   const t: Task = {
     guid: newGuid(), title: '', description: '', noteGuid: null, due: null, dueAllDay: false, repeat: null, reminders: [],

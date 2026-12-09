@@ -11,7 +11,11 @@ import { DialogProvider, useDialogs, useSafe } from './ui/dialogs';
 import { AuthScreen } from './ui/AuthScreen';
 import type { Account } from './ui/Account';
 import { claimLocalData, clearLocalData, pendingChanges, repo } from './db/repo';
-import { fileApi, openLive, sendNoteApi, shareApi, syncServer } from './db/server';
+import { assignApi, fileApi, mentionApi, openLive, sendNoteApi, shareApi, spacesApi, syncServer } from './db/server';
+import { completionPatch } from './core/tasks';
+import type { Task } from './core/types';
+import { SpacePane } from './ui/SpacePane';
+import type { SpaceSummary } from './core/spaces';
 import { SyncController } from './db/syncController';
 import { authMessage, confirmEmail, finishGoogleWeb, mailAvailable, resendConfirm, signOut, useAuth } from './db/auth';
 import { GOOGLE_ERROR_PARAM } from './core/googleLogin';
@@ -42,7 +46,7 @@ import {
 
 type Theme = 'dark' | 'light';
 /** 노트 목록·에디터 대신 자기 화면을 그리는 보기 */
-const NOTELESS = new Set<View['type']>(['shared', 'tasks', 'calendar', 'home', 'templates', 'files']);
+const NOTELESS = new Set<View['type']>(['shared', 'tasks', 'calendar', 'home', 'templates', 'files', 'space']);
 const load = <T,>(k: string, d: T): T => {
   try {
     const v = localStorage.getItem(`sn.${k}`);
@@ -234,7 +238,7 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
   const [collapsed, setCollapsed] = useStored('collapsed', false);
   const searchRef = useRef<HTMLInputElement>(null);
   const { notes } = useVisibleNotes(view, sort);
-  const { toast } = useDialogs();
+  const { toast, prompt: ask } = useDialogs();
   const safeRun = useSafe();
   const [settingsOpen, setSettingsOpen] = useState(false);
 
@@ -265,6 +269,13 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
   const refreshSharedNbs = () => shareApi.mySharedNotebooks().then((g) => setSharedNbs(new Set(g)), () => undefined);
   useEffect(() => {
     if (user) { void refreshShared(); void refreshSharedNbs(); }
+  }, [user?.userId]);
+  // 스페이스 목록 (사이드바)
+  const [spaces, setSpaces] = useState<SpaceSummary[]>([]);
+  const refreshSpaces = () => spacesApi.list().then(setSpaces, () => undefined);
+  useEffect(() => {
+    if (user) void refreshSpaces();
+    else setSpaces([]);
   }, [user?.userId]);
   const notebookShare = user
     ? {
@@ -499,7 +510,22 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
 
   return (
     <AiProvider>
-    <PlannerProvider openNote={openNote}>
+    <PlannerProvider openNote={openNote} assign={user ? {
+      myId: user.userId,
+      myEmail: user.email,
+      people: async (g) => {
+        const out = new Set<string>();
+        if (g) for (const p of await mentionApi.people(user.userId, g).catch(() => [])) out.add(p.email);
+        for (const s of spaces) for (const m of (await spacesApi.get(s.id).catch(() => null))?.members ?? []) out.add(m.email);
+        out.delete(user.email);
+        return [...out].sort();
+      },
+      notify: async (taskGuid) => {
+        await user.controller.syncNow();
+        const r = await assignApi.notify(taskGuid);
+        return r.notified ? '담당자에게 알림 메일을 보냈습니다.' : r.account ? '담당자를 정했습니다. (메일 서버가 없어 알림 메일은 보내지 않았습니다)' : '담당자를 정했습니다. 그 주소로 가입하면 맡긴 작업이 보입니다.';
+      },
+    } : null}>
     <PlannerBridge target={planner} />
     <div className="flex h-full flex-col bg-app">
     {isDesktop && <TabBar state={tabs} actions={tabActions} />}
@@ -507,13 +533,30 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
       {collapsed ? (
         <SidebarRail setView={setView} onExpand={() => setCollapsed(false)} onNewNote={newNote} onSearch={() => { setCollapsed(false); setTimeout(() => searchRef.current?.focus()); }} />
       ) : (
-        <Sidebar ref={searchRef} view={view} setView={setView} onNewNote={newNote} onNewTask={() => planner.current?.newTask()} onNewEvent={() => planner.current?.newEvent()} onNewFromTemplate={() => setPicker(true)} onDaily={() => void openDaily()} theme={theme} toggleTheme={toggleTheme} account={account} query={query} setQuery={setQuery} onCollapse={() => setCollapsed(true)} notebookShare={notebookShare} onSettings={isDesktop ? () => setSettingsOpen(true) : undefined} />
+        <Sidebar ref={searchRef} view={view} setView={setView} onNewNote={newNote} onNewTask={() => planner.current?.newTask()} onNewEvent={() => planner.current?.newEvent()} onNewFromTemplate={() => setPicker(true)} onDaily={() => void openDaily()} theme={theme} toggleTheme={toggleTheme} account={account} query={query} setQuery={setQuery} onCollapse={() => setCollapsed(true)} notebookShare={notebookShare} onSettings={isDesktop ? () => setSettingsOpen(true) : undefined}
+          spaces={user ? { list: spaces, create: async () => {
+            const name = await ask({ title: '새 스페이스', label: '이름 (예: 우리 팀, 가족 여행)' });
+            if (!name) return;
+            try { const s = await spacesApi.create(name); await refreshSpaces(); setView({ type: 'space', id: s.id }); } catch (e) { toast(e instanceof Error ? e.message : String(e)); }
+          } } : undefined} />
       )}
       <main className="my-2 mr-2 flex min-w-0 flex-1 overflow-hidden rounded-lg bg-panel shadow-pop">
-        {view.type === 'shared' && user ? (
-          <SharedPane api={shareApi} myEmail={user.email} emailConfirmed={user.emailConfirmed} />
+        {view.type === 'space' && user ? (
+          <SpacePane key={view.id} api={spacesApi} shareApi={shareApi} id={view.id} me={user.userId} myEmail={user.email} onOpenMine={openNote}
+            onChanged={() => void refreshSpaces()} onGone={() => setView({ type: 'home' })} beforeAddNotebook={() => user.controller.syncNow().then(() => undefined)} />
+        ) : view.type === 'shared' && user ? (
+          <SharedPane key={view.open ? `${view.open.owner}/${view.open.guid}` : 'list'} api={shareApi} myEmail={user.email} emailConfirmed={user.emailConfirmed} initial={view.open} />
         ) : view.type === 'tasks' ? (
-          <TasksPane />
+          <TasksPane assigned={user ? {
+            myEmail: user.email,
+            load: () => assignApi.assignedToMe(),
+            complete: async (t, done) => {
+              // 반복 작업은 다음 회차 마감을 이 기기 시간대로 계산해 보낸다
+              const p = completionPatch({ due: t.due, dueAllDay: t.dueAllDay, repeat: t.repeat } as Task, done);
+              await assignApi.complete(t.owner, t.guid, done, done && t.repeat && p.due != null ? p.due : null);
+            },
+            openNote: (owner, guid) => setView({ type: 'shared', open: { owner, guid } }),
+          } : undefined} />
         ) : view.type === 'calendar' ? (
           <CalendarPane />
         ) : view.type === 'home' ? (

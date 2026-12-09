@@ -3,7 +3,7 @@ import type { Table } from 'dexie';
 import { db as defaultDb, tableOf, type NoteDB } from './db';
 import type { CalEvent, Guid, Note, Notebook, NoteTemplate, Pref, SavedSearch, Shortcut, Tag, Task } from '../core/types';
 import { DAILY_SOURCE, builtinById, dailySettings, dayStart, findDaily, instantiate, isBuiltin, makePref, templateFromNote, type DailySettings, type PrefKey, PREF_GUIDS } from '../core/templates';
-import { completionPatch, dateLabel, makeEvent, makeTask, normalizeEvent, normalizeTask, timeLabel } from '../core/tasks';
+import { completionPatch, dateLabel, makeEvent, makeTask, normalizeEvent, normalizeTask, stripSync, timeLabel } from '../core/tasks';
 import { newGuid } from '../core/id';
 import { EMPTY_DOC, summarize } from '../core/content';
 import { assertUniqueName, normalizeNoteTitle, validateName, validateTagName, ValidationError } from '../core/validate';
@@ -263,7 +263,7 @@ export function createRepo(db: NoteDB = defaultDb) {
   async function updateTask(guid: Guid, patch: Partial<Task>) {
     const cur = await db.tasks.get(guid);
     if (!cur) return;
-    const next = normalizeTask({ ...cur, ...patch, updated: now(), dirty: true });
+    const next = normalizeTask({ ...cur, ...stripSync(patch), updated: now(), dirty: true });
     await db.tasks.put(next);
   }
   async function setTaskDone(guid: Guid, done: boolean) {
@@ -289,7 +289,7 @@ export function createRepo(db: NoteDB = defaultDb) {
   async function updateEvent(guid: Guid, patch: Partial<CalEvent>) {
     const cur = await db.events.get(guid);
     if (!cur) return;
-    await db.events.put(normalizeEvent({ ...cur, ...patch, updated: now(), dirty: true }));
+    await db.events.put(normalizeEvent({ ...cur, ...stripSync(patch), updated: now(), dirty: true }));
   }
   async function deleteEvent(guid: Guid) {
     const e = await db.events.get(guid);

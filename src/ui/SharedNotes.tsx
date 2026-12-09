@@ -16,13 +16,13 @@ const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 type Sel = { owner: string; guid: string; via?: string };
 const nbKey = (owner: string, guid: string) => `${owner}/${guid}`;
 
-export function SharedPane({ api, myEmail, emailConfirmed = true }: { api: ShareApi; myEmail: string; emailConfirmed?: boolean }) {
+export function SharedPane({ api, myEmail, emailConfirmed = true, initial }: { api: ShareApi; myEmail: string; emailConfirmed?: boolean; initial?: { owner: string; guid: string } }) {
   const { confirm, toast } = useDialogs();
   const [items, setItems] = useState<SharedListItem[] | null>(null);
   const [nbs, setNbs] = useState<SharedNotebookItem[]>([]);
   const [opened, setOpened] = useState<Record<string, SharedNotebookView | null>>({});
   const [error, setError] = useState<string | null>(null);
-  const [selected, setSelected] = useState<Sel | null>(null);
+  const [selected, setSelected] = useState<Sel | null>(initial ?? null);
   const savedTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const openedRef = useRef(opened);
   openedRef.current = opened;
@@ -91,7 +91,7 @@ export function SharedPane({ api, myEmail, emailConfirmed = true }: { api: Share
   };
 
   const inNotebook = selected?.via ? opened[nbKey(selected.owner, selected.via)]?.notes.some((n) => n.guid === selected.guid) : false;
-  const current = selected && (inNotebook || items?.some((i) => i.owner === selected.owner && i.guid === selected.guid));
+  const current = selected && ((initial && selected.owner === initial.owner && selected.guid === initial.guid) || inNotebook || items?.some((i) => i.owner === selected.owner && i.guid === selected.guid));
   const empty = items && items.length === 0 && nbs.length === 0;
   const isSel = (owner: string, guid: string) => owner === selected?.owner && guid === selected?.guid;
 
@@ -204,7 +204,7 @@ export function SharedPane({ api, myEmail, emailConfirmed = true }: { api: Share
   );
 }
 
-function SharedNote({ api, owner, guid, myEmail, onLeft, canLeave = true, onSaved }: { api: ShareApi; owner: string; guid: string; myEmail: string; onLeft(): void; canLeave?: boolean; onSaved?(): void }) {
+export function SharedNote({ api, owner, guid, myEmail, onLeft, canLeave = true, onSaved }: { api: ShareApi; owner: string; guid: string; myEmail: string; onLeft(): void; canLeave?: boolean; onSaved?(): void }) {
   const { confirm, toast } = useDialogs();
   const [data, setData] = useState<{ permission: Role; ownerEmail: string; note: SharedNoteView } | null>(null);
   const [error, setError] = useState<string | null>(null);

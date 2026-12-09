@@ -39,6 +39,18 @@ def _people(c: sqlite3.Connection, owner: str, guid: str) -> list[dict]:
     if nb:
         for r in c.execute("select email, permission from notebook_shares where owner_id = ? and notebook_guid = ?", (owner, nb)):
             out.setdefault(r["email"], r["permission"])
+        # 노트북이 든 스페이스의 주인·멤버
+        for r in c.execute(
+            """
+            select u.email as email, 'full' as permission from space_notebooks sn join spaces s on s.id = sn.space_id join users u on u.id = s.owner_id
+             where sn.owner_id = ? and sn.notebook_guid = ?
+            union all
+            select m.email, m.role from space_notebooks sn join space_members m on m.space_id = sn.space_id
+             where sn.owner_id = ? and sn.notebook_guid = ?
+            """,
+            (owner, nb, owner, nb),
+        ):
+            out.setdefault(r["email"], r["permission"])
     return [{"email": e, "role": role} for e, role in sorted(out.items())]
 
 

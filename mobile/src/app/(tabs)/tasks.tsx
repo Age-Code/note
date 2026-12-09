@@ -10,11 +10,13 @@ import { all, createTask, get, useVersion } from '../../lib/store';
 import { useTheme } from '../../lib/theme';
 import { Empty, Fab, Header } from '../../ui/kit';
 import { SyncBadge } from '../../ui/SyncBadge';
+import { AssignedTasks } from '../../ui/AssignedTasks';
+import { online } from '../../lib/share';
 import { safe } from '../../ui/dialogs';
 import { Chip, newEventScreen, newTaskScreen, openEvent, openTask, s, TaskCheck, TaskRow } from '../../ui/planner';
 
 type Mode = 'tasks' | 'agenda';
-type Filter = 'open' | 'flagged' | 'done';
+type Filter = 'open' | 'flagged' | 'done' | 'assigned';
 const ORDER: DueBucket[] = ['overdue', 'today', 'tomorrow', 'week', 'later', 'none', 'done'];
 
 export default function TasksTab() {
@@ -74,10 +76,13 @@ export default function TasksTab() {
             <Chip label="할 일" on={filter === 'open'} onPress={() => setFilter('open')} />
             <Chip label="플래그" on={filter === 'flagged'} onPress={() => setFilter('flagged')} />
             <Chip label="완료" on={filter === 'done'} onPress={() => setFilter('done')} />
+            {online() ? <Chip label="맡겨진" on={filter === 'assigned'} onPress={() => setFilter('assigned')} /> : null}
           </View>
         ) : null}
       </View>
-      {mode === 'tasks' ? (
+      {mode === 'tasks' && filter === 'assigned' ? (
+        <AssignedTasks />
+      ) : mode === 'tasks' ? (
         <SectionList
           sections={taskSections}
           keyExtractor={(x) => x.guid}

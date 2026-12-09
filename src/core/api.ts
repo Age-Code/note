@@ -2,7 +2,7 @@
  * 자체 서버(server/, FastAPI) 호출. 화면과 무관해서 브라우저와 테스트(Node)에서 같은 코드를 쓴다.
  * 오류는 서버가 준 한국어 문구(detail)와 HTTP 상태를 담은 ApiError로 던진다.
  */
-export type Http = (method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown) => Promise<unknown>;
+export type Http = (method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown) => Promise<unknown>;
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number) {

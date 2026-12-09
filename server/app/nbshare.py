@@ -17,7 +17,7 @@ from pydantic import BaseModel
 from . import db
 from .deps import User, conn, current_user
 from .security import now_ms
-from .sharing import EMAIL_RE, MAX_PEOPLE, NO_PERMISSION, PERSON, is_active, owner_email
+from .sharing import EMAIL_RE, MAX_PEOPLE, NO_PERMISSION, PERSON, RANK, is_active, owner_email, space_permission
 from .sync import bump_usn, check_guid
 
 router = APIRouter(prefix="/api")
@@ -41,7 +41,11 @@ def nb_access(c: sqlite3.Connection, owner: str, nb: str, user: User | None) -> 
     r = c.execute(
         "select permission from notebook_shares where owner_id = ? and notebook_guid = ? and email = ?", (owner, nb, user.confirmed_email)
     ).fetchone()
-    return r["permission"] if r else None
+    best = r["permission"] if r else None
+    sp = space_permission(c, owner, nb, user)
+    if sp and (best is None or RANK[sp] > RANK[best]):
+        best = sp
+    return best
 
 
 def nb_require(c: sqlite3.Connection, owner: str, nb: str, user: User, need: tuple[str, ...]) -> str:

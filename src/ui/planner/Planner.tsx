@@ -2,14 +2,16 @@
  * 작업·일정 창을 어디서든 열 수 있게 하는 컨텍스트 (작업 화면, 캘린더, 노트, 알림 클릭).
  * 작업·일정 편집은 모달 하나로 한다: 고친 내용은 '저장'을 눌러야 들어간다(빈 작업이 남지 않도록).
  */
-import { createContext, useContext, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { parseAssignee } from '../../core/assign';
+import { personLabel } from '../../core/comments';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Bell, CalendarDays, Flag, MapPin, Repeat as RepeatIcon, Trash2, X } from 'lucide-react';
+import { Bell, CalendarDays, Flag, MapPin, Repeat as RepeatIcon, Trash2, UserRound, X } from 'lucide-react';
 import { db } from '../../db/db';
 import { repo } from '../../db/repo';
 import type { CalEvent, Priority, Repeat, Task } from '../../core/types';
 import {
-  addDays, fromInputs, makeEvent, makeTask, normalizeEvent, normalizeTask, PRIORITY_LABEL, REMINDER_OPTIONS, REMINDERS_MAX, REPEAT_LABEL,
+  addDays, editPatch, fromInputs, makeEvent, makeTask, normalizeEvent, normalizeTask, PRIORITY_LABEL, REMINDER_OPTIONS, REMINDERS_MAX, REPEAT_LABEL,
   startOfDay, toDateInput, toTimeInput,
 } from '../../core/tasks';
 import { useDialogs, useSafe } from '../dialogs';
@@ -35,7 +37,17 @@ export function nextHour(now = Date.now()): number {
   return d.getTime() + 3_600_000;
 }
 
-export function PlannerProvider({ children, openNote }: { children: ReactNode; openNote(guid: string): void }) {
+/** 로그인했을 때: 작업 담당자 (사람 찾기·알림) */
+export interface AssignHook {
+  myId: string;
+  myEmail: string;
+  /** 노트를 볼 수 있는 사람 (담당자 후보) */
+  people(noteGuid: string | null): Promise<string[]>;
+  /** 저장한 작업을 서버에 올리고 담당자에게 알림 */
+  notify(taskGuid: string): Promise<string>;
+}
+
+export function PlannerProvider({ children, openNote, assign }: { children: ReactNode; openNote(guid: string): void; assign?: AssignHook | null }) {
   const [req, setReq] = useState<TaskReq | EventReq | null>(null);
   const value: PlannerCtx = {
     openTask: (guid) => setReq({ kind: 'task', guid }),
@@ -47,7 +59,7 @@ export function PlannerProvider({ children, openNote }: { children: ReactNode; o
   return (
     <Ctx.Provider value={value}>
       {children}
-      {req?.kind === 'task' && <TaskDialog req={req} onClose={() => setReq(null)} openNote={(g) => { setReq(null); openNote(g); }} />}
+      {req?.kind === 'task' && <TaskDialog req={req} assign={assign ?? null} onClose={() => setReq(null)} openNote={(g) => { setReq(null); openNote(g); }} />}
       {req?.kind === 'event' && <EventDialog req={req} onClose={() => setReq(null)} openNote={(g) => { setReq(null); openNote(g); }} />}
     </Ctx.Provider>
   );
@@ -127,6 +139,36 @@ function RemindersField({ value, onChange, disabled }: { value: number[]; onChan
   );
 }
 
+/** 담당자: 이메일 입력 + 노트를 볼 수 있는 사람 제안 */
+function AssigneeField({ value, onChange, noteGuid, assign }: { value: string; onChange(v: string): void; noteGuid: string | null; assign: AssignHook | null }) {
+  const [people, setPeople] = useState<string[]>([]);
+  useEffect(() => {
+    let live = true;
+    if (assign) assign.people(noteGuid).then((p) => live && setPeople(p), () => undefined);
+    return () => { live = false; };
+  }, [assign, noteGuid]);
+  return (
+    <>
+      <input
+        type="email"
+        list="sn-assignee-people"
+        aria-label="담당자 이메일"
+        placeholder={assign ? '이메일 (비우면 담당자 없음)' : '로그인하면 맡길 수 있습니다'}
+        disabled={!assign}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className={`${inputCls} min-w-0 flex-1`}
+      />
+      <datalist id="sn-assignee-people">{people.map((p) => <option key={p} value={p} />)}</datalist>
+      {assign && value.trim().toLowerCase() !== assign.myEmail.toLowerCase() && (
+        <button type="button" className={chipCls(false)} onClick={() => onChange(assign.myEmail)}>나</button>
+      )}
+      {value && <button type="button" onClick={() => onChange('')} className="text-[12px] text-ink-3 hover:text-ink">지우기</button>}
+      <span className="w-full text-[11px] leading-4 text-ink-3">담당자는 '작업 → 나에게 맡겨진 작업'에서 보고 끝냄 표시를 할 수 있습니다. 노트를 공유해야 노트도 열 수 있습니다.</span>
+    </>
+  );
+}
+
 /** 노트 고르기 (최근 고친 순) */
 function NotePicker({ value, onChange }: { value: string | null; onChange(g: string | null): void }) {
   const notes = useLiveQuery(() => db.notes.filter((n) => n.active).toArray(), []) ?? [];
@@ -141,29 +183,40 @@ function NotePicker({ value, onChange }: { value: string | null; onChange(g: str
 
 // ── 작업 ──
 
-function TaskDialog({ req, onClose, openNote }: { req: TaskReq; onClose(): void; openNote(g: string): void }) {
+function TaskDialog({ req, onClose, openNote, assign }: { req: TaskReq; onClose(): void; openNote(g: string): void; assign: AssignHook | null }) {
   const stored = useLiveQuery(async () => (req.guid ? ((await db.tasks.get(req.guid)) ?? null) : null), [req.guid]);
   if (req.guid && stored === undefined) return null;
   if (req.guid && !stored) return null;
-  return <TaskForm initial={stored ?? makeTask(req.init)} isNew={!stored} onClose={onClose} openNote={openNote} />;
+  return <TaskForm initial={stored ?? makeTask(req.init)} isNew={!stored} onClose={onClose} openNote={openNote} assign={assign} />;
 }
 
-function TaskForm({ initial, isNew, onClose, openNote }: { initial: Task; isNew: boolean; onClose(): void; openNote(g: string): void }) {
+function TaskForm({ initial, isNew, onClose, openNote, assign }: { initial: Task; isNew: boolean; onClose(): void; openNote(g: string): void; assign: AssignHook | null }) {
   const [t, setT] = useState(initial);
+  const [who, setWho] = useState(initial.assignee?.email ?? '');
+  const { toast } = useDialogs();
   const set = (p: Partial<Task>) => setT((x) => ({ ...x, ...p }));
   const safe = useSafe();
   const { confirm } = useDialogs();
   const hasDue = t.due != null;
 
   const save = async () => {
+    let assignee: Task['assignee'] = null;
+    try {
+      assignee = parseAssignee(who, who.trim().toLowerCase() === initial.assignee?.email ? initial.assignee?.name : personLabel(who.trim()));
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e));
+      return;
+    }
+    const changedTo = assignee && assignee.email !== initial.assignee?.email && assignee.email !== assign?.myEmail.toLowerCase() ? assignee.email : null;
     const ok = await safe(async () => {
-      const clean = normalizeTask({ ...t, title: t.title.trim() || '제목 없는 작업' });
+      const clean = normalizeTask({ ...t, assignee, title: t.title.trim() || '제목 없는 작업' });
       if (isNew) await repo.createTask(clean);
-      else await repo.updateTask(clean.guid, clean);
+      else await repo.updateTask(clean.guid, editPatch(initial, clean));
       return true;
     });
     if (ok) {
       if (t.reminders.length) void askNotificationPermission();
+      if (changedTo && assign) void assign.notify(t.guid).then(toast, (e) => toast(e instanceof Error ? e.message : String(e)));
       onClose();
     }
   };
@@ -255,6 +308,11 @@ function TaskForm({ initial, isNew, onClose, openNote }: { initial: Task; isNew:
         <NotePicker value={t.noteGuid} onChange={(noteGuid) => set({ noteGuid })} />
         {t.noteGuid && <button type="button" onClick={() => openNote(t.noteGuid!)} className="text-[12px] text-link hover:underline">노트 열기</button>}
       </Row>
+      {(assign || initial.assignee) && (
+        <Row icon={<UserRound size={16} />} label="담당자">
+          <AssigneeField value={who} onChange={setWho} noteGuid={t.noteGuid} assign={assign} />
+        </Row>
+      )}
     </Shell>
   );
 }
@@ -278,7 +336,7 @@ function EventForm({ initial, isNew, onClose, openNote }: { initial: CalEvent; i
   const persist = async () => {
     const clean = normalizeEvent({ ...e, title: e.title.trim() || '제목 없는 일정' });
     if (isNew) await repo.createEvent(clean);
-    else await repo.updateEvent(clean.guid, clean);
+    else await repo.updateEvent(clean.guid, editPatch(initial, clean));
     return clean;
   };
   const save = async () => {

@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { keyLabel } from '../desktop/platform';
 import { useState, type ReactNode, forwardRef } from 'react';
-import { ArrowDownUp, BookOpen, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, FileText, Hash, House, Layers, LayoutTemplate, Moon, Paperclip, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, Star, Sun, Trash2, Users, X } from 'lucide-react';
+import { ArrowDownUp, Boxes, BookOpen, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, FileText, Hash, House, Layers, LayoutTemplate, Moon, Paperclip, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, Star, Sun, Trash2, Users, X } from 'lucide-react';
 import { db } from '../db/db';
 import { repo } from '../db/repo';
 import type { Notebook, Shortcut, Tag } from '../core/types';
@@ -32,9 +32,11 @@ interface Props {
   notebookShare?: { isShared(guid: string): boolean; open(nb: Notebook): void };
   /** 데스크톱: 설정 창 열기 */
   onSettings?(): void;
+  /** 로그인했을 때만: 스페이스 목록과 만들기 */
+  spaces?: { list: { id: string; name: string }[]; create(): void };
 }
 
-export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ view, setView, onNewNote, onNewTask, onNewEvent, onNewFromTemplate, onDaily, theme, toggleTheme, query, setQuery, onCollapse, account, notebookShare, onSettings }, searchRef) {
+export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ view, setView, onNewNote, onNewTask, onNewEvent, onNewFromTemplate, onDaily, theme, toggleTheme, query, setQuery, onCollapse, account, notebookShare, onSettings, spaces }, searchRef) {
   const notebooks = useLiveQuery(() => db.notebooks.orderBy('name').toArray(), []) ?? [];
   const tags = useLiveQuery(() => db.tags.orderBy('name').toArray(), []) ?? [];
   const searches = useLiveQuery(() => db.searches.orderBy('name').toArray(), []) ?? [];
@@ -237,6 +239,14 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
         <Group title="태그" icon={<Hash size={16} />} onAdd={async () => { const n = await prompt({ title: '새 태그', label: '이름 (쉼표 불가)' }); if (n) safe(() => repo.createTag(n)); }}>
           {tags.length === 0 ? <p className="px-2 py-1 pl-8 text-[12px] text-ink-3">태그가 없습니다</p> : renderTags(null, 1)}
         </Group>
+
+        {spaces && (
+          <Group title="스페이스" icon={<Boxes size={16} />} onAdd={spaces.create}>
+            {spaces.list.length === 0
+              ? <p className="px-2 py-1 pl-8 text-[12px] text-ink-3">+ 를 눌러 같이 쓰는 공간 만들기</p>
+              : spaces.list.map((s) => <NavItem key={s.id} depth={1} label={s.name} active={isActive({ type: 'space', id: s.id })} onClick={() => setView({ type: 'space', id: s.id })} />)}
+          </Group>
+        )}
 
         {searches.length > 0 && (
           <Group title="저장된 검색" icon={<Search size={16} />}>

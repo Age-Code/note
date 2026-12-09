@@ -9,7 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 
-from . import ai, auth, calfeed, clip, comments, db, files, google, live, mailer, mentions, nbshare, semantic, sendnote, twofa, sharing, sync, versions
+from . import ai, assign, auth, calfeed, clip, comments, db, files, google, live, mailer, mentions, nbshare, semantic, sendnote, spaces, twofa, sharing, sync, versions
 from .config import Settings, load
 
 log = logging.getLogger("note")
@@ -105,6 +105,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(twofa.router)
     app.include_router(sendnote.router)
     app.include_router(semantic.router)
+    app.include_router(spaces.router)
+    app.include_router(assign.router)
 
     @app.api_route("/api/{rest:path}", methods=["GET", "POST", "PUT", "DELETE", "PATCH"])
     def _unknown_api(rest: str):
