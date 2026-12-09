@@ -196,7 +196,7 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
           </div>
 
           <div className="mt-4 flex flex-col gap-px">
-            <Group title="노트북" icon={<BookOpen size={16} />} onAdd={newNotebook}>
+            <Group title="노트북" icon={<BookOpen size={16} />} onAdd={newNotebook} onOpen={() => setView({ type: 'notebooks' })}>
               {[...stacks.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([stack, nbs]) => (
                 <div key={stack}>
                   <NavItem depth={1} icon={<Layers size={14} />} label={stack} active={isActive({ type: 'stack', name: stack })} onClick={() => setView({ type: 'stack', name: stack })} />
@@ -209,7 +209,7 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
                 <NavItem key={nb.guid} depth={1} icon={notebookShare?.isShared(nb.guid) ? <Users size={13} aria-label="공유 중" /> : undefined} label={nb.name + (nb.isDefault ? ' (기본)' : '')} count={counts?.byNb.get(nb.guid)} active={isActive({ type: 'notebook', guid: nb.guid })} onClick={() => setView({ type: 'notebook', guid: nb.guid })} menu={notebookMenu(nb)} />
               ))}
             </Group>
-            <Group title="태그" icon={<Hash size={16} />} onAdd={newTag} defaultOpen={false}>
+            <Group title="태그" icon={<Hash size={16} />} onAdd={newTag} onOpen={() => setView({ type: 'tags' })} defaultOpen={false}>
               {tags.length === 0 ? <p className="py-1 pl-9 text-[12px] text-ink-3">태그가 없습니다</p> : renderTags(null, 1)}
             </Group>
             {account.kind === 'user' && <NavItem icon={<Users size={16} />} label="나와 공유됨" active={isActive({ type: 'shared' })} onClick={() => setView({ type: 'shared' })} />}
@@ -273,7 +273,7 @@ function SectionTitle({ icon, label }: { icon: ReactNode; label: string }) {
   );
 }
 
-function Group({ title, icon, children, onAdd, defaultOpen = true }: { title: string; icon: ReactNode; children: ReactNode; onAdd?: () => void; defaultOpen?: boolean }) {
+function Group({ title, icon, children, onAdd, onOpen, defaultOpen = true }: { title: string; icon: ReactNode; children: ReactNode; onAdd?: () => void; onOpen?: () => void; defaultOpen?: boolean }) {
   const [open, setOpen] = useState(() => {
     const v = localStorage.getItem(`sn.group.${title}`);
     return v == null ? defaultOpen : v === '1';
@@ -282,11 +282,24 @@ function Group({ title, icon, children, onAdd, defaultOpen = true }: { title: st
   return (
     <div>
       <div className="group flex h-[31px] items-center rounded-md pr-1 hover:bg-surface/60">
-        <button onClick={toggle} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-2.5 px-2 text-left text-[14px] text-ink">
-          <span className="text-ink-2">{icon}</span>
-          <span className="flex-1 truncate">{title}</span>
-          <span className="text-ink-3 opacity-0 group-hover:opacity-100">{open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</span>
-        </button>
+        {onOpen ? (
+          // Evernote처럼: 아이콘 자리의 화살표 = 펼침/접힘, 이름 = 그 화면(노트북·태그 모두 보기)으로
+          <>
+            <button onClick={toggle} aria-expanded={open} aria-label={open ? `${title} 접기` : `${title} 펼치기`} className="relative ml-2 flex h-6 w-5 shrink-0 items-center justify-center text-ink-2">
+              <span className="group-hover:opacity-0">{icon}</span>
+              <span className="absolute inset-0 flex items-center justify-center text-ink-3 opacity-0 group-hover:opacity-100">{open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</span>
+            </button>
+            <button onClick={onOpen} title={`${title} 모두 보기`} className="flex min-w-0 flex-1 items-center px-2.5 text-left text-[14px] text-ink">
+              <span className="flex-1 truncate">{title}</span>
+            </button>
+          </>
+        ) : (
+          <button onClick={toggle} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-2.5 px-2 text-left text-[14px] text-ink">
+            <span className="text-ink-2">{icon}</span>
+            <span className="flex-1 truncate">{title}</span>
+            <span className="text-ink-3 opacity-0 group-hover:opacity-100">{open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</span>
+          </button>
+        )}
         {onAdd && (
           <button onClick={onAdd} aria-label={`새 ${title}`} title={`새 ${title}`} className="flex h-6 w-6 items-center justify-center rounded text-ink-2 opacity-0 hover:text-ink group-hover:opacity-100 focus:opacity-100">
             <Plus size={14} />

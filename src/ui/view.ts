@@ -13,7 +13,9 @@ export type View =
   | { type: 'home' }
   | { type: 'templates' }
   | { type: 'files' }
-  | { type: 'space'; id: string };
+  | { type: 'space'; id: string }
+  | { type: 'notebooks' }
+  | { type: 'tags' };
 
 export type SortKey = 'updated' | 'created' | 'title';
 export type ListMode = 'snippets' | 'cards';
