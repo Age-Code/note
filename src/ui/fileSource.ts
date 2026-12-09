@@ -3,7 +3,7 @@
  * 공유받은 노트·링크로 연 노트는 서버에서 바로 읽고 올린다(이 기기에 남기지 않음).
  */
 import type { FileApi, FileScope } from '../core/fileApi';
-import { md5Bytes } from '../core/files';
+import { blobSafeMime, md5Bytes } from '../core/files';
 import { fetchMyFile, storeFile } from '../db/files';
 
 export interface FileData {
@@ -19,20 +19,34 @@ export interface FileSource {
   add?(data: ArrayBuffer, mime: string): Promise<string>;
 }
 
+const SVG = 'image/svg+xml';
+
+/** SVG는 data: 주소로: 새 탭에서 열려도 이 앱과 다른(빈) 출처라 로그인 정보에 닿지 못한다 */
+function svgDataUrl(data: ArrayBuffer): string {
+  const bytes = new Uint8Array(data);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return `data:${SVG};base64,${btoa(bin)}`;
+}
+
 function withUrls(read: (hash: string) => Promise<FileData | null>, add?: FileSource['add']): FileSource {
   const urls = new Map<string, Promise<string | null>>();
   return {
     read,
     add,
     url(hash, mime) {
-      let p = urls.get(hash);
-      if (!p) {
-        p = read(hash).then((f) => (f ? URL.createObjectURL(new Blob([f.data], { type: mime || f.mime })) : null));
-        // 실패(오프라인 등)는 기억하지 않아 다음에 다시 시도한다
-        p.then((u) => { if (!u) urls.delete(hash); }, () => urls.delete(hash));
-        urls.set(hash, p);
-      }
-      return p;
+      // 형식마다 따로 만든다: 같은 파일을 다른 형식으로 적은 노드가 있어도 서로의 주소를 쓰지 않게
+      return read(hash).then((f) => {
+        if (!f) return null;
+        const type = blobSafeMime(mime || f.mime);
+        const key = `${hash}|${type}`;
+        let p = urls.get(key);
+        if (!p) {
+          p = Promise.resolve(type === SVG ? svgDataUrl(f.data) : URL.createObjectURL(new Blob([f.data], { type })));
+          urls.set(key, p);
+        }
+        return p;
+      });
     },
   };
 }

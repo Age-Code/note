@@ -89,6 +89,9 @@ def current_user(user: User | None = Depends(optional_user)) -> User:
     return user
 
 
+ALL_LIMITERS: list["RateLimiter"] = []
+
+
 class RateLimiter:
     """창(window) 안에서 같은 키로 limit번을 넘으면 막는다. 프로세스 하나 기준(메모리)."""
 
@@ -96,6 +99,7 @@ class RateLimiter:
         self.limit, self.window = limit, window_s
         self.hits: dict[str, deque[float]] = defaultdict(deque)
         self.lock = threading.Lock()
+        ALL_LIMITERS.append(self)
 
     def _trim(self, q: deque[float], t: float) -> None:
         while q and q[0] <= t - self.window:
@@ -127,5 +131,12 @@ class RateLimiter:
 
 
 def client_ip(request: Request) -> str:
-    # 리버스 프록시(Caddy·Cloudflare Tunnel) 뒤라면 uvicorn --proxy-headers로 실제 주소가 들어온다
+    # Cloudflare Tunnel 뒤: NOTE_CLIENT_IP_HEADER=CF-Connecting-IP 로 실제 주소를 읽는다.
+    # (터널은 Pi 안에서 접속하므로 그대로 두면 모든 사람이 같은 IP로 보여, 한 사람이 로그인을 틀려도 모두가 막힌다)
+    s = getattr(request.app.state, "settings", None)
+    if s is not None and s.client_ip_header:
+        v = request.headers.get(s.client_ip_header, "").split(",")[0].strip()
+        if v:
+            return v[:64]
+    # 리버스 프록시(Caddy 등) 뒤라면 uvicorn --proxy-headers로 실제 주소가 들어온다
     return request.client.host if request.client else "?"

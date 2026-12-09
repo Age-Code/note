@@ -19,6 +19,8 @@ def configured(s: Settings) -> bool:
 
 
 def send(s: Settings, to: str, subject: str, body: str) -> None:
+    # 제목에는 노트 제목처럼 남이 정한 글이 들어간다. 줄바꿈이 있으면 머리글이 깨지거나(메일 머리글 끼워 넣기) 오류가 나므로 공백으로
+    subject = " ".join(subject.splitlines())[:200]
     if s.mail_outbox:
         with _lock, open(s.mail_outbox, "a", encoding="utf-8") as f:
             f.write(json.dumps({"to": to, "subject": subject, "body": body}, ensure_ascii=False) + "\n")

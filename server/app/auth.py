@@ -31,7 +31,9 @@ signup_ip = RateLimiter(10, 60 * 60)
 
 
 def reset_limits() -> None:
-    for r in (login_ip, login_email, mail_limit, signup_ip):
+    from .deps import ALL_LIMITERS
+
+    for r in ALL_LIMITERS:
         r.reset()
 
 

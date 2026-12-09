@@ -14,12 +14,67 @@ from .config import Settings, load
 
 log = logging.getLogger("note")
 
+# 화면(웹 앱)에 붙이는 콘텐츠 보안 정책. 스크립트는 이 서버의 파일만 돌게 해서, 노트·댓글 속에 무엇이 들어와도
+# 남의 스크립트가 로그인 정보(localStorage)를 읽지 못하게 한다. 노트 속 바깥 그림(https)은 그대로 보인다.
+CSP = "; ".join([
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob: https: http:",
+    "media-src 'self' data: blob:",
+    "font-src 'self' data:",
+    "connect-src 'self'",
+    "frame-src 'self' blob:",
+    # 첨부 PDF를 새 탭에서 열 때(blob: 문서는 이 정책을 물려받는다) 브라우저의 PDF 보기가 막히지 않게
+    "object-src 'self' blob:",
+    "worker-src 'self' blob:",
+    "base-uri 'none'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+])
+
+
+class SecurityHeaders:
+    """모든 응답에 보안 머리글을 붙인다 (순수 ASGI라 실시간 알림 스트림도 그대로 흐른다)."""
+
+    def __init__(self, app, hsts: bool):
+        self.app, self.hsts = app, hsts
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        is_api = scope.get("path", "").startswith("/api/")
+
+        async def wrapped(message):
+            if message["type"] == "http.response.start":
+                headers = list(message.get("headers", []))
+                have = {k.lower() for k, _ in headers}
+
+                def add(k: bytes, v: str) -> None:
+                    if k not in have:
+                        headers.append((k, v.encode()))
+
+                add(b"x-content-type-options", "nosniff")
+                # 공유 링크(?share=…)·재설정 링크 토큰이 주소에 있으므로 다른 사이트로 주소를 넘기지 않는다
+                add(b"referrer-policy", "no-referrer")
+                add(b"x-frame-options", "DENY")
+                add(b"permissions-policy", "camera=(self), microphone=(self), geolocation=(), payment=(), usb=()")
+                if not is_api:
+                    add(b"content-security-policy", CSP)
+                if self.hsts:
+                    add(b"strict-transport-security", "max-age=31536000")
+                message["headers"] = headers
+            await send(message)
+
+        await self.app(scope, receive, wrapped)
+
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     s = settings or load()
     db.init(s.database)
     app = FastAPI(title="note server", docs_url="/api/docs", openapi_url="/api/openapi.json", redoc_url=None)
     app.state.settings = s
+    app.add_middleware(SecurityHeaders, hsts=s.public_url.startswith("https://"))
 
     if s.cors_origins:
         app.add_middleware(

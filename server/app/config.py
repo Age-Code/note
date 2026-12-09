@@ -29,6 +29,10 @@ class Settings:
     cors_origins: tuple[str, ...] = field(
         default_factory=lambda: tuple(o.strip() for o in os.environ.get("NOTE_CORS_ORIGINS", "").split(",") if o.strip())
     )
+    # 실제 접속 IP를 담은 머리글. Cloudflare Tunnel 뒤면 CF-Connecting-IP (Cloudflare가 매번 새로 채워 위조할 수 없음).
+    # 비우면 uvicorn --proxy-headers(FORWARDED_ALLOW_IPS)가 정한 주소를 쓴다. 서버 포트가 터널 밖에 열려 있으면 위조될 수 있으니
+    # 이 값을 쓸 때는 8000 포트를 127.0.0.1에만 열어 두세요.
+    client_ip_header: str = field(default_factory=lambda: os.environ.get("NOTE_CLIENT_IP_HEADER", "").strip().lower())
     # 로그인·메일 요청 횟수 제한 (테스트에서만 끈다)
     rate_limit: bool = field(default_factory=lambda: _bool("NOTE_RATE_LIMIT", True))
     # 첨부 파일을 둘 폴더. 비우면 DB 파일 옆의 files/ (Docker에서는 /data/files)

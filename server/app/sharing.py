@@ -15,12 +15,12 @@ import secrets
 import sqlite3
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
 from . import db, history
 from .config import Settings
-from .deps import User, conn, current_user, lenient_user, settings
+from .deps import RateLimiter, User, client_ip, conn, current_user, lenient_user, settings
 from .security import now_ms
 from .sync import MAX_ENTITY_BYTES, bump_usn, check_guid
 
@@ -288,6 +288,14 @@ def shared_save(owner: str, guid: str, body: SaveIn, user: User = Depends(curren
 
 LINK_GONE = "링크가 없거나 공유가 꺼졌습니다."
 
+# 로그인 없이 링크로 고치기·첨부 올리기: 링크만 알면 누구나 하므로 IP마다 횟수를 둔다 (주인의 디스크를 채우지 못하게)
+public_writes = RateLimiter(300, 15 * 60)
+
+
+def limit_public_write(request: Request, s: Settings) -> None:
+    if s.rate_limit:
+        public_writes.check(f"public:{client_ip(request)}")
+
 
 @router.get("/public/{token}")
 def public_get(token: str, c: sqlite3.Connection = Depends(conn)):
@@ -302,7 +310,8 @@ def public_get(token: str, c: sqlite3.Connection = Depends(conn)):
 
 
 @router.put("/public/{token}")
-def public_save(token: str, body: SaveIn, user: User | None = Depends(lenient_user), c: sqlite3.Connection = Depends(conn), s: Settings = Depends(settings)):
+def public_save(token: str, body: SaveIn, request: Request, user: User | None = Depends(lenient_user), c: sqlite3.Connection = Depends(conn), s: Settings = Depends(settings)):
+    limit_public_write(request, s)
     with db.write(c):
         link = c.execute("select owner_id, note_guid, permission from note_links where token = ?", (token,)).fetchone()
         if link is None:

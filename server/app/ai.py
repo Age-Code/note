@@ -165,10 +165,17 @@ def used_today(c: sqlite3.Connection, user_id: str) -> int:
     return row["count"] if row else 0
 
 
+NEED_CONFIRMED = "이메일을 확인한 계정만 AI를 쓸 수 있습니다. 확인 메일의 링크를 열거나 관리자에게 확인 처리를 부탁하세요."
+
+
 def _spend(c: sqlite3.Connection, s: Settings, user_id: str) -> None:
-    """하루 한도를 넘었으면 429, 아니면 한 번 센다"""
+    """하루 한도를 넘었으면 429, 아니면 한 번 센다.
+    AI는 서버 주인의 키로 요금이 나가므로, 아무 주소로나 가입한 계정(이메일 미확인)은 쓰지 못하게 한다."""
     day = _today()
     with db.write(c):
+        row = c.execute("select email_confirmed_at from users where id = ?", (user_id,)).fetchone()
+        if row is None or row["email_confirmed_at"] is None:
+            raise HTTPException(403, NEED_CONFIRMED)
         n = used_today(c, user_id)
         if s.ai_daily_limit and n >= s.ai_daily_limit:
             raise HTTPException(429, f"오늘 AI를 {s.ai_daily_limit}번 다 썼습니다. 내일 다시 쓸 수 있습니다.")

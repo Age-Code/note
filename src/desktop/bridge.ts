@@ -90,8 +90,16 @@ export async function saveFileAs(name: string, blob: Blob): Promise<boolean> {
   return true;
 }
 
-/** 첨부를 기본 앱으로 열기: 앱 캐시 폴더에 임시로 쓰고 연다 */
+/** 열면 바로 프로그램으로 실행되는 파일 형식. 공유받은 노트의 첨부는 남이 넣은 것일 수 있다. */
+const RUNNABLE = /\.(exe|msi|msix|appx|bat|cmd|com|scr|pif|cpl|ps1|psm1|vbs|vbe|js|jse|wsf|wsh|hta|lnk|url|reg|inf|jar|dll|sh|bash|zsh|command|tool|app|pkg|mpkg|dmg|scpt|workflow|terminal|webloc|desktop|appimage|deb|rpm|run|iso|img|vhd|vhdx)$/i;
+export const isRunnableFile = (name: string) => RUNNABLE.test(name.trim().replace(/[.\s]+$/, ''));
+
+/** 첨부를 기본 앱으로 열기: 앱 캐시 폴더에 임시로 쓰고 연다. 실행 파일은 열지 않고 저장 위치만 묻는다. */
 export async function openWithDefaultApp(name: string, blob: Blob) {
+  if (isRunnableFile(name)) {
+    await saveFileAs(name, blob);
+    return;
+  }
   const { appCacheDir, join } = await import('@tauri-apps/api/path');
   const { mkdir, writeFile, BaseDirectory } = await import('@tauri-apps/plugin-fs');
   const dir = `open/${Date.now().toString(36)}`;
