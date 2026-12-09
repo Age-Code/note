@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 ALL_KINDS = ("note", "notebook", "tag", "search", "task", "event", "template", "pref")
 
 SCHEMA = """
@@ -208,6 +208,41 @@ create table if not exists cal_feeds (
 );
 
 -- 의미 검색(임베딩을 쓸 때): 노트마다 벡터 하나. digest가 바뀌면 다시 만든다
+-- 스페이스 (spaces.py): 여러 사람이 같이 쓰는 공간. 넣은 노트북은 멤버 모두에게 멤버 권한으로 열린다
+create table if not exists spaces (
+  id text primary key,
+  owner_id text not null references users (id) on delete cascade,
+  name text not null,
+  description text not null default '',
+  created_at integer not null,
+  updated_at integer not null
+);
+create table if not exists space_members (
+  space_id text not null references spaces (id) on delete cascade,
+  email text not null,
+  role text not null check (role in ('read', 'modify', 'full')),
+  invited_by text,
+  created_at integer not null,
+  primary key (space_id, email)
+);
+create index if not exists space_members_email on space_members (email);
+create table if not exists space_notebooks (
+  space_id text not null references spaces (id) on delete cascade,
+  owner_id text not null references users (id) on delete cascade,
+  notebook_guid text not null,
+  added_by text,
+  created_at integer not null,
+  primary key (space_id, owner_id, notebook_guid)
+);
+create index if not exists space_notebooks_nb on space_notebooks (owner_id, notebook_guid);
+create table if not exists space_pins (
+  space_id text not null references spaces (id) on delete cascade,
+  owner_id text not null references users (id) on delete cascade,
+  note_guid text not null,
+  created_at integer not null,
+  primary key (space_id, owner_id, note_guid)
+);
+
 create table if not exists note_vectors (
   user_id text not null references users (id) on delete cascade,
   guid text not null,

@@ -2,6 +2,8 @@
  * 자체 서버 연결. 기본은 화면과 같은 주소(서버가 화면도 내줌)이고, 다른 주소면 .env.local의 VITE_API_URL로 정한다.
  * 서버가 없으면(정적 호스팅·개발 중 서버 미실행) 로그인 없이 이 브라우저에만 저장하는 모드로 동작한다.
  */
+import { SpacesApi } from '../core/spaces';
+import { AssignApi } from '../core/assign';
 import { AiApi } from '../core/ai';
 import { ApiError, createBinHttp, createHttp, type HttpOptions } from '../core/api';
 import { CommentApi, MentionApi } from '../core/comments';
@@ -109,6 +111,8 @@ export const historyApi = new HistoryApi(http);
 export const commentApi = new CommentApi(http);
 export const mentionApi = new MentionApi(http);
 export const sendNoteApi = new SendNoteApi(http);
+export const spacesApi = new SpacesApi(http);
+export const assignApi = new AssignApi(http);
 export const semanticApi = new SemanticApi(http);
 export const calFeedApi = new CalFeedApi(http);
 export const fileApi = new FileApi(http, createBinHttp(httpOptions));

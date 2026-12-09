@@ -6,13 +6,14 @@ export type View =
   | { type: 'stack'; name: string }
   | { type: 'tag'; guid: Guid }
   | { type: 'trash' }
-  | { type: 'shared' }
+  | { type: 'shared'; open?: { owner: string; guid: Guid } }
   | { type: 'search'; query: string; savedGuid?: Guid }
   | { type: 'tasks' }
   | { type: 'calendar' }
   | { type: 'home' }
   | { type: 'templates' }
-  | { type: 'files' };
+  | { type: 'files' }
+  | { type: 'space'; id: string };
 
 export type SortKey = 'updated' | 'created' | 'title';
 export type ListMode = 'snippets' | 'cards';

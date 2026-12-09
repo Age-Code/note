@@ -1,6 +1,7 @@
 /**
  * 작업·일정 공용 조각 (모바일). 규칙은 웹과 같은 @core/tasks.
  */
+import { assigneeLabel } from '@core/assign';
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
@@ -42,12 +43,13 @@ export function TaskRow({ task, showNote = true }: { task: Task; showNote?: bool
       <View style={{ paddingTop: 1 }}><TaskCheck task={task} /></View>
       <View style={{ flex: 1, gap: 3 }}>
         <Text style={[s.title, { color: done ? t.ink3 : t.ink, textDecorationLine: done ? 'line-through' : 'none' }]} numberOfLines={2}>{task.title || '제목 없는 작업'}</Text>
-        {task.due != null || note || task.repeat || task.reminders.length ? (
+        {task.due != null || note || task.repeat || task.reminders.length || task.assignee ? (
           <View style={s.meta}>
             {task.due != null ? <Text style={[s.metaText, { color: b === 'overdue' ? t.danger : b === 'today' ? t.task : t.ink2, fontWeight: b === 'overdue' || b === 'today' ? '600' : '400' }]}>{dueLabel(task)}</Text> : null}
             {task.repeat ? <Repeat size={12} color={t.ink3} /> : null}
             {task.reminders.length ? <Bell size={12} color={t.ink3} /> : null}
             {note ? <Text style={[s.metaText, { color: t.ink3, flexShrink: 1 }]} numberOfLines={1}>· {note.title || '제목 없음'}</Text> : null}
+            {task.assignee ? <Text style={[s.metaText, { color: t.ink2 }]} numberOfLines={1}>· 👤 {assigneeLabel(task.assignee)}</Text> : null}
           </View>
         ) : null}
       </View>

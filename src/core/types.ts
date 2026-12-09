@@ -112,6 +112,8 @@ export interface Task extends SyncFields {
   flagged: boolean;
   priority: Priority | null;
   completed: Timestamp | null;
+  /** 담당자 (이메일 + 표시 이름). 담당자는 서버에서 '나에게 맡겨진 작업'으로 보고 끝냄 표시를 한다 */
+  assignee?: { email: string; name?: string } | null;
   /** 노트 안 순서 */
   order: number;
   created: Timestamp;

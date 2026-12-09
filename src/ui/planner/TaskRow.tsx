@@ -1,4 +1,5 @@
-import { Bell, Flag, Repeat as RepeatIcon, FileText } from 'lucide-react';
+import { Bell, Flag, Repeat as RepeatIcon, FileText, UserRound } from 'lucide-react';
+import { assigneeLabel } from '../../core/assign';
 import type { Task } from '../../core/types';
 import { dueBucket, dueLabel, PRIORITY_LABEL } from '../../core/tasks';
 import { repo } from '../../db/repo';
@@ -47,6 +48,7 @@ export function TaskRow({ task, noteTitle, showNote = true, compact = false }: {
           {task.repeat && <RepeatIcon size={12} aria-label="반복" />}
           {task.reminders.length > 0 && <Bell size={12} aria-label="알림" />}
           {task.priority && <span>우선순위 {PRIORITY_LABEL[task.priority]}</span>}
+          {task.assignee && <span className="flex items-center gap-1" title={task.assignee.email}><UserRound size={12} /> {assigneeLabel(task.assignee)}</span>}
           {showNote && noteTitle != null && (
             <button
               onClick={(e) => { e.stopPropagation(); if (task.noteGuid) planner?.openNote(task.noteGuid); }}

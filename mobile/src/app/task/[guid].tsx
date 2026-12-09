@@ -10,7 +10,11 @@ import { useTheme } from '../../lib/theme';
 import { remindersChanged } from '../../lib/notify';
 import { Header, IconBtn } from '../../ui/kit';
 import { Button } from '../../ui/form';
-import { confirm, safe } from '../../ui/dialogs';
+import { confirm, safe, toast } from '../../ui/dialogs';
+import { parseAssignee } from '@core/assign';
+import { personLabel } from '@core/comments';
+import { authMessage, getSession, sync } from '../../lib/server';
+import { assignApi, online } from '../../lib/share';
 import { Chip, FormRow, s } from '../../ui/planner';
 
 export default function TaskScreen() {
@@ -24,6 +28,8 @@ export default function TaskScreen() {
   const hasDue = x.due != null;
   const today = startOfDay(Date.now());
   const note = x.noteGuid ? get('note', x.noteGuid) : undefined;
+  const me = getSession()?.user;
+  const [who, setWho] = useState(x.assignee?.email ?? '');
 
   const setDue = (day: number | null, allDay = x.dueAllDay || x.due == null) => {
     if (day == null) return set({ due: null });
@@ -32,14 +38,27 @@ export default function TaskScreen() {
     set({ due: at, dueAllDay: allDay });
   };
   const save = () => {
+    let assignee: Task['assignee'] = null;
+    try {
+      assignee = parseAssignee(who, who.trim().toLowerCase() === stored?.assignee?.email ? stored?.assignee?.name : personLabel(who.trim()));
+    } catch (e) {
+      return toast(e instanceof Error ? e.message : String(e));
+    }
+    const notifyTo = assignee && assignee.email !== stored?.assignee?.email && assignee.email !== me?.email.toLowerCase();
     const ok = safe(() => {
-      const clean = { ...x, title: x.title.trim() || '제목 없는 작업' };
+      const clean = { ...x, assignee, title: x.title.trim() || '제목 없는 작업' };
       if (stored) updateTask(clean.guid, clean);
       else createTask(clean);
       return true;
     });
     if (!ok) return;
     if (x.reminders.length) void remindersChanged();
+    if (notifyTo && online()) {
+      void sync.syncNow().then(() => assignApi.notify(x.guid)).then(
+        (r) => toast(r.notified ? '담당자에게 알림 메일을 보냈습니다.' : r.account ? '담당자를 정했습니다.' : '담당자를 정했습니다. 그 주소로 가입하면 작업이 보입니다.'),
+        (e) => toast(authMessage(e)),
+      );
+    }
     router.back();
   };
 
@@ -114,6 +133,23 @@ export default function TaskScreen() {
           <FormRow label="노트">
             <Chip label={note.title || '제목 없음'} onPress={() => router.push({ pathname: '/note/[guid]', params: { guid: note.guid } })} />
             <Chip label="노트에서 빼기" onPress={() => set({ noteGuid: null })} />
+          </FormRow>
+        ) : null}
+        {online() || x.assignee ? (
+          <FormRow label="담당자">
+            <TextInput
+              value={who}
+              onChangeText={setWho}
+              placeholder="이메일 (비우면 없음)"
+              placeholderTextColor={t.ink3}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              accessibilityLabel="담당자 이메일"
+              editable={online()}
+              style={[s.input, { color: t.ink, borderColor: t.line, minWidth: 200 }]}
+            />
+            {me && who.trim().toLowerCase() !== me.email.toLowerCase() ? <Chip label="나" onPress={() => setWho(me.email)} /> : null}
+            {who ? <Chip label="지우기" onPress={() => setWho('')} /> : null}
           </FormRow>
         ) : null}
         <View style={{ paddingHorizontal: 18 }}>
