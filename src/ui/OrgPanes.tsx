@@ -20,15 +20,15 @@ import type { NotebookShareHook } from './orgMenus';
 type NbSort = 'name' | 'updated' | 'created' | 'count';
 const NB_SORT_LABEL: Record<NbSort, string> = { name: '이름', updated: '수정한 날짜', created: '만든 날짜', count: '노트 수' };
 
-const th = 'px-3 py-2 text-left text-[12px] font-semibold text-ink-2';
+const th = 'px-3 py-2.5 text-left text-[12px] font-semibold text-ink';
 const td = 'px-3 py-2 text-[13px]';
 
 function PaneHeader({ icon, title, count, q, setQ, placeholder, onAdd, addLabel, children }: { icon: React.ReactNode; title: string; count: number; q: string; setQ(v: string): void; placeholder: string; onAdd(): void; addLabel: string; children?: React.ReactNode }) {
   // Evernote 노트북·태그 화면: 위 줄 제목, 아래 줄 오른쪽에 '새 …'(테두리 알약) · 필터·정렬 · 찾기 칸
   return (
-    <header className="shrink-0 px-6 pb-3 pt-5">
+    <header className="shrink-0 px-5 pb-2 pt-[22px]">
       <div className="flex items-baseline gap-2">
-        <h1 className="text-[22px] font-semibold leading-8 text-ink">{title}</h1>
+        <h1 className="text-[20px] font-semibold leading-7 text-ink">{title}</h1>
         {count > 0 && <span className="text-[13px] text-ink-3">{count}</span>}
       </div>
       <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
@@ -137,10 +137,11 @@ export function NotebooksPane({ setView, notebookShare, onOpenNote }: { setView(
         <Menu label="노트북 정렬" trigger={<span className="flex items-center gap-1 px-2 text-[12px]">정렬 · {NB_SORT_LABEL[sort]} <ChevronDown size={12} /></span>}
           items={(Object.keys(NB_SORT_LABEL) as NbSort[]).map((k) => ({ label: (k === sort ? '✓ ' : '   ') + NB_SORT_LABEL[k], onSelect: () => setSort(k) }))} />
       </PaneHeader>
-      <div className="flex-1 overflow-y-auto px-4 pb-10">
-        <table className="w-full table-fixed">
+      <div className="flex-1 overflow-y-auto px-5 pb-5 pt-2">
+        <div className={`${shown.length ? 'min-h-full' : ''} rounded-xl bg-app px-1.5 pb-1.5 ring-1 ring-line/60`}>
+        <table className="w-full table-fixed [&_tbody_tr]:bg-editor">
           <colgroup><col /><col className="w-[90px]" /><col className="w-[120px]" /><col className="w-[110px]" /><col className="w-10" /></colgroup>
-          <thead className="sticky top-0 bg-editor"><tr className="border-b border-line"><th className={th}>이름</th><th className={th}>노트</th><th className={th}>수정</th><th className={th}>공유</th><th /></tr></thead>
+          <thead className="sticky top-0 z-[1] bg-app"><tr><th className={th}>이름</th><th className={th}>노트</th><th className={th}>수정</th><th className={th}>공유</th><th /></tr></thead>
           <tbody>
             {stacks.map((st) => {
               const nbs = shown.filter((n) => n.stack === st).sort(cmp);
@@ -173,6 +174,7 @@ export function NotebooksPane({ setView, notebookShare, onOpenNote }: { setView(
             {loose.map((nb) => row(nb, 0))}
           </tbody>
         </table>
+        </div>
         {!shown.length && <div className="py-16 text-center text-[14px] text-ink-3">{data?.notebooks.length ? '맞는 노트북이 없습니다' : '노트북이 없습니다'}</div>}
       </div>
     </div>
@@ -292,7 +294,7 @@ export function TagsPane({ setView }: { setView(v: View): void }) {
         <Menu label="태그 정렬" trigger={<span className="flex items-center gap-1 px-2 text-[12px]">정렬 · {TAG_SORT_LABEL[sort]} <ChevronDown size={12} /></span>}
           items={(Object.keys(TAG_SORT_LABEL) as TagSort[]).map((k) => ({ label: (k === sort ? '✓ ' : '   ') + TAG_SORT_LABEL[k], onSelect: () => setSort(k) }))} />
       </PaneHeader>
-      <div className="flex-1 overflow-y-auto px-6 pb-10">
+      <div className="flex-1 overflow-y-auto px-5 pb-5 pt-2">
         {!match.size && (tags.length ? <div className="py-16 text-center text-[14px] text-ink-3">맞는 태그가 없습니다</div> : (
           <div className="flex flex-col items-center py-20 text-center">
             <EmptyNotesArt />
@@ -318,9 +320,10 @@ export function TagsPane({ setView }: { setView(v: View): void }) {
             ))}
           </div>
         ) : (
-          <table className="w-full table-fixed">
+          <div className="min-h-full rounded-xl bg-app px-1.5 pb-1.5 ring-1 ring-line/60">
+          <table className="w-full table-fixed [&_tbody_tr]:bg-editor">
             <colgroup><col />{cols.notes && <col className="w-[90px]" />}{cols.sub && <col className="w-[90px]" />}{cols.used && <col className="w-[120px]" />}<col className="w-10" /></colgroup>
-            <thead className="sticky top-0 bg-editor"><tr className="border-b border-line"><th className={th}>이름</th>{cols.notes && <th className={th}>노트</th>}{cols.sub && <th className={th}>하위 태그</th>}{cols.used && <th className={th}>마지막 사용</th>}<th /></tr></thead>
+            <thead className="sticky top-0 z-[1] bg-app"><tr><th className={th}>이름</th>{cols.notes && <th className={th}>노트</th>}{cols.sub && <th className={th}>하위 태그</th>}{cols.used && <th className={th}>마지막 사용</th>}<th /></tr></thead>
             <tbody>
               {tree.map(({ t, depth }) => (
                 <tr key={t.guid} className="group border-b border-line/60 hover:bg-surface/60">
@@ -333,6 +336,7 @@ export function TagsPane({ setView }: { setView(v: View): void }) {
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </div>
       {creating && <NewTagDialog tags={tags} onClose={() => setCreating(false)} onCreate={async (name, parent, color) => {
