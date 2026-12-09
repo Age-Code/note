@@ -307,7 +307,7 @@ function SectionTitle({ icon, label }: { icon: ReactNode; label: string }) {
  * 묶음 머리(노트북·태그·스페이스): 마우스를 올리면 왼쪽 아이콘이 펼침 화살표로, 오른쪽 끝에 ⊕가 나온다.
  * 펼치면 목록 아래에 청록 '+ 새 …' 줄.
  */
-function Group({ title, icon, children, onAdd, addLabel, defaultOpen = true }: { title: string; icon: ReactNode; children: ReactNode; onAdd?: () => void; addLabel?: string; defaultOpen?: boolean }) {
+function Group({ title, icon, children, onAdd, addLabel, onOpen, defaultOpen = true }: { title: string; icon: ReactNode; children: ReactNode; onAdd?: () => void; addLabel?: string; /** 있으면 이름 = 그 화면으로 이동, 아이콘 자리 화살표 = 펼침/접힘 */ onOpen?: () => void; defaultOpen?: boolean }) {
   const [open, setOpen] = useState(() => {
     const v = localStorage.getItem(`sn.group.${title}`);
     return v == null ? defaultOpen : v === '1';
@@ -316,13 +316,25 @@ function Group({ title, icon, children, onAdd, addLabel, defaultOpen = true }: {
   return (
     <div>
       <div className="group flex h-[30px] items-center rounded-md pr-1 hover:bg-surface/60">
-        <button onClick={toggle} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-2.5 px-2 text-left text-[13px] text-ink">
-          <span className="flex w-4 justify-center text-ink-2">
-            <span className="group-hover:hidden">{icon}</span>
-            <span className="hidden group-hover:inline">{open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}</span>
-          </span>
-          <span className="flex-1 truncate">{title}</span>
-        </button>
+        {onOpen ? (
+          <>
+            <button onClick={toggle} aria-expanded={open} aria-label={open ? `${title} 접기` : `${title} 펼치기`} className="ml-2 flex h-6 w-4 shrink-0 items-center justify-center text-ink-2">
+              <span className="group-hover:hidden">{icon}</span>
+              <span className="hidden group-hover:inline">{open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}</span>
+            </button>
+            <button onClick={onOpen} title={`${title} 모두 보기`} className="flex min-w-0 flex-1 items-center px-2.5 text-left text-[13px] text-ink">
+              <span className="flex-1 truncate">{title}</span>
+            </button>
+          </>
+        ) : (
+          <button onClick={toggle} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-2.5 px-2 text-left text-[13px] text-ink">
+            <span className="flex w-4 justify-center text-ink-2">
+              <span className="group-hover:hidden">{icon}</span>
+              <span className="hidden group-hover:inline">{open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}</span>
+            </span>
+            <span className="flex-1 truncate">{title}</span>
+          </button>
+        )}
         {onAdd && (
           <button onClick={onAdd} aria-label={addLabel ?? `새 ${title}`} title={addLabel ?? `새 ${title}`} className="flex h-6 w-6 items-center justify-center rounded text-ink-2 opacity-0 hover:text-ink group-hover:opacity-100 focus:opacity-100">
             <CirclePlus size={15} />
