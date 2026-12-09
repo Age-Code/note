@@ -30,6 +30,7 @@ import { comboFromEvent, effectiveShortcuts, type ShortcutId } from './core/shor
 import { LATEST_RELEASE } from './core/whatsNew';
 import { PlannerProvider, usePlanner, type PlannerCtx } from './ui/planner/Planner';
 import { AiProvider } from './ui/ai/AiContext';
+import { AssistantPanel } from './ui/ai/AssistantPanel';
 import { TasksPane } from './ui/planner/TasksPane';
 import { CalendarPane } from './ui/planner/CalendarPane';
 import { useAlerts } from './ui/planner/alerts';
@@ -245,7 +246,8 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
   const { toast, prompt: ask } = useDialogs();
   const safeRun = useSafe();
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [prefsOpen, setPrefsOpen] = useState<null | 'ai' | 'keys' | 'news'>(null);
+  const [prefsOpen, setPrefsOpen] = useState<null | 'ai' | 'keys' | 'news' | 'connect'>(null);
+  const [assistantOpen, setAssistantOpen] = useState(false);
   const appSettings = useAppSettings();
 
   // 데스크톱: 전역 단축키 등록 (다른 앱이 쓰는 것은 알림)
@@ -467,6 +469,7 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
       else if (id === 'newNote') newNote();
       else if (id === 'shortcuts') setPrefsOpen('keys');
       else if (id === 'lockNow') lockNow();
+      else if (id === 'assistant') setAssistantOpen((o) => !o);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -538,7 +541,7 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
       {collapsed ? (
         <SidebarRail setView={setView} onExpand={() => setCollapsed(false)} onNewNote={newNote} onSearch={() => { setCollapsed(false); setTimeout(() => searchRef.current?.focus()); }} />
       ) : (
-        <Sidebar ref={searchRef} view={view} setView={setView} onNewNote={newNote} onNewTask={() => planner.current?.newTask()} onNewEvent={() => planner.current?.newEvent()} onNewFromTemplate={() => setPicker(true)} onDaily={() => void openDaily()} theme={theme} toggleTheme={toggleTheme} account={account} query={query} setQuery={setQuery} onCollapse={() => setCollapsed(true)} notebookShare={notebookShare} onSettings={isDesktop ? () => setSettingsOpen(true) : undefined} onPrefs={(t) => setPrefsOpen(t ?? 'ai')} newsDot={appSettings.seenWhatsNew !== LATEST_RELEASE}
+        <Sidebar ref={searchRef} view={view} setView={setView} onNewNote={newNote} onNewTask={() => planner.current?.newTask()} onNewEvent={() => planner.current?.newEvent()} onNewFromTemplate={() => setPicker(true)} onDaily={() => void openDaily()} theme={theme} toggleTheme={toggleTheme} account={account} query={query} setQuery={setQuery} onCollapse={() => setCollapsed(true)} notebookShare={notebookShare} onSettings={isDesktop ? () => setSettingsOpen(true) : undefined} onPrefs={(t) => setPrefsOpen(t ?? 'ai')} onAssistant={user ? () => setAssistantOpen((o) => !o) : undefined} newsDot={appSettings.seenWhatsNew !== LATEST_RELEASE}
           spaces={user ? { list: spaces, create: async () => {
             const name = await ask({ title: '새 스페이스', label: '이름 (예: 우리 팀, 가족 여행)' });
             if (!name) return;
@@ -582,6 +585,7 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
     </div>
       {settingsOpen && <DesktopSettings onClose={() => setSettingsOpen(false)} />}
       {prefsOpen && <SettingsDialog initial={prefsOpen} onClose={() => setPrefsOpen(null)} />}
+      {assistantOpen && user && <AssistantPanel noteGuid={selected} onOpenNote={openNote} onClose={() => setAssistantOpen(false)} />}
       {picker && (
         <TemplatePicker onClose={() => setPicker(false)} onPick={(id) => { setPicker(false); void newFromTemplate(id); }} />
       )}

@@ -5,7 +5,8 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Keyboard, Megaphone, RotateCcw, Settings as Gear, X } from 'lucide-react';
-import { AI_LABELS, appSettings, EDITOR_LABELS, type AppSettings } from '../core/settings';
+import { addMemory, AI_LABELS, appSettings, EDITOR_LABELS, upsertPrompt, type AppSettings } from '../core/settings';
+import { ConnectTab } from './ConnectTab';
 import { APP_SHORTCUTS, comboFromEvent, conflicts, EDITOR_SHORTCUTS, effectiveShortcuts, showCombo, type ShortcutId } from '../core/shortcuts';
 import { LATEST_RELEASE, RELEASES } from '../core/whatsNew';
 import { PREF_GUIDS } from '../core/templates';
@@ -23,7 +24,7 @@ export async function saveSettings(patch: (cur: AppSettings) => AppSettings) {
   await repo.setPref('settings', patch(cur));
 }
 
-type Tab = 'ai' | 'editor' | 'keys' | 'news';
+type Tab = 'ai' | 'editor' | 'keys' | 'connect' | 'news';
 
 function Toggle({ on, label, hint, onChange }: { on: boolean; label: string; hint: string; onChange(v: boolean): void }) {
   return (
@@ -47,6 +48,14 @@ export function SettingsDialog({ onClose, initial = 'ai' }: { onClose(): void; i
   useEffect(() => {
     if (tab === 'news' && s.seenWhatsNew !== LATEST_RELEASE) void saveSettings((c) => ({ ...c, seenWhatsNew: LATEST_RELEASE }));
   }, [tab, s.seenWhatsNew]);
+
+  // 포커스가 창 밖에 있어도 Esc로 닫는다 (단축키를 받는 중에는 그쪽이 먼저)
+  useEffect(() => {
+    if (recording) return;
+    const onEsc = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onEsc);
+    return () => window.removeEventListener('keydown', onEsc);
+  }, [recording, onClose]);
 
   // 단축키 바꾸기: 누른 조합을 받는다 (Esc 취소, Backspace 끔)
   useEffect(() => {
@@ -76,7 +85,7 @@ export function SettingsDialog({ onClose, initial = 'ai' }: { onClose(): void; i
   );
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4" role="dialog" aria-label="환경설정" onMouseDown={(e) => e.target === e.currentTarget && !recording && onClose()} onKeyDown={(e) => e.key === 'Escape' && !recording && onClose()}>
+    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4" role="dialog" aria-label="환경설정" onMouseDown={(e) => e.target === e.currentTarget && !recording && onClose()}>
       <div className="flex max-h-[calc(100vh-32px)] w-full max-w-[560px] flex-col rounded-2xl bg-app text-ink shadow-pop">
         <div className="flex items-center gap-2 px-6 pt-5">
           <Gear size={18} className="text-accent" />
@@ -87,6 +96,7 @@ export function SettingsDialog({ onClose, initial = 'ai' }: { onClose(): void; i
           {tabBtn('ai', 'AI 기능')}
           {tabBtn('editor', '편집기')}
           {tabBtn('keys', '단축키')}
+          {tabBtn('connect', '외부 AI 연결')}
           {tabBtn('news', '새 소식')}
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6 pt-3">
@@ -96,8 +106,11 @@ export function SettingsDialog({ onClose, initial = 'ai' }: { onClose(): void; i
               {(Object.keys(AI_LABELS) as (keyof AppSettings['ai'])[]).map((k) => (
                 <Toggle key={k} on={s.ai[k]} label={AI_LABELS[k][0]} hint={AI_LABELS[k][1]} onChange={(v) => void saveSettings((c) => ({ ...c, ai: { ...c.ai, [k]: v } }))} />
               ))}
+              <PromptsEditor s={s} />
+              <MemoryEditor s={s} />
             </div>
           )}
+          {tab === 'connect' && <ConnectTab />}
           {tab === 'editor' && (
             <div>
               {(Object.keys(EDITOR_LABELS) as (keyof AppSettings['editor'])[]).map((k) => (
@@ -155,5 +168,54 @@ export function SettingsDialog({ onClose, initial = 'ai' }: { onClose(): void; i
         </div>
       </div>
     </div>
+  );
+}
+
+function PromptsEditor({ s }: { s: AppSettings }) {
+  const [name, setName] = useState('');
+  const [text, setText] = useState('');
+  const list = s.prompts ?? [];
+  return (
+    <section className="mt-5">
+      <h3 className="text-[13px] font-semibold text-ink-2">저장한 프롬프트</h3>
+      <p className="mb-2 text-[12px] text-ink-3">AI 편집 창과 AI 비서에 단추로 나옵니다. 자주 시키는 일을 저장해 두세요.</p>
+      <ul className="mb-2 space-y-1">
+        {list.map((p) => (
+          <li key={p.id} className="flex items-start gap-2 rounded-lg border border-line px-2 py-1.5 text-[13px]">
+            <span className="min-w-0 flex-1"><b className="font-semibold">{p.name}</b><span className="block truncate text-[12px] text-ink-3">{p.text}</span></span>
+            <button onClick={() => { setName(p.name); setText(p.text); }} className="text-[12px] text-ink-2 hover:underline">고치기</button>
+            <button aria-label={`'${p.name}' 지우기`} onClick={() => void saveSettings((c) => ({ ...c, prompts: (c.prompts ?? []).filter((x) => x.id !== p.id) }))} className="text-ink-3 hover:text-danger"><X size={14} /></button>
+          </li>
+        ))}
+      </ul>
+      <form className="space-y-1.5" onSubmit={(e) => { e.preventDefault(); void saveSettings((c) => ({ ...c, prompts: upsertPrompt(c.prompts, { name, text }) })); setName(''); setText(''); }}>
+        <input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} placeholder="이름 (예: 블로그 글로)" aria-label="프롬프트 이름" className="h-8 w-full rounded-lg border border-line bg-editor px-2 text-[13px] outline-none focus:border-accent" />
+        <textarea value={text} onChange={(e) => setText(e.target.value)} maxLength={1000} rows={2} placeholder="AI에게 시킬 일 (예: 친근한 블로그 말투로 다시 써 줘)" aria-label="프롬프트 내용" className="w-full resize-none rounded-lg border border-line bg-editor px-2 py-1.5 text-[13px] outline-none focus:border-accent" />
+        <button type="submit" disabled={!name.trim() || !text.trim()} className="h-8 rounded-lg bg-primary px-3 text-[13px] font-semibold text-on-primary disabled:opacity-50">프롬프트 저장</button>
+      </form>
+    </section>
+  );
+}
+
+function MemoryEditor({ s }: { s: AppSettings }) {
+  const [v, setV] = useState('');
+  const list = s.aiMemory ?? [];
+  return (
+    <section className="mt-5">
+      <h3 className="text-[13px] font-semibold text-ink-2">AI가 기억할 것</h3>
+      <p className="mb-2 text-[12px] text-ink-3">AI 비서와 대화할 때마다 같이 보냅니다 (예: '나는 서울에 산다', '답은 짧게').</p>
+      <ul className="mb-2 space-y-1">
+        {list.map((m) => (
+          <li key={m} className="flex items-start gap-2 text-[13px]">
+            <span className="min-w-0 flex-1">{m}</span>
+            <button aria-label={`'${m}' 잊기`} onClick={() => void saveSettings((c) => ({ ...c, aiMemory: (c.aiMemory ?? []).filter((x) => x !== m) }))} className="text-ink-3 hover:text-danger"><X size={14} /></button>
+          </li>
+        ))}
+      </ul>
+      <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void saveSettings((c) => ({ ...c, aiMemory: addMemory(c.aiMemory, v) })); setV(''); }}>
+        <input value={v} onChange={(e) => setV(e.target.value)} maxLength={300} placeholder="기억할 것" aria-label="기억할 것" className="h-8 min-w-0 flex-1 rounded-lg border border-line bg-editor px-2 text-[13px] outline-none focus:border-accent" />
+        <button type="submit" disabled={!v.trim()} className="h-8 rounded-lg bg-primary px-3 text-[13px] font-semibold text-on-primary disabled:opacity-50">더하기</button>
+      </form>
+    </section>
   );
 }

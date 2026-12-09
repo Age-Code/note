@@ -112,6 +112,13 @@ class FakeProvider(Provider):
                 if "회의" in m.group(2):
                     out.append({"id": int(m.group(1)), "notebook": "회의", "tags": ["회의록"], "title": "", "reason": "회의 내용"})
             return json.dumps({"suggestions": out}, ensure_ascii=False)
+        if schema is not None and "used" in schema.get("properties", {}):
+            # AI 비서: 질문 낱말이 든 노트를 근거로
+            q = _tag(text, "question")
+            words = [w for w in re.split(r"\s+", q) if len(w) > 1]
+            used = [int(m.group(1)) for m in re.finditer(r'<note id="(\d+)"[^>]*>(.*?)</note>', text, re.S) if any(w in m.group(2) for w in words)]
+            mem = _tag(text, "memory")
+            return json.dumps({"answer": f"FAKE 답: '{q}' 관련 노트 {len(used)}개" + (f" (기억: {mem.splitlines()[0][2:]})" if mem else ""), "used": used}, ensure_ascii=False)
         if schema is not None:
             # 검색: 후보 중 질문 단어가 들어간 노트를 고른다
             q = _tag(text, "question")

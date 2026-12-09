@@ -4,7 +4,7 @@
  */
 export type ShortcutId =
   | 'search' | 'sidebar' | 'newNote' | 'shortcuts'
-  | 'goHome' | 'goNotes' | 'goTasks' | 'goFiles' | 'goCalendar' | 'goShared' | 'goTemplates' | 'lockNow';
+  | 'goHome' | 'goNotes' | 'goTasks' | 'goFiles' | 'goCalendar' | 'goShared' | 'goTemplates' | 'lockNow' | 'assistant';
 
 export interface ShortcutDef {
   id: ShortcutId;
@@ -25,6 +25,7 @@ export const APP_SHORTCUTS: ShortcutDef[] = [
   { id: 'goShared', label: '나와 공유됨으로', combo: 'Mod+Alt+8' },
   { id: 'goTemplates', label: '템플릿으로', combo: 'Mod+Alt+9' },
   { id: 'lockNow', label: '지금 잠그기 (앱 잠금)', combo: 'Mod+Alt+L' },
+  { id: 'assistant', label: 'AI 비서 열기·닫기', combo: 'Mod+Alt+A' },
 ];
 
 /** 편집기 단축키 (목록으로만 보여 줌) */

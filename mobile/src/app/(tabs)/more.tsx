@@ -3,7 +3,7 @@ import { useMemo } from 'react';
 import { ScrollView, View } from 'react-native';
 import { router } from 'expo-router';
 import Constants from 'expo-constants';
-import { Book, CalendarSync, Cloud, FileText, Info, LayoutTemplate, Paperclip, ScanLine, Sun, Users, LogIn, LogOut, Moon, RefreshCw, Search, Server, Star, Tag as TagIcon, Trash2, ShieldCheck, Sparkles, Boxes, Lock } from 'lucide-react-native';
+import { Book, CalendarSync, Cloud, FileText, Info, LayoutTemplate, Paperclip, ScanLine, Sun, Users, LogIn, LogOut, Moon, RefreshCw, Search, Server, Star, Tag as TagIcon, Trash2, ShieldCheck, Sparkles, Boxes, Lock, Bot } from 'lucide-react-native';
 import { getServerUrl, getSession, signOut, sync, useSyncStatus } from '../../lib/server';
 import { get, getSetting, getShortcuts, openDailyNote, pendingChanges, setSetting, toggleShortcut, trashedNotes, useVersion } from '../../lib/store';
 import { useTheme, type ThemePref } from '../../lib/theme';
@@ -49,6 +49,7 @@ export default function MoreTab() {
         <ListRow icon={<Sun size={18} color={t.accent} />} label="오늘 노트" onPress={() => { const r = safe(() => openDailyNote()); if (r) { if (r.created) toast('오늘 노트를 만들었습니다.'); openNote(r.note.guid); } }} />
         <ListRow icon={<LayoutTemplate size={18} color={t.ink2} />} label="템플릿으로 새 노트" onPress={() => router.push('/templates')} />
         <ListRow icon={<Paperclip size={18} color={t.ink2} />} label="첨부 모아 보기" detail="사진·PDF·파일" onPress={() => router.push('/files')} />
+        {ai?.enabled ? <ListRow icon={<Bot size={18} color={t.primary} />} label="AI 비서" detail="내 노트를 보고 답하는 대화" onPress={() => router.push('/assistant')} /> : null}
         {ai?.enabled ? <ListRow icon={<Sparkles size={18} color={t.primary} />} label="AI 정리 비서" detail="노트북·태그·제목 제안" onPress={() => router.push('/organize')} /> : null}
         <ListRow icon={<ScanLine size={18} color={t.ink2} />} label="문서 스캔" detail="여러 장 → 노트 한 개" onPress={() => void startScan()} />
         {session ? <ListRow icon={<Boxes size={18} color={t.ink2} />} label="스페이스" detail="같이 쓰는 공간" onPress={() => router.push('/spaces')} /> : null}

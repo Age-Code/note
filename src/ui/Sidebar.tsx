@@ -1,7 +1,8 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { keyLabel } from '../desktop/platform';
 import { useState, type ReactNode, forwardRef } from 'react';
-import { Megaphone, SlidersHorizontal } from 'lucide-react';
+import { Bot, Megaphone, SlidersHorizontal } from 'lucide-react';
+import { useAi } from './ai/AiContext';
 import { ArrowDownUp, Boxes, BookOpen, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, FileText, Hash, House, Layers, LayoutTemplate, Moon, Paperclip, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, Star, Sun, Trash2, Users, X } from 'lucide-react';
 import { db } from '../db/db';
 import { repo } from '../db/repo';
@@ -27,6 +28,8 @@ interface Props {
   toggleTheme(): void;
   /** 환경설정 열기 (news: 새 소식 탭) */
   onPrefs?(tab?: 'news'): void;
+  /** AI 비서 열기·닫기 (AI가 켜져 있을 때만 단추) */
+  onAssistant?(): void;
   /** 새 소식에 안 본 것이 있음 */
   newsDot?: boolean;
   query: string;
@@ -41,7 +44,8 @@ interface Props {
   spaces?: { list: { id: string; name: string }[]; create(): void };
 }
 
-export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ view, setView, onNewNote, onNewTask, onNewEvent, onNewFromTemplate, onDaily, theme, toggleTheme, onPrefs, newsDot, query, setQuery, onCollapse, account, notebookShare, onSettings, spaces }, searchRef) {
+export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ view, setView, onNewNote, onNewTask, onNewEvent, onNewFromTemplate, onDaily, theme, toggleTheme, onPrefs, onAssistant, newsDot, query, setQuery, onCollapse, account, notebookShare, onSettings, spaces }, searchRef) {
+  const ai = useAi();
   const notebooks = useLiveQuery(() => db.notebooks.orderBy('name').toArray(), []) ?? [];
   const tags = useLiveQuery(() => db.tags.orderBy('name').toArray(), []) ?? [];
   const searches = useLiveQuery(() => db.searches.orderBy('name').toArray(), []) ?? [];
@@ -246,6 +250,7 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
         <NavItem icon={<CalendarDays size={16} />} label="캘린더" active={isActive({ type: 'calendar' })} onClick={() => setView({ type: 'calendar' })} />
         <NavItem icon={<Paperclip size={16} />} label="첨부" active={isActive({ type: 'files' })} onClick={() => setView({ type: 'files' })} />
         <NavItem icon={<LayoutTemplate size={16} />} label="템플릿" count={templateCount || undefined} active={isActive({ type: 'templates' })} onClick={() => setView({ type: 'templates' })} />
+        {onAssistant && ai.on.assistant && <NavItem icon={<Bot size={16} className="text-primary" />} label="AI 비서" active={false} onClick={onAssistant} />}
 
         <Group
           title="노트북"

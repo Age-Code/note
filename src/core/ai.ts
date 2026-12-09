@@ -59,6 +59,24 @@ export interface AiText {
   updated: number;
 }
 
+export interface ChatMessage {
+  role: 'user' | 'assistant';
+  content: string;
+  /** 답에 쓴 노트 (assistant만) */
+  sources?: { guid: string; title: string }[];
+}
+
+/** 외부 AI 도구(MCP)용 개인 접근 토큰 */
+export interface ApiToken {
+  id: string;
+  name: string;
+  write: boolean;
+  created: number;
+  lastUsed: number | null;
+  /** 만들 때 한 번만 */
+  token?: string;
+}
+
 export class AiApi {
   constructor(private http: Http) {}
   async status(): Promise<AiStatus> {
@@ -66,6 +84,22 @@ export class AiApi {
   }
   async edit(action: AiAction, o: { html?: string; context?: string; instruction?: string }): Promise<{ html?: string; text?: string }> {
     return (await this.http('POST', '/api/ai/edit', { action, html: o.html ?? '', context: o.context ?? '', instruction: o.instruction ?? '' })) as { html?: string; text?: string };
+  }
+  async chat(messages: ChatMessage[], o: { noteGuid?: string | null; memory?: string[] } = {}): Promise<{ answer: string; sources: { guid: string; title: string }[] }> {
+    return (await this.http('POST', '/api/ai/chat', {
+      messages: messages.slice(-30).map((m) => ({ role: m.role, content: m.content.slice(0, 8000) })),
+      noteGuid: o.noteGuid ?? null,
+      memory: o.memory ?? [],
+    })) as { answer: string; sources: { guid: string; title: string }[] };
+  }
+  async tokens(): Promise<ApiToken[]> {
+    return ((await this.http('GET', '/api/tokens')) as { tokens: ApiToken[] }).tokens;
+  }
+  async createToken(name: string, write: boolean): Promise<ApiToken> {
+    return (await this.http('POST', '/api/tokens', { name, write })) as ApiToken;
+  }
+  async deleteToken(id: string): Promise<void> {
+    await this.http('DELETE', `/api/tokens/${encodeURIComponent(id)}`);
   }
   async search(query: string): Promise<AiSearchResult> {
     return (await this.http('POST', '/api/ai/search', { query })) as AiSearchResult;
