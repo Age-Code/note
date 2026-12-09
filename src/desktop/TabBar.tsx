@@ -140,7 +140,7 @@ export function TabBar({ state, actions }: { state: TabsState; actions: TabActio
     : [];
 
   return (
-    <div role="tablist" aria-label="탭" className="flex h-10 shrink-0 items-center gap-1 overflow-x-auto px-2 pt-1.5" onDoubleClick={(e) => e.target === e.currentTarget && actions.newTab()}>
+    <div role="tablist" aria-label="탭" className="flex h-10 shrink-0 items-center gap-1 sn-noscrollbar overflow-x-auto px-2 pt-1.5" onDoubleClick={(e) => e.target === e.currentTarget && actions.newTab()}>
       {state.tabs.map((t, i) => (
         <TabItem key={t.id} tab={t} index={i} active={t.id === state.active} actions={actions} onMenu={(tab, x, y) => setMenu({ tab, x, y })} dragging={dragging} setDragging={setDragging} />
       ))}

@@ -559,7 +559,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
         </button>
       )}
       {editor && canEdit && tbActive && (
-        <div className="flex h-10 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-line px-3" role="toolbar" aria-label="서식">
+        <div className="flex h-10 shrink-0 items-center gap-0.5 sn-noscrollbar overflow-x-auto border-b border-line px-3" role="toolbar" aria-label="서식">
           <InsertMenu onRun={(it) => runSlash(editor, it)} hide={(id) => (id === 'event' && !planner) || (id === 'record' && !canRecord())} />
           <TB label="작업 추가" onClick={addTask}><ListTodo size={16} /></TB>
           {planner && <TB label="일정 추가" onClick={addEvent}><CalendarPlus size={16} /></TB>}

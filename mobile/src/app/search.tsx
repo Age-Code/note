@@ -1,20 +1,20 @@
-/** 검색 탭: 웹과 같은 검색 문법(src/core/search.ts), 저장된 검색 (명세 ⑤ 7-4) */
+/** 검색 화면(홈·노트 위쪽 검색에서 엶): 웹과 같은 검색 문법(src/core/search.ts), 저장된 검색 (명세 ⑤ 7-4) */
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { BookmarkPlus, Orbit, Search as SearchIcon, Sparkles, X } from 'lucide-react-native';
-import { all, deleteSearch, saveSearch, useVersion } from '../../lib/store';
-import { searchNotes } from '../../lib/search';
-import { sortNotes } from '../../lib/sort';
-import { useTheme } from '../../lib/theme';
-import { CountLabel, Empty, IconBtn, ListRow, NoteList, Section, openNote } from '../../ui/kit';
-import { aiApi, useAiStatus } from '../../lib/ai';
-import { get } from '../../lib/store';
+import { BookmarkPlus, ChevronLeft, Orbit, Search as SearchIcon, Sparkles, X } from 'lucide-react-native';
+import { all, deleteSearch, saveSearch, useVersion } from '../lib/store';
+import { searchNotes } from '../lib/search';
+import { sortNotes } from '../lib/sort';
+import { useTheme } from '../lib/theme';
+import { CountLabel, Empty, IconBtn, ListRow, NoteList, Section, openNote } from '../ui/kit';
+import { aiApi, useAiStatus } from '../lib/ai';
+import { get } from '../lib/store';
 import type { AiSearchResult } from '@core/ai';
 import { SEMANTIC_LABEL, type SemanticResult } from '@core/semantic';
-import { online, semanticApi } from '../../lib/share';
-import { confirm, prompt, safe, toast } from '../../ui/dialogs';
+import { online, semanticApi } from '../lib/share';
+import { confirm, prompt, safe, toast } from '../ui/dialogs';
 
 const EXAMPLES = ['tag:여행', 'notebook:업무', 'todo:false', 'created:week', 'intitle:회의', 'resource:image/*', '"정확한 구절"', '(제주 OR 부산) -취소'];
 
@@ -37,6 +37,8 @@ export default function SearchTab() {
   return (
     <View style={{ flex: 1, backgroundColor: t.panel }}>
       <View style={[st.top, { paddingTop: insets.top + 10, borderBottomColor: t.line }]}>
+        {/* 홈·노트 위쪽 검색에서 여는 화면 → 돌아가기 */}
+        <IconBtn label="뒤로" onPress={() => (router.canGoBack() ? router.back() : router.navigate('/'))}><ChevronLeft size={26} color={t.accent} /></IconBtn>
         <View style={[st.box, { backgroundColor: t.app, borderColor: t.line }]}>
           <SearchIcon size={18} color={t.ink3} style={{ flexShrink: 0 }} />
           <TextInput
@@ -45,6 +47,7 @@ export default function SearchTab() {
             placeholder="노트 찾기"
             placeholderTextColor={t.ink3}
             style={[st.input, { color: t.ink }]}
+            autoFocus={!params.q}
             returnKeyType="search"
             autoCapitalize="none"
             autoCorrect={false}
@@ -159,8 +162,8 @@ const st = StyleSheet.create({
   ai: { marginHorizontal: 12, marginTop: 10, marginBottom: 4, borderWidth: 1, borderRadius: 10, padding: 12 },
   aiRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   top: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 12, paddingBottom: 10, borderBottomWidth: StyleSheet.hairlineWidth },
-  box: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, height: 42 },
-  input: { flex: 1, fontSize: 16, paddingVertical: 0 },
+  box: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, borderRadius: 21, paddingHorizontal: 14, height: 42 },
+  input: { flex: 1, minWidth: 0, fontSize: 16, paddingVertical: 0 },
   examples: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, padding: 16 },
   example: { borderWidth: 1, borderStyle: 'dashed', borderRadius: 16, paddingHorizontal: 12, paddingVertical: 6 },
 });
