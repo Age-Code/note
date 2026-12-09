@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { BookmarkPlus, Search as SearchIcon, Sparkles, X } from 'lucide-react-native';
+import { BookmarkPlus, Orbit, Search as SearchIcon, Sparkles, X } from 'lucide-react-native';
 import { all, deleteSearch, saveSearch, useVersion } from '../../lib/store';
 import { searchNotes } from '../../lib/search';
 import { sortNotes } from '../../lib/sort';
@@ -12,6 +12,8 @@ import { CountLabel, Empty, IconBtn, ListRow, NoteList, Section, openNote } from
 import { aiApi, useAiStatus } from '../../lib/ai';
 import { get } from '../../lib/store';
 import type { AiSearchResult } from '@core/ai';
+import { SEMANTIC_LABEL, type SemanticResult } from '@core/semantic';
+import { online, semanticApi } from '../../lib/share';
 import { confirm, prompt, safe, toast } from '../../ui/dialogs';
 
 const EXAMPLES = ['tag:여행', 'notebook:업무', 'todo:false', 'created:week', 'intitle:회의', 'resource:image/*', '"정확한 구절"', '(제주 OR 부산) -취소'];
@@ -56,7 +58,7 @@ export default function SearchTab() {
         <NoteList
           notes={results}
           showNotebook
-          header={<>{ai?.enabled ? <AiSearch query={query} /> : null}<CountLabel>{`결과 ${results.length}개`}</CountLabel></>}
+          header={<>{ai?.enabled ? <AiSearch query={query} /> : null}{online() ? <SimilarNotes query={query} shown={results.map((n) => n.guid)} /> : null}<CountLabel>{`결과 ${results.length}개`}</CountLabel></>}
           empty={<Empty title="찾는 노트가 없습니다" body="다른 낱말이나 검색어를 써 보세요." />}
         />
       ) : (
@@ -82,6 +84,33 @@ export default function SearchTab() {
           </View>
         </View>
       )}
+    </View>
+  );
+}
+
+/** 뜻(또는 표현)이 비슷한 노트 — 일반 검색 결과에 없는 것만. 서버에 로그인했을 때 (키 없이도 됨) */
+function SimilarNotes({ query, shown }: { query: string; shown: string[] }) {
+  const t = useTheme();
+  const [res, setRes] = useState<SemanticResult | null>(null);
+  const q = query.replace(/\b[a-z]+:("[^"]*"|\S+)/gi, ' ').replace(/[-"*]/g, ' ').trim();
+  useEffect(() => {
+    setRes(null);
+    if (q.length < 2) return;
+    let live = true;
+    const timer = setTimeout(() => semanticApi.search(q, 10).then((r) => live && setRes(r), () => undefined), 450);
+    return () => { live = false; clearTimeout(timer); };
+  }, [q]);
+  const extra = (res?.results ?? []).filter((r) => !shown.includes(r.guid) && get('note', r.guid)?.active).slice(0, 5);
+  if (!res || !extra.length) return null;
+  return (
+    <View style={[st.ai, { borderColor: t.line, backgroundColor: t.panel }]} accessibilityLabel={SEMANTIC_LABEL[res.mode]}>
+      <View style={st.aiRow}><Orbit size={14} color={t.accent} /><Text style={{ color: t.ink3, fontSize: 12, fontWeight: '600' }}>{SEMANTIC_LABEL[res.mode]}</Text></View>
+      {extra.map((r) => (
+        <Pressable key={r.guid} onPress={() => openNote(r.guid)} style={{ paddingVertical: 4 }}>
+          <Text style={{ color: t.ink, fontSize: 14, fontWeight: '600' }} numberOfLines={1}>{r.title || '제목 없음'}</Text>
+          {r.snippet ? <Text style={{ color: t.ink2, fontSize: 12 }} numberOfLines={1}>{r.snippet}</Text> : null}
+        </Pressable>
+      ))}
     </View>
   );
 }

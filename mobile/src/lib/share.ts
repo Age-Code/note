@@ -7,6 +7,7 @@ import { HistoryApi } from '@core/history';
 import { CommentApi } from '@core/comments';
 import { CalFeedApi } from '@core/ical';
 import { isEmail, MAX_MAIL_TO, parseRecipients, SendNoteApi } from '@core/sendNote';
+import { SemanticApi } from '@core/semantic';
 import { prompt, toast } from '../ui/dialogs';
 import { getServerUrl, getSession, http, sync } from './server';
 import { get } from './store';
@@ -16,6 +17,7 @@ export const historyApi = new HistoryApi(http);
 export const commentApi = new CommentApi(http);
 export const calFeedApi = new CalFeedApi(http);
 export const sendNoteApi = new SendNoteApi(http);
+export const semanticApi = new SemanticApi(http);
 
 /** 서버에 로그인돼 있어야 공유·기록을 쓸 수 있다 */
 export const online = () => !!getSession() && !!getServerUrl();

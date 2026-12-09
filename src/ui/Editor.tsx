@@ -15,6 +15,7 @@ import { db } from '../db/db';
 import { repo } from '../db/repo';
 import type { Note } from '../core/types';
 import { useDialogs, useSafe } from './dialogs';
+import { RelatedNotes } from './SemanticNotes';
 import { Menu } from './Menu';
 import { filterSlash, slashQuery, type SlashItem } from './slash';
 import { relTime } from './view';
@@ -385,7 +386,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
                 const t = await safe(() => repo.saveNoteAsTemplate(note.guid, name));
                 if (t) toast(`'${t.name}' 템플릿을 저장했습니다. 사이드바 '템플릿'에서 고칠 수 있습니다.`);
               } },
-              ...(ai.enabled ? [{ label: 'AI로 노트 정리', onSelect: () => openAi('cleanup') }, { label: 'AI로 제목 제안', onSelect: () => openAi('title') }] : []),
+              ...(ai.enabled ? [{ label: 'AI로 노트 정리', onSelect: () => openAi('cleanup') }, { label: 'AI 회의 요약', onSelect: () => openAi('meeting') }, { label: 'AI로 제목 제안', onSelect: () => openAi('title') }] : []),
               { label: '복제', onSelect: () => { flush(); safe(() => repo.duplicateNote(note.guid)); } },
               { label: '노트 링크 복사', onSelect: () => copyNoteLink(note.guid, title).then(() => toast('노트 링크를 복사했습니다. 다른 노트에 붙여 넣으세요.'), () => toast('클립보드에 쓰지 못했습니다.')) },
               { label: isShortcut ? '바로가기에서 빼기' : '바로가기에 추가', onSelect: () => safe(() => repo.toggleShortcut({ kind: 'note', id: note.guid })) },
@@ -524,6 +525,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
           <NoteTasks noteGuid={note.guid} readOnly={readOnly} focusKey={taskFocus} />
           <EditorContent editor={editor} />
           <Backlinks guid={note.guid} onOpen={(g) => openNoteRef.current(g)} />
+          <RelatedNotes guid={note.guid} usn={note.usn} onOpen={(g) => openNoteRef.current(g)} />
         </div>
 
         {editor && slash && items.length > 0 && (

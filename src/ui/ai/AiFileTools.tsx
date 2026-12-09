@@ -3,7 +3,7 @@
  * 뽑은 글은 서버에 남아 검색에 쓰이고(같은 파일은 다시 돈을 쓰지 않음), 원하면 본문에 넣을 수 있다.
  */
 import type { ReactNodeViewProps } from '@tiptap/react';
-import { Copy, FileSearch, Loader2, Mic, Plus, X } from 'lucide-react';
+import { Copy, FileSearch, Loader2, Mic, Plus, Sparkles, X } from 'lucide-react';
 import { useState } from 'react';
 import { aiApi } from '../../db/server';
 import { useAi } from './AiContext';
@@ -24,6 +24,7 @@ export function AiFileTools({ props, hash, mime }: { props: ReactNodeViewProps; 
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [summing, setSumming] = useState(false);
   if (!hash || !kind || !props.editor.isEditable) return null;
   if (kind === 'ocr' ? !enabled : !status?.transcribe) return null;
 
@@ -42,6 +43,22 @@ export function AiFileTools({ props, hash, mime }: { props: ReactNodeViewProps; 
   };
 
   const text = known?.text ?? '';
+  /** 받아쓴 글을 회의록(요약·결정·할 일)으로 정리해 녹음 바로 아래에 넣는다 */
+  const meeting = async () => {
+    setSumming(true);
+    setError(null);
+    try {
+      const esc = text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+      const r = await aiApi.edit('meeting', { html: esc.split(/\n+/).map((l) => `<p>${l}</p>`).join('') });
+      const pos = props.getPos();
+      if (r.html && typeof pos === 'number') props.editor.chain().focus().insertContentAt(pos + props.node.nodeSize, r.html).run();
+      setOpen(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSumming(false);
+    }
+  };
   const insert = () => {
     const pos = props.getPos();
     if (typeof pos !== 'number') return;
@@ -72,6 +89,11 @@ export function AiFileTools({ props, hash, mime }: { props: ReactNodeViewProps; 
                 <div className="max-h-[200px] overflow-y-auto whitespace-pre-wrap py-1 text-[13px] leading-5 text-ink">{text}</div>
                 <div className="mt-1 flex gap-1.5">
                   <button type="button" onClick={insert} className="sn-ai-file-btn"><Plus size={13} /> 본문에 넣기</button>
+                  {kind === 'audio' && enabled && (
+                    <button type="button" onClick={() => void meeting()} disabled={summing} className="sn-ai-file-btn" title="받아쓴 글을 요약·결정한 것·할 일로 정리해 아래에 넣습니다">
+                      {summing ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />} 회의 요약
+                    </button>
+                  )}
                   <button type="button" onClick={() => void navigator.clipboard?.writeText(text).catch(() => {})} className="sn-ai-file-btn"><Copy size={13} /> 복사</button>
                 </div>
                 {kind === 'ocr' && <p className="mt-1 text-[11px] text-ink-3">이 글자로도 노트를 검색할 수 있습니다.</p>}

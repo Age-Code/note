@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 ALL_KINDS = ("note", "notebook", "tag", "search", "task", "event", "template", "pref")
 
 SCHEMA = """
@@ -205,6 +205,16 @@ create table if not exists cal_feeds (
   tasks integer not null,
   reminders integer not null,
   created integer not null
+);
+
+-- 의미 검색(임베딩을 쓸 때): 노트마다 벡터 하나. digest가 바뀌면 다시 만든다
+create table if not exists note_vectors (
+  user_id text not null references users (id) on delete cascade,
+  guid text not null,
+  model text not null,
+  digest text not null,
+  vec blob not null,
+  primary key (user_id, guid)
 );
 """
 
