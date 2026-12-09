@@ -91,7 +91,7 @@ async function showClip() {
   } catch (e) {
     if (e instanceof ApiError && e.status === 401) return showLogin('로그인이 끝났습니다. 다시 로그인하세요.');
     fillTargets({ notebooks: [], tags: [] }, null);
-    showResult(false, e instanceof Error ? e.message : String(e));
+    showResult(false, esc(e instanceof Error ? e.message : String(e)));
   }
 }
 

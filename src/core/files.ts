@@ -25,6 +25,19 @@ export const IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/gif', 'ima
 
 export const isImageMime = (m: string) => IMAGE_MIMES.has(m.toLowerCase());
 
+/**
+ * blob: 주소를 만들 때 쓸 형식. blob: 주소는 이 앱과 같은 출처(origin)라서, HTML·SVG처럼 스크립트가 도는 형식으로 만들면
+ * 남이 넣은 첨부를 새 창에서 여는 순간 그 스크립트가 내 로그인 정보를 읽을 수 있다. 노드에 적힌 형식(mime)은 노트를 고친
+ * 누구나 바꿀 수 있으므로, 스크립트가 돌 수 없는 형식만 그대로 두고 나머지는 내려받기 전용(octet-stream)으로 만든다.
+ * SVG는 그림으로만 보이도록 blob: 대신 data: 주소를 쓴다(fileSource).
+ */
+const BLOB_SAFE = /^(image\/(png|jpeg|gif|webp|bmp|avif)|application\/pdf|text\/plain|audio\/[a-z0-9.+-]+|video\/[a-z0-9.+-]+)$/;
+export function blobSafeMime(m: string | null | undefined): string {
+  const base = (m ?? '').split(';')[0].trim().toLowerCase();
+  if (base === 'image/svg+xml') return base;
+  return BLOB_SAFE.test(base) ? base : 'application/octet-stream';
+}
+
 export const HASH_RE = /^[0-9a-f]{32}$/;
 
 export function md5Bytes(data: ArrayBuffer | Uint8Array): string {

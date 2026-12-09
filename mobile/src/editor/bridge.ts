@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 import { blobs } from '../lib/blobs';
 import { ensureFile } from '../lib/server';
 import type { FileScope } from '@core/fileApi';
+import { blobSafeMime } from '@core/files';
 import type { FromEditor, Snapshot, ToEditor } from './protocol';
 
 export interface EditorEvents {
@@ -20,7 +21,8 @@ async function dataUrlOf(hash: string, mime: string, scope?: FileScope): Promise
   try {
     if (!(await ensureFile(hash, mime, scope))) return null;
     const b64 = blobs.readBase64(hash);
-    return b64 ? `data:${mime};base64,${b64}` : null;
+    // 형식은 노트(남이 쓴 것일 수도)에 적힌 값이라 스크립트가 도는 형식(HTML 등)은 쓰지 않는다
+    return b64 ? `data:${blobSafeMime(mime)};base64,${b64}` : null;
   } catch {
     return null;
   }

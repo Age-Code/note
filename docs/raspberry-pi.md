@@ -92,6 +92,7 @@ cd /opt/note/server && sudo -u note NOTE_DB=/var/lib/note/note.db ../venv/bin/py
 | `NOTE_SESSION_DAYS` | `60` | 로그인 유지 기간(쓸 때마다 연장) |
 | `SMTP_HOST` 등 | (비움) | 메일 서버. 비우면 메일 대신 서버 로그에 링크가 남습니다 |
 | `FORWARDED_ALLOW_IPS` | `127.0.0.1` | 리버스 프록시 주소 (실제 접속 IP를 읽기 위해) |
+| `NOTE_CLIENT_IP_HEADER` | (비움) | 실제 접속 IP가 든 머리글. **Cloudflare Tunnel 뒤면 `CF-Connecting-IP`** (아래 '인터넷에 공개하기 전에' 참고) |
 
 ### AI 설정
 
@@ -160,6 +161,25 @@ docker compose exec note python -m app.cli set-password me@example.com      # �
        reverse_proxy localhost:8000
    }
    ```
+
+### 인터넷에 공개하기 전에 (보안 체크리스트)
+
+`https://내도메인` 으로 누구나 접속할 수 있게 되면 아래를 꼭 맞춰 두세요.
+
+1. **가입 막기**: 쓸 계정을 다 만든 뒤 `NOTE_ALLOW_SIGNUP=false`. 열어 두면 모르는 사람이 가입해 Pi의 디스크를 채울 수 있습니다.
+2. **용량 한도**: `NOTE_USER_QUOTA_MB=2048` 처럼 계정마다 첨부 용량을 정하세요. '링크로 편집' 공유를 켠 노트에는 링크를 아는 누구나 첨부를 올릴 수 있고, 그 용량은 노트 주인 몫입니다.
+3. **실제 접속 IP**: Cloudflare Tunnel은 Pi 안에서 서버에 접속하므로, 그대로 두면 모든 사람이 같은 IP로 보입니다. 그러면 누군가 로그인을 30번 틀리는 것만으로 15분 동안 **모두의** 로그인이 막힙니다. `server/.env` 에 다음을 넣으세요.
+
+   ```
+   NOTE_PUBLIC_URL=https://note.내도메인
+   NOTE_CLIENT_IP_HEADER=CF-Connecting-IP
+   ```
+
+   `CF-Connecting-IP` 는 Cloudflare가 매번 새로 채우는 값이라 바깥에서 위조할 수 없습니다. 단, 서버 포트(8000)에 터널을 거치지 않고 닿을 수 있으면 위조할 수 있으니, 집 안에서도 터널 주소로만 쓸 거면 `docker-compose.yml` 의 `ports` 를 `"127.0.0.1:8000:8000"` 으로 바꾸세요. `FORWARDED_ALLOW_IPS=*` 는 쓰지 마세요(아무나 IP를 꾸밀 수 있음).
+4. **AI 요금**: AI는 서버 주인의 키로 요금이 나갑니다. 이메일을 확인한 계정만 쓸 수 있고, 계정마다 하루 `NOTE_AI_DAILY_LIMIT` 번까지입니다. 메일 서버가 없으면 `python -m app.cli confirm 이메일` 로 확인 처리합니다.
+5. **HTTPS**: `NOTE_PUBLIC_URL` 이 `https://` 로 시작하면 서버가 HSTS(앞으로 https로만 접속) 머리글을 붙입니다. Cloudflare의 'Always Use HTTPS'도 켜 두세요.
+6. **API 문서**: `/api/docs` 는 누구나 볼 수 있습니다(로그인 없이 쓸 수 있는 API는 없음). 숨기고 싶으면 Cloudflare에서 그 경로를 막으세요.
+7. **서버 로그**: 접속 기록에 공유 링크·캘린더 구독 주소가 남습니다. 로그 파일을 남에게 보내지 마세요.
 
 ---
 

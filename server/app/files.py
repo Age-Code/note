@@ -31,7 +31,7 @@ from . import db, history
 from .config import Settings
 from .deps import User, conn, current_user, lenient_user, settings
 from .security import now_ms
-from .sharing import LINK_GONE, is_active, note_row, require
+from .sharing import LINK_GONE, is_active, limit_public_write, note_row, require
 from .sync import check_guid
 
 log = logging.getLogger("note.files")
@@ -231,4 +231,5 @@ async def public_upload(token: str, h: str, request: Request, _: User | None = D
     link = link_of(c, token)
     if link["permission"] != "edit":
         raise HTTPException(403, "보기만 할 수 있는 링크입니다.")
+    limit_public_write(request, s)
     return await store(request, s, c, link["owner_id"], h)

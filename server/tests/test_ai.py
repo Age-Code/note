@@ -30,7 +30,7 @@ def test_off_without_key(client):
 
 
 def test_edit_and_sanitize(make_client):
-    c = make_client(ai_provider="fake")
+    c = make_client(auto_confirm=True, ai_provider="fake")
     t = signup(c)["token"]
     assert c.get("/api/ai/status", headers=h(t)).json()["enabled"] is True
     r = c.post("/api/ai/edit", json={"action": "summary", "html": "<p>오늘 회의에서 예산을 정했다</p>"}, headers=h(t))
@@ -53,7 +53,7 @@ def test_sanitize_html():
 
 
 def test_cleanup_keeps_attachments(make_client, monkeypatch):
-    c = make_client(ai_provider="fake")
+    c = make_client(auto_confirm=True, ai_provider="fake")
     t = signup(c)["token"]
     hx = "b" * 32
     ctx = f'<p>{"긴 내용 " * 10}</p><img data-hash="{hx}">'
@@ -66,7 +66,7 @@ def test_cleanup_keeps_attachments(make_client, monkeypatch):
 
 
 def test_daily_limit(make_client):
-    c = make_client(ai_provider="fake", ai_daily_limit=2)
+    c = make_client(auto_confirm=True, ai_provider="fake", ai_daily_limit=2)
     t = signup(c)["token"]
     body = {"action": "fix", "html": "<p>오타</p>"}
     assert c.post("/api/ai/edit", json=body, headers=h(t)).status_code == 200
@@ -76,7 +76,7 @@ def test_daily_limit(make_client):
 
 
 def test_search(make_client):
-    c = make_client(ai_provider="fake")
+    c = make_client(auto_confirm=True, ai_provider="fake")
     t = signup(c)["token"]
     assert c.post("/api/ai/search", json={"query": "예산"}, headers=h(t)).json()["results"] == []
     g1 = put_note(c, t, "회의록", "다음 달 예산은 300만 원으로 정했다")
@@ -90,7 +90,7 @@ def test_search(make_client):
 
 def test_search_large_uses_keywords(make_client, monkeypatch):
     monkeypatch.setattr(ai, "ALL_AT_ONCE_CHARS", 100)
-    c = make_client(ai_provider="fake")
+    c = make_client(auto_confirm=True, ai_provider="fake")
     t = signup(c)["token"]
     target = put_note(c, t, "여행 계획", "제주 숙소 예약")
     for i in range(30):
@@ -100,7 +100,7 @@ def test_search_large_uses_keywords(make_client, monkeypatch):
 
 
 def test_recognize_cache_and_search(make_client):
-    c = make_client(ai_provider="fake")
+    c = make_client(auto_confirm=True, ai_provider="fake")
     t = signup(c)["token"]
     png = b"\x89PNG fake"
     hx = md5(png)
@@ -128,7 +128,7 @@ def test_recognize_cache_and_search(make_client):
 def test_auto_ocr(make_client):
     import time
 
-    c = make_client(ai_provider="fake", ai_auto_ocr=True)
+    c = make_client(auto_confirm=True, ai_provider="fake", ai_auto_ocr=True)
     t = signup(c)["token"]
     png = b"\x89PNG auto"
     c.put(f"/api/files/{md5(png)}", content=png, headers={**h(t), "content-type": "image/png"})
@@ -143,7 +143,7 @@ def test_transcribe(make_client, monkeypatch):
     c = make_client(ai_provider="off")
     t = signup(c)["token"]
     assert c.post("/api/ai/transcribe", json={"hash": "c" * 32}, headers=h(t)).status_code == 503
-    c = make_client(ai_provider="off", stt_url="http://stt.local/v1")
+    c = make_client(auto_confirm=True, ai_provider="off", stt_url="http://stt.local/v1")
     t = signup(c, "x@example.com")["token"]
     assert c.get("/api/ai/status", headers=h(t)).json()["transcribe"] is True
     audio = b"OggS fake audio"
@@ -160,3 +160,12 @@ def test_transcribe(make_client, monkeypatch):
     png = b"\x89PNG"
     c.put(f"/api/files/{md5(png)}", content=png, headers={**h(t), "content-type": "image/png"})
     assert c.post("/api/ai/transcribe", json={"hash": md5(png)}, headers=h(t)).status_code == 415
+
+
+def test_unconfirmed_account_cannot_spend_ai(make_client):
+    # 아무 주소로나 가입한 계정이 서버 주인의 AI 요금을 쓰지 못하게
+    c = make_client(ai_provider="fake")
+    t = signup(c)["token"]
+    r = c.post("/api/ai/edit", json={"action": "summary", "html": "<p>오늘 회의에서 예산을 정했다</p>"}, headers=h(t))
+    assert r.status_code == 403 and "이메일" in r.json()["detail"]
+    assert c.get("/api/ai/status", headers=h(t)).json()["usedToday"] == 0

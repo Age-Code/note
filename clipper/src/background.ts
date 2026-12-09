@@ -44,7 +44,9 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   await badge(tab.id, r.ok, r.ok ? `저장했습니다: ${r.title}` : `저장하지 못했습니다: ${r.error}`);
 });
 
-chrome.runtime.onMessage.addListener((msg: { type?: string; req?: ClipRequest }, _sender, reply) => {
+chrome.runtime.onMessage.addListener((msg: { type?: string; req?: ClipRequest }, sender, reply) => {
+  // 저장 요청은 이 확장의 팝업에서만 받는다 (웹 페이지에 들어간 스크립트가 보낸 것은 무시)
+  if (sender.id !== chrome.runtime.id || sender.tab) return false;
   if (msg?.type !== 'clip' || !msg.req) return false;
   void clip(msg.req).then(async (r) => {
     await badge(msg.req!.tabId, r.ok, r.ok ? `저장했습니다: ${r.title}` : `저장하지 못했습니다: ${r.error}`);
