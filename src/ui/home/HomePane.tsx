@@ -205,7 +205,7 @@ function IconBtn({ label, onClick, disabled, children }: { label: string; onClic
 
 function WidgetBody({ widget, actions, onPatch, editing }: { widget: Widget; actions: HomeActions; onPatch(p: Partial<Widget>): void; editing?: boolean }) {
   switch (widget.type) {
-    case 'notes': return <NotesWidget actions={actions} wide={!!widget.wide} />;
+    case 'notes': return <NotesWidget actions={actions} wide={!!widget.wide} editing={editing} />;
     case 'scratch': return <ScratchWidget actions={actions} editing={editing} />;
     case 'daily': return <DailyWidget actions={actions} />;
     case 'pinned': return <PinnedWidget widget={widget} actions={actions} onPatch={onPatch} />;
@@ -238,7 +238,7 @@ function NoteLine({ note, onOpen, meta }: { note: Note; onOpen(): void; meta?: R
 }
 
 // ── 노트: 세로 카드 한 줄 + '새 노트 만들기' 카드 (Evernote 홈) ──
-function NotesWidget({ actions, wide }: { actions: HomeActions; wide: boolean }) {
+function NotesWidget({ actions, wide, editing }: { actions: HomeActions; wide: boolean; editing?: boolean }) {
   const [tab, setTab] = useState<'updated' | 'created'>('updated');
   const notes = useActiveNotes();
   const books = useLiveQuery(() => db.notebooks.toArray(), []) ?? [];
@@ -248,11 +248,13 @@ function NotesWidget({ actions, wide }: { actions: HomeActions; wide: boolean })
   const list = [...notes].sort((a, b) => b[tab] - a[tab]).slice(0, wide ? 12 : 6);
   return (
     <div className="relative h-full">
-      <div className="absolute -top-10 right-0 flex gap-0.5" role="group" aria-label="노트 순서">
-        {(['updated', 'created'] as const).map((t) => (
-          <button key={t} onClick={() => setTab(t)} aria-pressed={tab === t} className={`h-7 rounded-md px-2.5 text-[13px] font-medium ${tab === t ? 'bg-surface text-ink' : 'text-ink-2 hover:text-ink'}`}>{t === 'updated' ? '최근 고친' : '최근 만든'}</button>
-        ))}
-      </div>
+      {!editing && (
+        <div className="absolute -top-10 right-0 flex gap-0.5" role="group" aria-label="노트 순서">
+          {(['updated', 'created'] as const).map((t) => (
+            <button key={t} onClick={() => setTab(t)} aria-pressed={tab === t} className={`h-7 rounded-md px-2.5 text-[13px] font-medium ${tab === t ? 'bg-surface text-ink' : 'text-ink-2 hover:text-ink'}`}>{t === 'updated' ? '최근 고친' : '최근 만든'}</button>
+          ))}
+        </div>
+      )}
       <div className="flex h-full gap-2.5 overflow-x-auto pb-1">
         {list.map((n) => {
           const c = counts.get(n.guid);
