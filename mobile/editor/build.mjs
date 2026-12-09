@@ -17,7 +17,9 @@ for (const f of readdirSync(assets)) {
   if (f.endsWith('.js')) {
     html = html.replace(new RegExp(`<script[^>]*src="\\./assets/${f.replace('.', '\\.')}"[^>]*></script>`), () => `<script type="module">${body.replace(/<\/script/gi, '<\\/script')}</script>`);
   } else if (f.endsWith('.css')) {
-    html = html.replace(new RegExp(`<link[^>]*href="\\./assets/${f.replace('.', '\\.')}"[^>]*>`), () => `<style>${body}</style>`);
+    // 수식 글꼴(KaTeX)은 woff2만 남긴다 — 휴대폰 WebView는 모두 woff2를 읽고, 편집기 HTML이 1MB 넘게 줄어든다
+    const css = body.replace(/,\s*url\(data:(?:font|application)\/[^)]*\)\s*format\("(?:woff|truetype)"\)/g, '');
+    html = html.replace(new RegExp(`<link[^>]*href="\\./assets/${f.replace('.', '\\.')}"[^>]*>`), () => `<style>${css}</style>`);
   }
 }
 if (/\.\/assets\//.test(html)) throw new Error('편집기 HTML에 묶이지 않은 파일이 남았습니다');

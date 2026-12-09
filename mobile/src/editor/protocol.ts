@@ -4,7 +4,9 @@ export type Command =
   | 'bold' | 'italic' | 'underline' | 'strike' | 'code'
   | 'h1' | 'h2' | 'h3' | 'paragraph'
   | 'bulletList' | 'orderedList' | 'taskList' | 'blockquote' | 'codeBlock' | 'hr'
-  | 'table' | 'undo' | 'redo' | 'indent' | 'outdent' | 'blur' | 'focusEnd';
+  | 'table' | 'undo' | 'redo' | 'indent' | 'outdent' | 'blur' | 'focusEnd'
+  /** 노트 링크([[)·멘션(@)을 쓰기 시작 · 토글 · 콜아웃 · 목차 · 수식 · 수식 블록 */
+  | 'noteLink' | 'mention' | 'toggle' | 'callout' | 'toc' | 'math' | 'mathBlock';
 
 export interface InsertNode {
   type: 'image' | 'attachment';
@@ -22,7 +24,18 @@ export type ToEditor =
   /** AI 편집: 고른 글·노트 전체를 HTML로 달라 */
   | { type: 'snapshot'; id: number }
   /** AI 편집 결과 넣기 (from·to는 snapshot 때의 고른 범위) */
-  | { type: 'apply'; how: AiApply; html: string; from: number; to: number };
+  | { type: 'apply'; how: AiApply; html: string; from: number; to: number }
+  /** find에 대한 답 */
+  | { type: 'found'; id: number; items: FoundItem[] };
+
+/** [[ 노트 찾기 · @ 사람 찾기 결과 (노트: guid·title, 사람: email·label) */
+export interface FoundItem {
+  guid?: string;
+  title?: string;
+  email?: string;
+  label?: string;
+  hint?: string;
+}
 
 /** replace: 고른 글 바꾸기 · below: 고른 글 아래(없으면 커서)에 · end: 노트 끝에 · all: 노트 전체 바꾸기 */
 export type AiApply = 'replace' | 'below' | 'end' | 'all';
@@ -51,4 +64,10 @@ export type FromEditor =
   | { type: 'needFile'; id: number; hash: string; mime: string }
   | { type: 'openFile'; hash: string; mime: string; fileName: string }
   | { type: 'error'; message: string }
-  | ({ type: 'snapshot'; id: number } & Snapshot);
+  | ({ type: 'snapshot'; id: number } & Snapshot)
+  /** [[ · @ 뒤에 쓴 글로 찾아 달라 */
+  | { type: 'find'; id: number; kind: 'notes' | 'people'; query: string }
+  /** 노트 링크를 눌렀다 */
+  | { type: 'openNote'; guid: string }
+  /** 사람을 언급했다 (알림 보내기) */
+  | { type: 'mentioned'; email: string; label: string };

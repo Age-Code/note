@@ -1,4 +1,5 @@
 import type { Editor } from '@tiptap/react';
+import { insertMath, insertToggle } from './editorKit';
 
 export interface SlashItem {
   id: string;
@@ -15,6 +16,8 @@ export interface SlashContext {
   addTask?(): void;
   /** 이 노트에 연결된 새 일정 */
   addEvent?(): void;
+  /** 수식 넣기 (block: 수식 블록) */
+  math?(block: boolean): void;
 }
 
 const today = () => {
@@ -42,6 +45,13 @@ export const SLASH_ITEMS: SlashItem[] = [
   { id: 'table', section: '고급', label: '표', keywords: 'table grid 표 테이블', run: (e) => e.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
   { id: 'image', section: '첨부', label: '이미지', keywords: 'image picture photo 이미지 사진 그림', run: (_e, c) => c.pickFiles('image/*') },
   { id: 'file', section: '첨부', label: '파일 첨부', keywords: 'file attachment pdf 파일 첨부', run: (_e, c) => c.pickFiles() },
+  { id: 'notelink', section: '고급', label: '노트 링크', keywords: 'note link backlink wiki 노트 링크 연결 [[', run: (e) => e.chain().focus().insertContent('[[').run() },
+  { id: 'mention', section: '고급', label: '사람 언급 (@)', keywords: 'mention person 멘션 언급 사람 @', run: (e) => e.chain().focus().insertContent('@').run() },
+  { id: 'toggle', section: '고급', label: '토글', keywords: 'toggle details collapse fold 토글 접기 펼치기', run: (e) => void insertToggle(e) },
+  { id: 'callout', section: '고급', label: '콜아웃', keywords: 'callout note info tip warning 콜아웃 강조 상자 알림 주의', run: (e) => e.chain().focus().toggleCallout().run() },
+  { id: 'toc', section: '고급', label: '목차', keywords: 'toc table of contents outline 목차 차례', run: (e) => e.chain().focus().insertToc().run() },
+  { id: 'math', section: '고급', label: '수식', keywords: 'math latex equation formula katex 수식 공식', run: (e, c) => (c.math ? c.math(false) : void insertMath(e, false)) },
+  { id: 'mathblock', section: '고급', label: '수식 블록', keywords: 'math block latex equation display 수식 블록 공식', run: (e, c) => (c.math ? c.math(true) : void insertMath(e, true)) },
   { id: 'code', section: '고급', label: '코드 블록', keywords: 'code block 코드', run: (e) => e.chain().focus().toggleCodeBlock().run() },
   { id: 'date', section: '자동 입력', label: '현재 날짜', keywords: 'date today 날짜 오늘', run: (e) => e.chain().focus().insertContent(today()).run() },
   { id: 'time', section: '자동 입력', label: '현재 시각', keywords: 'time now 시각 시간', run: (e) => e.chain().focus().insertContent(nowTime()).run() },

@@ -7,10 +7,15 @@ interface PMNode {
   content?: PMNode[];
 }
 
+const CALLOUT_MARK: Record<string, string> = { info: 'ℹ️', tip: '💡', warn: '⚠️', danger: '⛔' };
+
 function inline(nodes: PMNode[] = []): string {
   return nodes
     .map((n) => {
       if (n.type === 'hardBreak') return '  \n';
+      if (n.type === 'noteLink') return `[[${String(n.attrs?.title || '제목 없음')}]]`;
+      if (n.type === 'mention') return `@${String(n.attrs?.label ?? n.attrs?.id ?? '')}`;
+      if (n.type === 'inlineMath') return `$${String(n.attrs?.latex ?? '')}$`;
       let t = n.text ?? '';
       for (const m of n.marks ?? []) {
         if (m.type === 'code') t = `\`${t}\``;
@@ -36,6 +41,16 @@ function block(n: PMNode, indent = ''): string {
       return '```' + String(n.attrs?.language ?? '') + '\n' + inline(n.content) + '\n```';
     case 'horizontalRule':
       return '---';
+    case 'blockMath':
+      return `$$\n${String(n.attrs?.latex ?? '')}\n$$`;
+    case 'toc':
+      return '';
+    case 'callout':
+      return (n.content ?? []).map((c) => block(c)).join('\n\n').split('\n').map((l, i) => (i === 0 ? `> ${CALLOUT_MARK[String(n.attrs?.kind)] ?? 'ℹ️'} ${l}` : `> ${l}`)).join('\n');
+    case 'details': {
+      const [sum, body] = n.content ?? [];
+      return `<details>\n<summary>${inline(sum?.content)}</summary>\n\n${(body?.content ?? []).map((c) => block(c)).join('\n\n')}\n</details>`;
+    }
     case 'image': {
       const name = String(n.attrs?.fileName ?? n.attrs?.alt ?? '이미지');
       const src = typeof n.attrs?.src === 'string' ? n.attrs.src : name;

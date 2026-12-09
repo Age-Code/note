@@ -9,7 +9,15 @@ interface PMNode {
   content?: PMNode[];
 }
 
-const BLOCK = new Set(['paragraph', 'heading', 'blockquote', 'codeBlock', 'listItem', 'taskItem', 'tableCell', 'tableHeader', 'horizontalRule']);
+const BLOCK = new Set(['paragraph', 'heading', 'blockquote', 'codeBlock', 'listItem', 'taskItem', 'tableCell', 'tableHeader', 'horizontalRule', 'blockMath', 'detailsSummary']);
+
+/** 글이 없는 요소(노트 링크·멘션·수식)가 검색·글자 수에 들어갈 글 */
+function atomText(n: PMNode): string | null {
+  if (n.type === 'noteLink') return String(n.attrs?.title ?? '');
+  if (n.type === 'mention') return `@${String(n.attrs?.label ?? n.attrs?.id ?? '')}`;
+  if (n.type === 'inlineMath' || n.type === 'blockMath') return String(n.attrs?.latex ?? '');
+  return null;
+}
 
 export interface ContentSummary {
   contentText: string;
@@ -34,6 +42,8 @@ export function summarize(doc: unknown): ContentSummary {
       else unchecked++;
     }
     if (typeof n.text === 'string') parts.push(n.text);
+    const a = atomText(n);
+    if (a) parts.push(a);
     n.content?.forEach(walk);
     if (n.type && BLOCK.has(n.type)) parts.push('\n');
   };
@@ -50,6 +60,17 @@ export function summarize(doc: unknown): ContentSummary {
     todoTotal: checked + unchecked,
     resources: collectResources(doc),
   };
+}
+
+/** 본문이 가리키는 다른 노트들 (노트 링크) */
+export function noteLinkGuids(doc: unknown): string[] {
+  const out = new Set<string>();
+  const walk = (n: PMNode) => {
+    if (n.type === 'noteLink' && typeof n.attrs?.guid === 'string') out.add(n.attrs.guid);
+    n.content?.forEach(walk);
+  };
+  if (doc && typeof doc === 'object') walk(doc as PMNode);
+  return [...out];
 }
 
 export const EMPTY_DOC = { type: 'doc', content: [{ type: 'paragraph' }] };

@@ -22,6 +22,7 @@ import { useAiStatus } from '../../lib/ai';
 import { requestSnapshot } from '../../editor/bridge';
 import type { Snapshot } from '../../editor/protocol';
 import { AiEditSheet } from '../../ui/AiEdit';
+import { editorFinder, moreSheet, notifyMention } from '../../lib/mentions';
 
 const SAVE_DELAY = 800;
 const REFRESH = 60_000;
@@ -186,6 +187,7 @@ export default function SharedNoteScreen() {
       try { setAiSnap(await requestSnapshot((m) => editor.current?.post(m))); } catch (e) { toast(e instanceof Error ? e.message : String(e)); }
       return;
     }
+    if (a === 'more') return void moreSheet((m) => editor.current?.post(m), false);
     editor.current?.post({ type: 'command', name: a });
   };
 
@@ -252,6 +254,9 @@ export default function SharedNoteScreen() {
         onState={setActive}
         onFocus={setFocused}
         onError={(m) => toast(m)}
+        onFind={editorFinder(guid, owner)}
+        onOpenNote={() => toast('다른 사람의 노트로 가는 링크라 열 수 없습니다.')}
+        onMention={(email, label) => notifyMention(guid, email, label, owner)}
       />
       {focused && editable ? <Toolbar active={active} onAction={onAction} ai={!!ai?.enabled} /> : null}
       <AiEditSheet

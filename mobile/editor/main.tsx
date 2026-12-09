@@ -15,7 +15,8 @@ import TaskItem from '@tiptap/extension-task-item';
 import { TableKit } from '@tiptap/extension-table';
 import { AttachmentNode, ImageNode } from '../../src/ui/fileNodes';
 import type { FileSource } from '../../src/ui/fileSource';
-import type { ActiveState, Command, FromEditor, ToEditor } from '../src/editor/protocol';
+import type { ActiveState, Command, FoundItem, FromEditor, ToEditor } from '../src/editor/protocol';
+import { insertMath, insertToggle, richExtensions, type RichOptions } from '../../src/ui/editorKit';
 import '../../src/index.css';
 import './mobile.css';
 
@@ -90,6 +91,24 @@ HTMLAnchorElement.prototype.click = function (this: HTMLAnchorElement) {
 
 const files = { source: appFiles, onError: (message: string) => send({ type: 'error', message }) };
 
+// ── [[ 노트 찾기 · @ 사람 찾기: 앱에 묻고 답을 기다린다 ──
+const finds = new Map<number, (items: FoundItem[]) => void>();
+function ask(kind: 'notes' | 'people', query: string): Promise<FoundItem[]> {
+  const id = nextId++;
+  return new Promise((resolve) => {
+    const t = setTimeout(() => { finds.delete(id); resolve([]); }, 4000);
+    finds.set(id, (items) => { clearTimeout(t); resolve(items); });
+    send({ type: 'find', id, kind, query });
+  });
+}
+const rich: RichOptions = {
+  findNotes: async (q) => (await ask('notes', q)).filter((i) => i.guid).map((i) => ({ guid: i.guid!, title: i.title ?? '', hint: i.hint })),
+  openNote: (guid) => send({ type: 'openNote', guid }),
+  findPeople: async (q) => (await ask('people', q)).filter((i) => i.email).map((i) => ({ email: i.email!, label: i.label ?? i.email!, hint: i.hint })),
+  peopleEmpty: '이 노트를 볼 수 있는 다른 사람이 없습니다. 공유하면 @로 언급할 수 있어요',
+  onMention: (p) => send({ type: 'mentioned', email: p.email, label: p.label }),
+};
+
 function extensions(placeholder: string) {
   return [
     StarterKit.configure({ link: { openOnClick: false, autolink: true } }),
@@ -99,6 +118,7 @@ function extensions(placeholder: string) {
     TableKit.configure({ table: { resizable: false } }),
     ImageNode.configure(files),
     AttachmentNode.configure(files),
+    ...richExtensions(rich),
   ];
 }
 
@@ -137,6 +157,13 @@ function run(e: Editor, name: Command) {
     case 'outdent': return e.isActive('taskItem') ? c.liftListItem('taskItem').run() : c.liftListItem('listItem').run();
     case 'blur': return e.commands.blur();
     case 'focusEnd': return e.commands.focus('end');
+    case 'noteLink': return c.insertContent('[[').run();
+    case 'mention': return c.insertContent(' @').run();
+    case 'toggle': return insertToggle(e);
+    case 'callout': return c.toggleCallout().run();
+    case 'toc': return c.insertToc().run();
+    case 'math': return void insertMath(e, false, rich);
+    case 'mathBlock': return void insertMath(e, true, rich);
   }
 }
 
@@ -189,6 +216,10 @@ function App({ init }: { init: Extract<ToEditor, { type: 'load' }> }) {
         case 'file':
           waiting.get(m.id)?.(m.dataUrl);
           waiting.delete(m.id);
+          break;
+        case 'found':
+          finds.get(m.id)?.(m.items);
+          finds.delete(m.id);
           break;
         case 'theme':
           document.documentElement.dataset.theme = m.theme;

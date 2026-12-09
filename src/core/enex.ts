@@ -422,6 +422,9 @@ function inlineEnml(nodes: PMNode[] = []): string {
   return nodes
     .map((n) => {
       if (n.type === 'hardBreak') return '<br/>';
+      if (n.type === 'noteLink') return `<span style="color:#2f7fb8;">[[${esc(xmlSafe(String(n.attrs?.title || '제목 없음')))}]]</span>`;
+      if (n.type === 'mention') return `<b>@${esc(xmlSafe(String(n.attrs?.label ?? n.attrs?.id ?? '')))}</b>`;
+      if (n.type === 'inlineMath') return `<code>${esc(xmlSafe(String(n.attrs?.latex ?? '')))}</code>`;
       if (n.type !== 'text') return '';
       let s = esc(xmlSafe(n.text ?? ''));
       for (const m of n.marks ?? []) {
@@ -472,6 +475,14 @@ function blockEnml(n: PMNode, have: Set<string>): string {
         .join('')}</div>`;
     case 'horizontalRule':
       return '<hr/>';
+    case 'blockMath':
+      return `<div style="-en-codeblock:true;"><div>${esc(xmlSafe(String(n.attrs?.latex ?? '')))}</div></div>`;
+    case 'toc':
+      return '';
+    case 'callout':
+      return `<div style="padding:8px 12px;border-left:4px solid #2fa4b8;background-color:#eef7f9;">${kids(n.content)}</div>`;
+    case 'detailsSummary':
+      return `<div><b>${inlineEnml(n.content)}</b></div>`;
     case 'table':
       return `<table style="border-collapse:collapse;"><tbody>${(n.content ?? [])
         .map((r) => `<tr>${(r.content ?? [])
