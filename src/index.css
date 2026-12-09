@@ -1,4 +1,6 @@
 @import 'tailwindcss';
+/* 휴대폰 편집기(mobile/editor)는 다른 폴더에서 빌드되므로, 같이 쓰는 화면 요소의 클래스를 여기서 찾게 한다 */
+@source './ui';
 
 /*
  * 디자인 토큰 — 회색 단계와 크기는 구현 명세 ④ 웹 실측(다크)값, 브랜드 색만 note 앱 색으로 바꿈.
@@ -598,4 +600,78 @@ mark.sn-hit {
   background: var(--primary);
   color: var(--on-primary);
   font-weight: 600;
+}
+.sn-prose .sn-image {
+  position: relative;
+}
+.sn-prose .sn-sketch-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+  display: none;
+  align-items: center;
+  gap: 4px;
+  border-radius: 999px;
+  background: rgba(20, 20, 20, 0.72);
+  padding: 4px 10px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #fff;
+}
+.sn-prose .sn-image:hover .sn-sketch-btn,
+.sn-prose .sn-image.is-selected .sn-sketch-btn {
+  display: flex;
+}
+
+/* ── 인쇄 · PDF로 저장 (src/ui/printNote.ts) ── */
+#sn-print-root {
+  display: none;
+}
+@media print {
+  @page {
+    margin: 16mm 14mm;
+  }
+  body.sn-printing > *:not(#sn-print-root) {
+    display: none !important;
+  }
+  body.sn-printing,
+  body.sn-printing #root {
+    background: #fff !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+  body.sn-printing #sn-print-root {
+    display: block;
+    color: #111;
+    background: #fff;
+  }
+  #sn-print-root .sn-print-title {
+    margin: 0 0 4px;
+    font-size: 24pt;
+    font-weight: 700;
+  }
+  #sn-print-root .sn-print-meta {
+    margin-bottom: 14pt;
+    font-size: 9pt;
+    color: #666;
+  }
+  #sn-print-root .sn-prose {
+    color: #111;
+  }
+  #sn-print-root img {
+    max-width: 100%;
+    break-inside: avoid;
+  }
+  #sn-print-root table,
+  #sn-print-root pre,
+  #sn-print-root .sn-callout,
+  #sn-print-root .sn-attachment {
+    break-inside: avoid;
+  }
+  #sn-print-root h1,
+  #sn-print-root h2,
+  #sn-print-root h3 {
+    break-after: avoid;
+  }
 }

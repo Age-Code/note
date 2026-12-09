@@ -20,6 +20,7 @@ import { useTheme } from '../../lib/theme';
 import { EditorView, type EditorHandle } from '../../editor/EditorView';
 import type { ActiveState, InsertNode } from '../../editor/protocol';
 import { editorFinder, moreSheet, notifyMention } from '../../lib/mentions';
+import { exportPdf, printNote } from '../../lib/print';
 import { Empty, Header, IconBtn } from '../../ui/kit';
 import { Toolbar, type ToolAction } from '../../ui/Toolbar';
 import { prompt, safe, sheet, toast } from '../../ui/dialogs';
@@ -215,6 +216,8 @@ export default function NoteScreen() {
         { label: '태그 추가', onPress: addTag },
         { label: isShortcut('note', note.guid) ? '바로가기에서 빼기' : '바로가기에 넣기', onPress: () => safe(() => toggleShortcut({ kind: 'note', id: note.guid })) },
         { label: '복제', onPress: () => { const c = duplicateNote(note.guid); if (c) router.replace({ pathname: '/note/[guid]', params: { guid: c.guid } }); } },
+        { label: '인쇄', onPress: () => void printNote((m) => editor.current?.post(m), titleRef.current, get('notebook', note.notebookGuid)?.name ?? '').catch((e) => toast(e instanceof Error ? e.message : String(e))) },
+        { label: 'PDF로 내보내기', onPress: () => void exportPdf((m) => editor.current?.post(m), titleRef.current, get('notebook', note.notebookGuid)?.name ?? '').catch((e) => toast(e instanceof Error ? e.message : String(e))) },
         { label: 'Markdown으로 보내기', onPress: () => void Share.share({ title: note.title || '제목 없음', message: toMarkdown(note.title, note.content) }) },
         {
           label: '노트 정보',

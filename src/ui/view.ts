@@ -11,7 +11,8 @@ export type View =
   | { type: 'tasks' }
   | { type: 'calendar' }
   | { type: 'home' }
-  | { type: 'templates' };
+  | { type: 'templates' }
+  | { type: 'files' };
 
 export type SortKey = 'updated' | 'created' | 'title';
 export type ListMode = 'snippets' | 'cards';

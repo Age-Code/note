@@ -6,7 +6,9 @@ import { Extension, Node, mergeAttributes, type Editor } from '@tiptap/core';
 import { NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from '@tiptap/react';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { useEffect, useState } from 'react';
-import { Download, ExternalLink, File as FileIcon, FileText, ImageOff, Loader2 } from 'lucide-react';
+import { Download, ExternalLink, File as FileIcon, FileText, ImageOff, Loader2, PenLine } from 'lucide-react';
+import { Annotator, type SketchPage } from './annotate/Annotator';
+import { annotatedName, type Shape } from '../core/sketch';
 import { ATTACHMENT_NODE, IMAGE_NODE, checkFileSize, cleanFileName, formatSize, guessMime, isImageMime } from '../core/files';
 import type { FileSource } from './fileSource';
 import { isDesktop } from '../desktop/platform';
@@ -19,6 +21,8 @@ export interface FileNodeOptions {
   onError(message: string): void;
   /** 첨부 아래 AI 도구(글자 인식·받아쓰기)를 보일지 — 내 노트 편집기에서만 */
   ai?: boolean;
+  /** PDF 위에 그리기를 보일지 (휴대폰 편집기는 끔) */
+  noPdfSketch?: boolean;
 }
 
 const ATTRS = {
@@ -51,14 +55,54 @@ function useFileUrl(source: FileSource | null, hash: string | null, mime?: strin
   return state;
 }
 
+/** 그리기 창 상태 (그림·PDF 공통) */
+type Sketch = { title: string; pages: SketchPage[]; save(shapes: Shape[][]): Promise<void> };
+const canSketch = (p: ReactNodeViewProps) => p.editor.isEditable && !!sourceOf(p)?.add;
+
+function SketchButton({ onClick, busy, label = '위에 그리기' }: { onClick(): void; busy?: boolean; label?: string }) {
+  return (
+    <button type="button" title={`${label} (저장하면 그린 그림으로 바뀝니다 · 실행 취소로 원래대로)`} aria-label={label} onClick={onClick} className="sn-sketch-btn">
+      {busy ? <Loader2 size={15} className="animate-spin" /> : <PenLine size={15} />}
+      <span>그리기</span>
+    </button>
+  );
+}
+
 function ImageView(props: ReactNodeViewProps) {
   const a = props.node.attrs as { hash: string | null; src: string | null; mime: string | null; fileName: string | null; width: number | null; height: number | null; alt: string | null };
   const ext = a.src && /^https?:\/\//i.test(a.src) ? a.src : null;
   const { url, loading } = useFileUrl(ext ? null : sourceOf(props), a.hash, a.mime ?? undefined);
   const src = ext ?? url;
   const ratio = a.width && a.height ? `${a.width} / ${a.height}` : undefined;
+  const [sketch, setSketch] = useState<Sketch | null>(null);
+  const [opening, setOpening] = useState(false);
+  const onError = (props.extension.options as FileNodeOptions).onError;
+  const openSketch = async () => {
+    if (!url || !a.hash) return;
+    setOpening(true);
+    try {
+      const { imageSketch } = await import('./annotate/annotate');
+      const sk = await imageSketch(url);
+      setSketch({
+        title: a.fileName || '그림',
+        pages: sk.pages,
+        save: async (shapes) => {
+          const out = await sk.save(shapes);
+          const hash = await sourceOf(props)!.add!(out.data, 'image/png');
+          props.updateAttributes({ hash, mime: 'image/png', size: out.data.byteLength, fileName: annotatedName(a.fileName, 'png'), width: out.width, height: out.height });
+          setSketch(null);
+        },
+      });
+    } catch (e) {
+      onError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setOpening(false);
+    }
+  };
   return (
     <NodeViewWrapper className={`sn-image ${props.selected ? 'is-selected' : ''}`} data-drag-handle="">
+      {src && !ext && canSketch(props) && <SketchButton onClick={openSketch} busy={opening} label="그림 위에 그리기" />}
+      {sketch && <Annotator title={sketch.title} pages={sketch.pages} onSave={(sh) => sketch.save(sh).catch((e) => onError(`저장하지 못했습니다: ${e instanceof Error ? e.message : String(e)}`))} onClose={() => setSketch(null)} />}
       {src ? (
         <img src={src} alt={a.alt ?? a.fileName ?? ''} width={a.width ?? undefined} height={a.height ?? undefined} draggable={false} />
       ) : (
@@ -121,6 +165,32 @@ function AttachmentView(props: ReactNodeViewProps) {
     if (!url) return fail();
     window.open(url, '_blank', 'noopener');
   };
+  const [sketch, setSketch] = useState<Sketch | null>(null);
+  const openSketch = async () => {
+    if (!source || !a.hash) return;
+    setBusy(true);
+    try {
+      const f = await source.read(a.hash).catch(() => null);
+      if (!f) return fail();
+      const { pdfSketch } = await import('./annotate/annotatePdf');
+      const sk = await pdfSketch(f.data);
+      if (sk.total > sk.pages.length) (props.extension.options as FileNodeOptions).onError(`앞의 ${sk.pages.length}쪽까지만 그릴 수 있습니다 (전체 ${sk.total}쪽).`);
+      setSketch({
+        title: name,
+        pages: sk.pages,
+        save: async (shapes) => {
+          const data = await sk.save(shapes);
+          const hash = await source.add!(data, 'application/pdf');
+          props.updateAttributes({ hash, mime: 'application/pdf', size: data.byteLength, fileName: annotatedName(a.fileName, 'pdf') });
+          setSketch(null);
+        },
+      });
+    } catch (e) {
+      (props.extension.options as FileNodeOptions).onError(`PDF를 열지 못했습니다: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
   const Icon = mime.startsWith('text/') || mime === 'application/pdf' ? FileText : FileIcon;
   return (
     <NodeViewWrapper className="sn-attachment-wrap" data-drag-handle="" contentEditable={false}>
@@ -131,11 +201,15 @@ function AttachmentView(props: ReactNodeViewProps) {
         <span className="block text-[12px] text-ink-3">{[mime.split('/')[1]?.toUpperCase().slice(0, 12), a.size != null ? formatSize(a.size) : null].filter(Boolean).join(' · ')}</span>
       </span>
       {busy && <Loader2 size={16} className="animate-spin text-ink-3" />}
+      {mime === 'application/pdf' && canSketch(props) && !(props.extension.options as FileNodeOptions).noPdfSketch && (
+        <button type="button" title="PDF 위에 그리기 (저장하면 주석을 넣은 PDF로 바뀝니다)" aria-label={`${name} 위에 그리기`} onClick={openSketch} className="sn-attachment-btn"><PenLine size={16} /></button>
+      )}
       {OPENABLE.test(mime) && (
         <button type="button" title="새 창에서 열기" aria-label={`${name} 열기`} onClick={open} className="sn-attachment-btn"><ExternalLink size={16} /></button>
       )}
       <button type="button" title="내려받기" aria-label={`${name} 내려받기`} onClick={download} className="sn-attachment-btn"><Download size={16} /></button>
     </div>
+    {sketch && <Annotator title={sketch.title} pages={sketch.pages} onSave={(sh) => sketch.save(sh).catch((e) => (props.extension.options as FileNodeOptions).onError(`저장하지 못했습니다: ${e instanceof Error ? e.message : String(e)}`))} onClose={() => setSketch(null)} />}
     {mime.startsWith('audio/') && <AudioPlayer source={source} hash={a.hash} mime={mime} />}
     {aiOn(props) && <AiFileTools props={props} hash={a.hash} mime={a.mime} />}
     </NodeViewWrapper>

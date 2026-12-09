@@ -26,6 +26,7 @@ import { CalendarPane } from './ui/planner/CalendarPane';
 import { useAlerts } from './ui/planner/alerts';
 import { HomePane } from './ui/home/HomePane';
 import { TemplatesPane } from './ui/templates/TemplatesPane';
+import { FilesPane } from './ui/FilesPane';
 import { TemplatePicker } from './ui/templates/TemplatePicker';
 import { PREF_GUIDS, dailySettings, dayStart } from './core/templates';
 import type { Alert } from './core/tasks';
@@ -39,7 +40,7 @@ import {
 
 type Theme = 'dark' | 'light';
 /** 노트 목록·에디터 대신 자기 화면을 그리는 보기 */
-const NOTELESS = new Set<View['type']>(['shared', 'tasks', 'calendar', 'home', 'templates']);
+const NOTELESS = new Set<View['type']>(['shared', 'tasks', 'calendar', 'home', 'templates', 'files']);
 const load = <T,>(k: string, d: T): T => {
   try {
     const v = localStorage.getItem(`sn.${k}`);
@@ -498,6 +499,8 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
           <CalendarPane />
         ) : view.type === 'home' ? (
           <HomePane actions={{ openNote, setView, newNote: () => void newNote(), openDaily: () => void openDaily(), newFromTemplate: () => setPicker(true) }} />
+        ) : view.type === 'files' ? (
+          <FilesPane onOpenNote={openNote} />
         ) : view.type === 'templates' ? (
           <TemplatesPane onUse={(id) => void newFromTemplate(id)} />
         ) : (

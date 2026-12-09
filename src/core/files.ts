@@ -25,6 +25,17 @@ export const IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/gif', 'ima
 
 export const isImageMime = (m: string) => IMAGE_MIMES.has(m.toLowerCase());
 
+/** 첨부 모아 보기의 종류 */
+export type FileKind = 'image' | 'pdf' | 'doc' | 'audio' | 'other';
+export function fileKind(mime: string): FileKind {
+  const m = (mime || '').toLowerCase();
+  if (isImageMime(m)) return 'image';
+  if (m === 'application/pdf') return 'pdf';
+  if (m.startsWith('audio/') || m.startsWith('video/')) return 'audio';
+  if (m.startsWith('text/') || /word|excel|spreadsheet|presentation|powerpoint|hwp|opendocument|rtf|csv|json/.test(m)) return 'doc';
+  return 'other';
+}
+
 /**
  * blob: 주소를 만들 때 쓸 형식. blob: 주소는 이 앱과 같은 출처(origin)라서, HTML·SVG처럼 스크립트가 도는 형식으로 만들면
  * 남이 넣은 첨부를 새 창에서 여는 순간 그 스크립트가 내 로그인 정보를 읽을 수 있다. 노드에 적힌 형식(mime)은 노트를 고친

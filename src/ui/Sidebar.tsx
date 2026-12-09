@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { keyLabel } from '../desktop/platform';
 import { useState, type ReactNode, forwardRef } from 'react';
-import { ArrowDownUp, BookOpen, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, FileText, Hash, House, Layers, LayoutTemplate, Moon, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, Star, Sun, Trash2, Users, X } from 'lucide-react';
+import { ArrowDownUp, BookOpen, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, FileText, Hash, House, Layers, LayoutTemplate, Moon, Paperclip, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, Star, Sun, Trash2, Users, X } from 'lucide-react';
 import { db } from '../db/db';
 import { repo } from '../db/repo';
 import type { Notebook, Shortcut, Tag } from '../core/types';
@@ -210,6 +210,7 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
         <NavItem icon={<FileText size={16} />} label="노트" count={counts?.active} active={isActive({ type: 'all' })} onClick={() => setView({ type: 'all' })} />
         <NavItem icon={<CheckCircle2 size={16} />} label="작업" count={openTasks || undefined} active={isActive({ type: 'tasks' })} onClick={() => setView({ type: 'tasks' })} />
         <NavItem icon={<CalendarDays size={16} />} label="캘린더" active={isActive({ type: 'calendar' })} onClick={() => setView({ type: 'calendar' })} />
+        <NavItem icon={<Paperclip size={16} />} label="첨부" active={isActive({ type: 'files' })} onClick={() => setView({ type: 'files' })} />
         <NavItem icon={<LayoutTemplate size={16} />} label="템플릿" count={templateCount || undefined} active={isActive({ type: 'templates' })} onClick={() => setView({ type: 'templates' })} />
 
         <Group

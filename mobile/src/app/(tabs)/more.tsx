@@ -3,7 +3,7 @@ import { useMemo } from 'react';
 import { ScrollView, View } from 'react-native';
 import { router } from 'expo-router';
 import Constants from 'expo-constants';
-import { Book, CalendarSync, Cloud, FileText, Info, LayoutTemplate, ScanLine, Sun, Users, LogIn, LogOut, Moon, RefreshCw, Search, Server, Star, Tag as TagIcon, Trash2 } from 'lucide-react-native';
+import { Book, CalendarSync, Cloud, FileText, Info, LayoutTemplate, Paperclip, ScanLine, Sun, Users, LogIn, LogOut, Moon, RefreshCw, Search, Server, Star, Tag as TagIcon, Trash2 } from 'lucide-react-native';
 import { getServerUrl, getSession, signOut, sync, useSyncStatus } from '../../lib/server';
 import { get, getSetting, getShortcuts, openDailyNote, pendingChanges, setSetting, toggleShortcut, trashedNotes, useVersion } from '../../lib/store';
 import { useTheme, type ThemePref } from '../../lib/theme';
@@ -46,6 +46,7 @@ export default function MoreTab() {
       <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
         <ListRow icon={<Sun size={18} color={t.accent} />} label="오늘 노트" onPress={() => { const r = safe(() => openDailyNote()); if (r) { if (r.created) toast('오늘 노트를 만들었습니다.'); openNote(r.note.guid); } }} />
         <ListRow icon={<LayoutTemplate size={18} color={t.ink2} />} label="템플릿으로 새 노트" onPress={() => router.push('/templates')} />
+        <ListRow icon={<Paperclip size={18} color={t.ink2} />} label="첨부 모아 보기" detail="사진·PDF·파일" onPress={() => router.push('/files')} />
         <ListRow icon={<ScanLine size={18} color={t.ink2} />} label="문서 스캔" detail="여러 장 → 노트 한 개" onPress={() => void startScan()} />
         {session ? <ListRow icon={<Users size={18} color={t.ink2} />} label="나와 공유됨" onPress={() => router.push('/shared')} /> : null}
         {session ? <ListRow icon={<CalendarSync size={18} color={t.ink2} />} label="다른 캘린더와 연결" detail="구글·애플 캘린더" onPress={() => router.push('/calendar-feed')} /> : null}
