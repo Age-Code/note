@@ -53,6 +53,7 @@ export const HIGHLIGHTS: { name: string; group: '파스텔' | '선명'; value: s
 ];
 
 export { safeColor } from '../core/color';
+import { safeColor, safeFont, safeSize } from '../core/color';
 
 /** 글꼴 (Evernote 툴바 글꼴 메뉴와 같은 여섯 가지). value null = 기본(산세리프) */
 export const FONTS: { name: string; value: string | null }[] = [
@@ -124,12 +125,42 @@ const CleanJson = Extension.create({
   },
 });
 
+/**
+ * 글자색·글꼴·크기 값은 공유 편집자가 JSON에 아무 값이나 넣을 수 있으니, 읽을 때와 그릴 때 모두 거른다
+ * (거른 값이 없으면 style을 만들지 않는다).
+ */
+const SAFE: Record<string, (v: unknown) => string | null> = { color: safeColor, fontFamily: safeFont, fontSize: safeSize };
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function safeStyle<T extends { extend: (c: any) => T }>(ext: T): T {
+  return ext.extend({
+    addGlobalAttributes() {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const base = ((this as any).parent?.() ?? []) as { types: string[]; attributes: Record<string, any> }[];
+      return base.map((g) => ({
+        ...g,
+        attributes: Object.fromEntries(Object.entries(g.attributes).map(([k, a]) => {
+          const f = SAFE[k];
+          if (!f) return [k, a];
+          return [k, {
+            ...a,
+            parseHTML: (el: HTMLElement) => f(a.parseHTML ? a.parseHTML(el) : null),
+            renderHTML: (attrs: Record<string, unknown>) => {
+              const v = f(attrs[k]);
+              return v && a.renderHTML ? a.renderHTML({ ...attrs, [k]: v }) : {};
+            },
+          }];
+        })),
+      }));
+    },
+  });
+}
+
 export function formatExtensions() {
   return [
     TextStyle,
-    Color.configure({ types: ['textStyle'] }),
-    FontFamily.configure({ types: ['textStyle'] }),
-    FontSize.configure({ types: ['textStyle'] }),
+    safeStyle(Color).configure({ types: ['textStyle'] }),
+    safeStyle(FontFamily).configure({ types: ['textStyle'] }),
+    safeStyle(FontSize).configure({ types: ['textStyle'] }),
     Highlight.configure({ multicolor: true }),
     TextAlign.configure({ types: ['heading', 'paragraph'], alignments: ['left', 'center', 'right', 'justify'] }),
     Subscript,
