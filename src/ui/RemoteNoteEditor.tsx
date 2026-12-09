@@ -9,7 +9,8 @@ import { BubbleMenu } from '@tiptap/react/menus';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Bold, CheckSquare, History, MessageSquare, MessageSquarePlus, Code, Italic, List, ListOrdered, Paperclip, Quote, Redo2, Strikethrough, Table as TableIcon, Underline as UnderlineIcon, Undo2 } from 'lucide-react';
 import { makePatch, type SaveResult, type SharedNoteView } from '../core/sharing';
-import { noteExtensions, pickFiles, Sep, TB } from './Editor';
+import { noteExtensions, notifyMention, peopleFinder, pickFiles, Sep, TB } from './Editor';
+import { getSession } from '../db/server';
 import { insertFiles } from './fileNodes';
 import { remoteFileSource } from './fileSource';
 import { TableBar } from './TableBar';
@@ -61,7 +62,13 @@ export function RemoteNoteEditor({
   cmLive.current = cm.onLive;
 
   const editor = useEditor({
-    extensions: noteExtensions(editable ? '내용을 입력하세요.' : '', { source, onError: onFileError }),
+    extensions: noteExtensions(editable ? '내용을 입력하세요. @ 로 사람 언급' : '', { source, onError: onFileError }, where ? {
+      // 공유받은 노트: 같은 노트를 볼 수 있는 사람을 @로 언급 (노트 링크는 주인의 노트라 열 수 없어 칩만 보인다)
+      findPeople: peopleFinder(() => where.owner, where.guid, () => getSession()?.user.email ?? null),
+      peopleEmpty: '이 노트를 볼 수 있는 다른 사람이 없습니다',
+      onMention: (p) => notifyMention(where.owner, where.guid, p, onFileError),
+      openNote: () => onFileError('다른 사람의 노트로 가는 링크라 열 수 없습니다.'),
+    } : {}),
     content: initial.content as object,
     editable,
     shouldRerenderOnTransaction: true,

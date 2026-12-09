@@ -360,3 +360,242 @@ mark.sn-hit {
   background: var(--surface);
   color: var(--ink);
 }
+
+/* ── 노트 링크 · 멘션 · 토글 · 콜아웃 · 목차 · 수식 (src/ui/editorKit.ts) ── */
+.sn-prose a.sn-notelink {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  padding: 0 6px;
+  color: var(--link);
+  text-decoration: none;
+  font-weight: 500;
+  cursor: pointer;
+}
+.sn-prose a.sn-notelink::before {
+  content: '↗';
+  font-size: 0.8em;
+  opacity: 0.8;
+}
+.sn-prose a.sn-notelink:hover {
+  text-decoration: underline;
+}
+.sn-prose .sn-mention {
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--primary) 16%, transparent);
+  padding: 0 4px;
+  color: var(--primary);
+  font-weight: 600;
+}
+.sn-prose .ProseMirror-selectednode.sn-notelink,
+.sn-prose .ProseMirror-selectednode.sn-mention {
+  outline: 2px solid var(--accent);
+}
+.sn-prose .sn-details {
+  display: flex;
+  gap: 4px;
+  margin: 6px 0;
+}
+.sn-prose .sn-details > button {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin-top: 4px;
+  border-radius: 4px;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.sn-prose .sn-details > button::before {
+  content: '▶';
+  display: inline-block;
+  font-size: 11px;
+  transition: transform 0.15s;
+}
+.sn-prose .sn-details > button:hover {
+  background: var(--surface);
+}
+.sn-prose .sn-details.is-open > button::before {
+  transform: rotate(90deg);
+}
+.sn-prose .sn-details > div {
+  flex: 1;
+  min-width: 0;
+}
+.sn-prose .sn-details summary {
+  list-style: none;
+  font-weight: 600;
+}
+.sn-prose .sn-details summary::-webkit-details-marker {
+  display: none;
+}
+.sn-prose .sn-details [data-type='detailsContent'][hidden] {
+  display: none;
+}
+.sn-prose .sn-details:not(.is-open) [data-type='detailsContent'] {
+  display: none;
+}
+.sn-prose .sn-callout {
+  display: flex;
+  gap: 10px;
+  margin: 10px 0;
+  border-radius: 8px;
+  border-left: 4px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  padding: 8px 12px;
+}
+.sn-prose .sn-callout[data-kind='tip'] {
+  border-color: var(--event);
+  background: color-mix(in srgb, var(--event) 10%, transparent);
+}
+.sn-prose .sn-callout[data-kind='warn'] {
+  border-color: #e0a100;
+  background: color-mix(in srgb, #e0a100 12%, transparent);
+}
+.sn-prose .sn-callout[data-kind='danger'] {
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+}
+.sn-prose .sn-callout-icon {
+  flex: none;
+  height: 24px;
+  margin-top: 4px;
+  font-size: 16px;
+  line-height: 24px;
+  cursor: pointer;
+}
+.sn-prose .sn-callout-body {
+  flex: 1;
+  min-width: 0;
+}
+.sn-prose .sn-toc {
+  margin: 10px 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  user-select: none;
+}
+.sn-prose .sn-toc.ProseMirror-selectednode {
+  outline: 2px solid var(--accent);
+}
+.sn-prose .sn-toc-head {
+  margin-bottom: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.sn-prose .sn-toc-item {
+  display: block;
+  width: 100%;
+  border-radius: 4px;
+  padding-top: 2px;
+  padding-bottom: 2px;
+  text-align: left;
+  color: var(--link);
+  cursor: pointer;
+}
+.sn-prose .sn-toc-item:hover {
+  background: var(--surface);
+}
+.sn-prose .sn-toc-empty {
+  font-size: 13px;
+  color: var(--ink-3);
+}
+.sn-prose .tiptap-mathematics-render {
+  cursor: pointer;
+  border-radius: 4px;
+  padding: 0 2px;
+}
+.sn-prose .tiptap-mathematics-render:hover {
+  background: var(--surface);
+}
+.sn-prose [data-type='block-math'] {
+  margin: 10px 0;
+  text-align: center;
+}
+.sn-suggest {
+  position: fixed;
+  z-index: 60;
+  width: 290px;
+  max-height: 260px;
+  overflow-y: auto;
+  border-radius: 12px;
+  background: var(--app);
+  padding: 6px;
+  box-shadow: var(--shadow-pop, 0 8px 24px rgba(0, 0, 0, 0.2));
+  border: 1px solid var(--line);
+}
+.sn-suggest-item {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  align-items: flex-start;
+  border-radius: 6px;
+  padding: 6px 8px;
+  text-align: left;
+  font-size: 14px;
+  color: var(--ink);
+}
+.sn-suggest-item small {
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.sn-suggest-item.is-active,
+.sn-suggest-item:hover {
+  background: var(--surface);
+}
+.sn-suggest-empty {
+  padding: 6px 8px;
+  font-size: 13px;
+  color: var(--ink-3);
+}
+.sn-dprompt {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.4);
+}
+.sn-dprompt form {
+  width: min(420px, 92vw);
+  border-radius: 12px;
+  background: var(--app);
+  padding: 16px;
+  color: var(--ink);
+}
+.sn-dprompt-title {
+  margin-bottom: 8px;
+  font-weight: 600;
+}
+.sn-dprompt textarea {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--editor);
+  padding: 8px;
+  font-family: ui-monospace, monospace;
+  color: var(--ink);
+}
+.sn-dprompt-hint {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.sn-dprompt-row {
+  margin-top: 12px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.sn-dprompt-row button {
+  border-radius: 999px;
+  padding: 6px 14px;
+}
+.sn-dprompt-row .is-primary {
+  background: var(--primary);
+  color: var(--on-primary);
+  font-weight: 600;
+}

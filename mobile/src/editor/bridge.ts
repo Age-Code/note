@@ -4,7 +4,7 @@ import { blobs } from '../lib/blobs';
 import { ensureFile } from '../lib/server';
 import type { FileScope } from '@core/fileApi';
 import { blobSafeMime } from '@core/files';
-import type { FromEditor, Snapshot, ToEditor } from './protocol';
+import type { FoundItem, FromEditor, Snapshot, ToEditor } from './protocol';
 
 export interface EditorEvents {
   onChange?(content: unknown): void;
@@ -14,6 +14,12 @@ export interface EditorEvents {
   onError?(message: string): void;
   /** 첨부를 받아 올 곳 (기본: 내 파일). 공유받은 노트는 { kind: 'shared', owner, guid } */
   files?: FileScope;
+  /** [[ 노트 찾기 · @ 사람 찾기 (없으면 빈 목록) */
+  onFind?(kind: 'notes' | 'people', query: string): Promise<FoundItem[]> | FoundItem[];
+  /** 노트 링크를 눌렀을 때 */
+  onOpenNote?(guid: string): void;
+  /** 사람을 언급했을 때 */
+  onMention?(email: string, label: string): void;
 }
 
 /** 첨부 하나를 data: 주소로 (없거나 못 받으면 null) */
@@ -76,6 +82,17 @@ export function handleMessage(raw: string, post: (m: ToEditor) => void, ev: Edit
       return;
     case 'error':
       return ev.onError?.(m.message);
+    case 'find': {
+      const id = m.id;
+      void Promise.resolve(ev.onFind?.(m.kind, m.query) ?? [])
+        .catch(() => [])
+        .then((items) => post({ type: 'found', id, items: items.slice(0, 8) }));
+      return;
+    }
+    case 'openNote':
+      return ev.onOpenNote?.(m.guid);
+    case 'mentioned':
+      return ev.onMention?.(m.email, m.label);
     case 'snapshot': {
       const done = snapshots.get(m.id);
       snapshots.delete(m.id);

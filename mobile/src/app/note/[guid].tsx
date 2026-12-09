@@ -19,6 +19,7 @@ import { relDate } from '../../lib/format';
 import { useTheme } from '../../lib/theme';
 import { EditorView, type EditorHandle } from '../../editor/EditorView';
 import type { ActiveState, InsertNode } from '../../editor/protocol';
+import { editorFinder, moreSheet, notifyMention } from '../../lib/mentions';
 import { Empty, Header, IconBtn } from '../../ui/kit';
 import { Toolbar, type ToolAction } from '../../ui/Toolbar';
 import { prompt, safe, sheet, toast } from '../../ui/dialogs';
@@ -126,6 +127,7 @@ export default function NoteScreen() {
       return editor.current?.post({ type: 'link', href });
     }
     if (a === 'ai') return void openAi();
+    if (a === 'more') return void moreSheet((m) => editor.current?.post(m));
     editor.current?.post({ type: 'command', name: a });
   };
 
@@ -328,6 +330,9 @@ export default function NoteScreen() {
           editing.current = f;
         }}
         onError={(m) => toast(m)}
+        onFind={editorFinder(note.guid)}
+        onOpenNote={(g) => (get('note', g)?.active ? router.push(`/note/${g}`) : toast('그 노트를 찾지 못했습니다. 지워졌거나 아직 동기화되지 않았습니다.'))}
+        onMention={(email, label) => notifyMention(note.guid, email, label)}
       />
       {focused && !readOnly ? <Toolbar active={active} onAction={onAction} ai={!!ai?.enabled} /> : null}
       <AiEditSheet

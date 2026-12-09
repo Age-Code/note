@@ -5,13 +5,13 @@
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import {
   Bold, Camera, ChevronDown, Code, Heading1, Heading2, Image as ImageIcon, Indent, Italic, Link, List, ListChecks, ListOrdered,
-  Minus, Outdent, Paperclip, Quote, Sparkles, SquareCode, Strikethrough, Table, Underline,
+  Minus, Outdent, Paperclip, Plus, Quote, Sparkles, SquareCode, Strikethrough, Table, Underline,
 } from 'lucide-react-native';
 import type { ReactNode } from 'react';
 import type { ActiveState, Command } from '../editor/protocol';
 import { useTheme } from '../lib/theme';
 
-export type ToolAction = Command | 'link' | 'image' | 'camera' | 'file' | 'ai';
+export type ToolAction = Command | 'link' | 'image' | 'camera' | 'file' | 'ai' | 'more';
 
 export function Toolbar({ active, onAction, ai }: { active: ActiveState | null; onAction(a: ToolAction): void; ai?: boolean }) {
   const t = useTheme();
@@ -32,6 +32,7 @@ export function Toolbar({ active, onAction, ai }: { active: ActiveState | null; 
     <View style={[s.bar, { backgroundColor: t.panel, borderTopColor: t.line }]}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always" contentContainerStyle={s.row}>
         {ai ? btn('ai', (c) => <Sparkles size={20} color={c === t.ink2 ? t.primary : c} />, 'AI 편집') : null}
+        {btn('more', (c) => <Plus size={21} color={c} />, '더 넣기 (노트 링크·언급·토글·콜아웃·목차·수식)')}
         {btn('taskList', (c) => <ListChecks size={21} color={c} />, '체크리스트', a?.taskList)}
         {btn('bulletList', (c) => <List size={21} color={c} />, '글머리 목록', a?.bulletList)}
         {btn('orderedList', (c) => <ListOrdered size={21} color={c} />, '번호 목록', a?.orderedList)}

@@ -115,3 +115,24 @@ export function findQuote(blocks: TextBlock[], quote: string): { from: number; t
   }
   return null;
 }
+
+/** 노트를 볼 수 있는 사람 (@멘션 목록) */
+export interface NotePerson {
+  email: string;
+  role: 'owner' | 'full' | 'modify' | 'read';
+}
+
+/** @멘션 — server/app/mentions.py */
+export class MentionApi {
+  constructor(private http: Http) {}
+  async people(owner: string, guid: Guid): Promise<NotePerson[]> {
+    return (await this.http('GET', `/api/notes/${seg(owner)}/${seg(guid)}/people`)) as NotePerson[];
+  }
+  /** 그 사람에게 언급 알림 메일 (메일 서버가 없으면 notified=false) */
+  async mention(owner: string, guid: Guid, email: string): Promise<{ notified: boolean }> {
+    return (await this.http('POST', `/api/notes/${seg(owner)}/${seg(guid)}/mentions`, { email })) as { notified: boolean };
+  }
+}
+
+/** 이메일 → 멘션에 보일 이름 (앞부분) */
+export const personLabel = (email: string) => email.split('@')[0] || email;

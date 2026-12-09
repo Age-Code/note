@@ -35,6 +35,11 @@ import { useAi } from './ai/AiContext';
 import { AiEditPanel } from './ai/AiEditPanel';
 import { RecorderBar, canRecord } from './ai/Recorder';
 import type { AiAction } from '../core/ai';
+import { insertMath, insertToggle, richExtensions, type NoteRef, type Person, type RichOptions } from './editorKit';
+import { noteLinkGuids } from '../core/content';
+import { personLabel } from '../core/comments';
+import { mentionApi } from '../db/server';
+import { Link2, Sigma } from 'lucide-react';
 
 /** 내 노트의 첨부: 이 기기 → (로그인했으면) 서버 */
 export const myFiles = localFileSource(() => (getSession() ? fileApi : null));
@@ -42,7 +47,7 @@ export const myFiles = localFileSource(() => (getSession() ? fileApi : null));
 export const download = (name: string, text: string, type = 'text/markdown;charset=utf-8') => saveText(name, text, type);
 
 /** 노트 본문 에디터 확장 (내 노트·공유 노트·링크 페이지가 같은 모양으로 그린다) */
-export function noteExtensions(placeholder: string, files: { source: FileSource | null; onError(message: string): void; ai?: boolean } = { source: null, onError: () => {} }) {
+export function noteExtensions(placeholder: string, files: { source: FileSource | null; onError(message: string): void; ai?: boolean } = { source: null, onError: () => {} }, rich: RichOptions = {}) {
   return [
     StarterKit.configure({ link: { openOnClick: false, autolink: true } }),
     TaskList,
@@ -52,7 +57,72 @@ export function noteExtensions(placeholder: string, files: { source: FileSource 
     ImageNode.configure(files),
     AttachmentNode.configure(files),
     FileDrop.configure(files),
+    ...richExtensions(rich),
   ];
+}
+
+/** 내 노트에서 제목으로 노트 찾기 ([[ 노트 링크) */
+export async function findMyNotes(query: string, except?: string): Promise<NoteRef[]> {
+  const q = query.trim().toLowerCase();
+  const [notes, nbs] = await Promise.all([db.notes.filter((n) => n.active && n.guid !== except && (!q || (n.title || '').toLowerCase().includes(q))).toArray(), db.notebooks.toArray()]);
+  const nbName = new Map(nbs.map((b) => [b.guid, b.name]));
+  return notes
+    .sort((a, b) => Number((b.title || '').toLowerCase().startsWith(q)) - Number((a.title || '').toLowerCase().startsWith(q)) || b.updated - a.updated)
+    .slice(0, 8)
+    .map((n) => ({ guid: n.guid, title: n.title || '제목 없음', hint: nbName.get(n.notebookGuid) }));
+}
+
+/** 노트를 볼 수 있는 사람 중 @ 뒤 글과 맞는 사람 (나는 빼고) */
+export function peopleFinder(owner: () => string | null, guid: string, me: () => string | null) {
+  let cache: { at: number; list: Person[] } | null = null;
+  return async (query: string): Promise<Person[]> => {
+    const o = owner();
+    if (!o) return [];
+    if (!cache || Date.now() - cache.at > 5_000) {
+      const list = await mentionApi.people(o, guid).catch(() => []);
+      const myEmail = me();
+      cache = { at: Date.now(), list: list.filter((p) => p.email !== myEmail).map((p) => ({ email: p.email, label: personLabel(p.email), hint: p.role === 'owner' ? `${p.email} · 주인` : p.email })) };
+    }
+    const q = query.trim().toLowerCase();
+    return cache.list.filter((p) => !q || p.email.toLowerCase().includes(q));
+  };
+}
+
+/** 멘션을 넣은 뒤 알림 보내기 */
+export function notifyMention(owner: string | null, guid: string, p: Person, toast: (m: string) => void) {
+  if (!owner) return;
+  mentionApi.mention(owner, guid, p.email).then(
+    (r) => toast(r.notified ? `${p.label} 님에게 알림 메일을 보냈습니다` : `${p.label} 님을 언급했습니다 (메일 서버가 없어 알림은 보내지 않았습니다)`),
+    (e) => toast(String(e?.message ?? e)),
+  );
+}
+
+/** 이 노트를 가리키는 다른 노트들 (백링크) */
+export function Backlinks({ guid, onOpen }: { guid: string; onOpen(guid: string): void }) {
+  const list = useLiveQuery(() => db.notes.filter((n) => n.active && n.guid !== guid && noteLinkGuids(n.content).includes(guid)).toArray(), [guid]) ?? [];
+  if (!list.length) return null;
+  return (
+    <section className="mt-10 border-t border-line pt-3" aria-label="이 노트를 가리키는 노트">
+      <div className="mb-2 flex items-center gap-1.5 text-[13px] font-semibold text-ink-2"><Link2 size={14} /> 이 노트를 가리키는 노트 {list.length}</div>
+      <div className="flex flex-wrap gap-1.5">
+        {list.sort((a, b) => b.updated - a.updated).map((n) => (
+          <button key={n.guid} onClick={() => onOpen(n.guid)} className="max-w-[260px] truncate rounded-full border border-line px-3 py-1 text-[13px] text-ink hover:bg-surface">
+            {n.title || '제목 없음'}
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/** 노트 링크를 클립보드에 (다른 노트에 붙여 넣으면 링크 칩이 된다) */
+export async function copyNoteLink(guid: string, title: string) {
+  const t = title || '제목 없음';
+  const esc = (x: string) => x.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+  const html = `<a data-note-link="" data-guid="${esc(guid)}" data-title="${esc(t)}">${esc(t)}</a>`;
+  if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+    await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([`[[${t}]]`], { type: 'text/plain' }) })]);
+  } else await navigator.clipboard.writeText(`[[${t}]]`);
 }
 
 /** 파일 고르기 창을 열어 고른 파일을 넣는다 */
@@ -152,6 +222,27 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
   const addTask = () => setTaskFocus((n) => n + 1);
   const addEvent = () => { void flush(); planner?.newEvent({ start: nextHour(), noteGuid: note.guid, title: title || '' }); };
 
+  // 노트 링크·멘션·수식 (명세 ② 노트 링크, @멘션)
+  const openNoteRef = useRef<(g: string) => void>(() => {});
+  openNoteRef.current = async (g: string) => {
+    const n = await db.notes.get(g);
+    if (!n) return toast('그 노트를 찾지 못했습니다. 영구 삭제됐거나 아직 동기화되지 않았습니다.');
+    void flush();
+    if (planner) planner.openNote(g);
+  };
+  const usnRef = useRef(note.usn);
+  usnRef.current = note.usn;
+  const rich = useMemo<RichOptions>(() => ({
+    findNotes: (q) => findMyNotes(q, note.guid),
+    openNote: (g) => openNoteRef.current(g),
+    findPeople: peopleFinder(() => (getSession() && usnRef.current > 0 ? getSession()!.user.id : null), note.guid, () => getSession()?.user.email ?? null),
+    get peopleEmpty() {
+      return !getSession() ? '로그인하고 노트를 공유하면 @로 그 사람을 언급할 수 있습니다' : usnRef.current > 0 ? '이 노트를 공유한 사람이 없습니다. 공유하면 @로 언급하고 알릴 수 있습니다' : '동기화된 뒤에 @로 언급할 수 있습니다';
+    },
+    onMention: (p) => notifyMention(getSession()?.user.id ?? null, note.guid, p, toast),
+    editMath: (latex, block) => prompt({ title: block ? '수식 블록 (LaTeX)' : '수식 (LaTeX)', label: '예: x^2 + y^2 = r^2, \\frac{a}{b}, \\sqrt{x} · 비우면 지웁니다', initial: latex }),
+  }), [note.guid]);
+
   // 슬래시 메뉴 상태
   const [slash, setSlash] = useState<{ query: string; top: number; left: number } | null>(null);
   const [slashIdx, setSlashIdx] = useState(0);
@@ -166,12 +257,12 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
   const runSlash = (ed: TEditor, item: SlashItem) => {
     const q = slashQuery(ed);
     if (q) ed.chain().focus().deleteRange({ from: q.from, to: q.to }).run();
-    item.run(ed, { pickFiles: (accept) => attach(ed, accept), addTask, addEvent });
+    item.run(ed, { pickFiles: (accept) => attach(ed, accept), addTask, addEvent, math: (block) => void insertMath(ed, block, rich) });
     setSlash(null);
   };
 
   const editor = useEditor({
-    extensions: noteExtensions('내용을 입력하세요. / 를 누르면 요소를 넣을 수 있습니다.', { source: myFiles, onError: (m) => toast(m), ai: true }),
+    extensions: noteExtensions('내용을 입력하세요. / 로 요소 넣기 · [[ 로 노트 링크 · @ 로 사람 언급', { source: myFiles, onError: (m) => toast(m), ai: true }, rich),
     content: note.content as object,
     shouldRerenderOnTransaction: true,
     editable: !readOnly,
@@ -292,6 +383,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
               } },
               ...(ai.enabled ? [{ label: 'AI로 노트 정리', onSelect: () => openAi('cleanup') }, { label: 'AI로 제목 제안', onSelect: () => openAi('title') }] : []),
               { label: '복제', onSelect: () => { flush(); safe(() => repo.duplicateNote(note.guid)); } },
+              { label: '노트 링크 복사', onSelect: () => copyNoteLink(note.guid, title).then(() => toast('노트 링크를 복사했습니다. 다른 노트에 붙여 넣으세요.'), () => toast('클립보드에 쓰지 못했습니다.')) },
               { label: isShortcut ? '바로가기에서 빼기' : '바로가기에 추가', onSelect: () => safe(() => repo.toggleShortcut({ kind: 'note', id: note.guid })) },
               { label: 'Markdown으로 내보내기', onSelect: () => { flush(); download(`${(title || '제목 없음').replace(/[\\/:*?"<>|]/g, '_')}.md`, toMarkdown(title, editor?.getJSON() ?? note.content)); } },
               { label: 'ENEX로 내보내기', onSelect: async () => { await flush(); await safe(() => exportNotesToEnex([note.guid], title || '제목 없음')); } },
@@ -336,6 +428,16 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
           <Sep />
           <TB label="표 넣기" active={editor.isActive('table')} onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}><TableIcon size={16} /></TB>
           <TB label="이미지·파일 첨부" onClick={() => attach(editor)}><Paperclip size={16} /></TB>
+          <Menu label="더 넣기" align="left" trigger={<span className="flex items-center gap-1 whitespace-nowrap px-1.5 text-[13px]"><Sigma size={15} /> 넣기<ChevronDown size={12} /></span>}
+            items={[
+              { label: '노트 링크  [[', onSelect: () => editor.chain().focus().insertContent('[[').run() },
+              { label: '사람 언급  @', onSelect: () => editor.chain().focus().insertContent(' @').run() },
+              { label: '토글', onSelect: () => insertToggle(editor) },
+              { label: '콜아웃', onSelect: () => editor.chain().focus().toggleCallout().run() },
+              { label: '목차', onSelect: () => editor.chain().focus().insertToc().run() },
+              { label: '수식', onSelect: () => void insertMath(editor, false, rich) },
+              { label: '수식 블록', onSelect: () => void insertMath(editor, true, rich) },
+            ]} />
           <Sep />
           <TB label="작업 추가" onClick={addTask}><ListTodo size={16} /></TB>
           {planner && <TB label="일정 추가" onClick={addEvent}><CalendarPlus size={16} /></TB>}
@@ -413,6 +515,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
           )}
           <NoteTasks noteGuid={note.guid} readOnly={readOnly} focusKey={taskFocus} />
           <EditorContent editor={editor} />
+          <Backlinks guid={note.guid} onOpen={(g) => openNoteRef.current(g)} />
         </div>
 
         {editor && slash && items.length > 0 && (

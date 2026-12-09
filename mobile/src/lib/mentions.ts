@@ -1,0 +1,61 @@
+/** 편집기의 [[ 노트 링크 · @멘션 — 노트는 이 기기에서 찾고, 사람은 서버(노트를 볼 수 있는 사람)에서 받는다 */
+import { MentionApi, personLabel } from '@core/comments';
+import type { FoundItem } from '../editor/protocol';
+import { sheet, toast } from '../ui/dialogs';
+import type { Command, ToEditor } from '../editor/protocol';
+import { getSession, http } from './server';
+import { activeNotes, get } from './store';
+import { online } from './share';
+
+const api = new MentionApi(http);
+
+function findNotes(query: string, except: string): FoundItem[] {
+  const q = query.trim().toLowerCase();
+  return activeNotes()
+    .filter((n) => n.guid !== except && (!q || (n.title || '').toLowerCase().includes(q)))
+    .sort((a, b) => Number((b.title || '').toLowerCase().startsWith(q)) - Number((a.title || '').toLowerCase().startsWith(q)) || b.updated - a.updated)
+    .slice(0, 8)
+    .map((n) => ({ guid: n.guid, title: n.title || '제목 없음', hint: get('notebook', n.notebookGuid)?.name }));
+}
+
+async function findPeople(owner: string | null, guid: string, query: string): Promise<FoundItem[]> {
+  const s = getSession();
+  if (!online() || !s) return [];
+  // 내 노트는 서버에 올라간 뒤에만
+  if (!owner) {
+    const n = get('note', guid);
+    if (!n || n.usn <= 0) return [];
+  }
+  const q = query.trim().toLowerCase();
+  const list = await api.people(owner ?? s.user.id, guid);
+  return list
+    .filter((p) => p.email !== s.user.email && (!q || p.email.toLowerCase().includes(q)))
+    .map((p) => ({ email: p.email, label: personLabel(p.email), hint: p.email }));
+}
+
+/** owner: 공유받은 노트면 주인 id (그때는 노트 링크 찾기는 하지 않는다) */
+export const editorFinder = (guid: string, owner: string | null = null) => (kind: 'notes' | 'people', query: string) =>
+  kind === 'notes' ? (owner ? [] : findNotes(query, guid)) : findPeople(owner, guid, query);
+
+export function notifyMention(guid: string, email: string, label: string, owner: string | null = null) {
+  const s = getSession();
+  if (!online() || !s) return;
+  api.mention(owner ?? s.user.id, guid, email).then(
+    (r) => toast(r.notified ? `${label} 님에게 알림 메일을 보냈습니다` : `${label} 님을 언급했습니다`),
+    (e) => toast(e instanceof Error ? e.message : String(e)),
+  );
+}
+
+/** 툴바 '+' : 편집기 추가 요소 넣기 */
+export function moreSheet(post: (m: ToEditor) => void, noteLink = true) {
+  const cmd = (name: Command) => () => post({ type: 'command', name });
+  return sheet([
+    ...(noteLink ? [{ label: '노트 링크  [[', onPress: cmd('noteLink') }] : []),
+    { label: '사람 언급  @', onPress: cmd('mention') },
+    { label: '토글', onPress: cmd('toggle') },
+    { label: '콜아웃', onPress: cmd('callout') },
+    { label: '목차', onPress: cmd('toc') },
+    { label: '수식', onPress: cmd('math') },
+    { label: '수식 블록', onPress: cmd('mathBlock') },
+  ], '넣기');
+}
