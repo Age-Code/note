@@ -38,6 +38,8 @@ interface Props {
   drawer?: boolean;
   /** 최근 노트 열기 */
   onOpenNote(guid: string): void;
+  /** 있으면 검색 칸을 누를 때 칸에서 입력받는 대신 가운데 검색 창을 연다 */
+  onOpenSearch?(): void;
 }
 
 const HINT_KEY = 'sn.shortcutHintClosed';
@@ -47,7 +49,7 @@ const HINT_KEY = 'sn.shortcutHintClosed';
  * 검색 → 새 노트·빠른 단추 → 바로가기 → 노트·작업·파일·캘린더·템플릿 → 노트북·태그·나와 공유됨 → 스페이스 → (맨 아래 고정) 계정 줄.
  * 가운데만 스크롤되고, 계정 줄은 어느 화면에서나 사이드바 맨 아래에 붙어 있다.
  */
-export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ view, setView, onNewNote, onNewTask, onNewEvent, onNewFromTemplate, onDaily, extras, query, setQuery, onCollapse, account, notebookShare, spaces, drawer, onOpenNote }, searchRef) {
+export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ view, setView, onNewNote, onNewTask, onNewEvent, onNewFromTemplate, onDaily, extras, query, setQuery, onCollapse, account, notebookShare, spaces, drawer, onOpenNote, onOpenSearch }, searchRef) {
   const notebooks = useLiveQuery(() => db.notebooks.orderBy('name').toArray(), []) ?? [];
   const tags = useLiveQuery(() => db.tags.orderBy('name').toArray(), []) ?? [];
   const searches = useLiveQuery(() => db.searches.orderBy('name').toArray(), []) ?? [];
@@ -129,30 +131,37 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
           )}
         </div>
 
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (query.trim()) setView({ type: 'search', query: query.trim() });
-          }}
-          className="relative"
-          role="search"
-        >
-          <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-2" />
-          <input
-            ref={searchRef}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => e.key === 'Escape' && setQuery('')}
-            placeholder={`검색 (${keyLabel('⌘K', 'Ctrl+K')})`}
-            aria-label="노트 검색"
-            className="h-10 w-full rounded-lg bg-surface pl-9 pr-8 text-[14px] text-ink outline-none placeholder:text-ink-2 focus:ring-1 focus:ring-accent"
-          />
-          {query && (
-            <button type="button" onClick={() => setQuery('')} aria-label="검색어 지우기" className="absolute right-2 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded text-ink-2 hover:text-ink">
-              <X size={14} />
-            </button>
-          )}
-        </form>
+        {onOpenSearch ? (
+          <button type="button" onClick={onOpenSearch} aria-label="노트 검색" className="relative flex h-10 w-full items-center rounded-lg bg-surface pl-9 pr-3 text-left text-[14px] text-ink-2 hover:text-ink focus:outline-none focus:ring-1 focus:ring-accent">
+            <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" />
+            {`검색 (${keyLabel('⌘K', 'Ctrl+K')})`}
+          </button>
+        ) : (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (query.trim()) setView({ type: 'search', query: query.trim() });
+            }}
+            className="relative"
+            role="search"
+          >
+            <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-2" />
+            <input
+              ref={searchRef}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => e.key === 'Escape' && setQuery('')}
+              placeholder={`검색 (${keyLabel('⌘K', 'Ctrl+K')})`}
+              aria-label="노트 검색"
+              className="h-10 w-full rounded-lg bg-surface pl-9 pr-8 text-[14px] text-ink outline-none placeholder:text-ink-2 focus:ring-1 focus:ring-accent"
+            />
+            {query && (
+              <button type="button" onClick={() => setQuery('')} aria-label="검색어 지우기" className="absolute right-2 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded text-ink-2 hover:text-ink">
+                <X size={14} />
+              </button>
+            )}
+          </form>
+        )}
 
         {/* 만들기 줄: 새 노트 알약 + 둥근 단추(새 작업 · 새 일정 · 새로 만들기) — 간격 6px */}
         <div className="mt-2.5 flex items-center gap-1.5">
