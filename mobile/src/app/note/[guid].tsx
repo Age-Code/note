@@ -21,7 +21,7 @@ import { EditorView, type EditorHandle } from '../../editor/EditorView';
 import type { ActiveState, InsertNode } from '../../editor/protocol';
 import { editorFinder, moreSheet, notifyMention } from '../../lib/mentions';
 import { exportPdf, printNote } from '../../lib/print';
-import { Empty, Header, IconBtn } from '../../ui/kit';
+import { Empty, Header, IconBtn, tagChipColor } from '../../ui/kit';
 import { Toolbar, type ToolAction } from '../../ui/Toolbar';
 import { prompt, safe, sheet, toast } from '../../ui/dialogs';
 import { openShare } from '../../ui/menus';
@@ -264,7 +264,7 @@ export default function NoteScreen() {
                 { label: '태그 노트 보기', onPress: () => router.push({ pathname: '/tag/[guid]', params: { guid: tag.guid } }) },
                 { label: '이 노트에서 떼기', danger: true, onPress: () => removeTagFromNote(note.guid, tag.guid) },
               ], `태그 · ${tag.name}`))}
-              style={[s.tag, { backgroundColor: t.chip }]}
+              style={[s.tag, { backgroundColor: tagChipColor(tag.color) ?? t.chip }]}
             >
               <Text style={[s.tagText, { color: t.ink2 }]}>{tag.name}</Text>
               {!readOnly ? <X size={11} color={t.ink3} /> : null}

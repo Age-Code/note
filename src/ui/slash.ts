@@ -51,6 +51,7 @@ export const SLASH_ITEMS: SlashItem[] = [
   { id: 'callout', section: '고급', label: '콜아웃', keywords: 'callout note info tip warning 콜아웃 강조 상자 알림 주의', run: (e) => e.chain().focus().toggleCallout().run() },
   { id: 'toc', section: '고급', label: '목차', keywords: 'toc table of contents outline 목차 차례', run: (e) => e.chain().focus().insertToc().run() },
   { id: 'math', section: '고급', label: '수식', keywords: 'math latex equation formula katex 수식 공식', run: (e, c) => (c.math ? c.math(false) : void insertMath(e, false)) },
+  { id: 'diagram', section: '고급', label: '도표 (Mermaid)', keywords: 'mermaid diagram flowchart chart sequence gantt mindmap 도표 다이어그램 흐름도 순서도 간트 마인드맵', run: (e) => e.chain().focus().insertMermaid().run() },
   { id: 'mathblock', section: '고급', label: '수식 블록', keywords: 'math block latex equation display 수식 블록 공식', run: (e, c) => (c.math ? c.math(true) : void insertMath(e, true)) },
   { id: 'code', section: '고급', label: '코드 블록', keywords: 'code block 코드', run: (e) => e.chain().focus().toggleCodeBlock().run() },
   { id: 'date', section: '자동 입력', label: '현재 날짜', keywords: 'date today 날짜 오늘', run: (e) => e.chain().focus().insertContent(today()).run() },

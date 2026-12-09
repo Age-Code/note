@@ -6,6 +6,7 @@
  * - usn: 서버가 매긴 마지막 변경 번호(아직 올리지 않았으면 0). dirty: 로컬에서 바뀌어 올려야 함.
  */
 import type { ResourceRef } from './files';
+import type { TagColor } from './tagColors';
 
 export type Guid = string;
 export type Timestamp = number; // 1970-01-01 UTC 기준 ms
@@ -69,6 +70,8 @@ export interface Tag extends SyncFields {
   guid: Guid;
   name: string;
   parentGuid: Guid | null;
+  /** 태그 색 이름 (core/tagColors.ts). 없으면 기본 */
+  color?: TagColor | null;
 }
 
 export interface SavedSearch extends SyncFields {

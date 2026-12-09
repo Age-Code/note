@@ -17,6 +17,9 @@ export default defineConfig({
     alias: [
       // PDF 위에 그리기(pdfjs·pdf-lib)는 빼서 편집기 HTML을 가볍게
       { find: /^\.\/annotate\/annotatePdf$/, replacement: resolve(repo, 'src/ui/annotate/annotatePdf.stub.ts') },
+      // 도표 그리기(mermaid, 5MB+)는 넣지 않고 서버에서 받아 쓴다
+      { find: /^\.\/mermaidRender$/, replacement: resolve(repo, 'mobile/editor/mermaidRender.mobile.ts') },
+      { find: /^\.\.\/\.\.\/src\/ui\/mermaidRender$/, replacement: resolve(repo, 'mobile/editor/mermaidRender.mobile.ts') },
       { find: /^react$/, replacement: resolve(repo, 'node_modules/react') },
       { find: /^react\/(.*)$/, replacement: resolve(repo, 'node_modules/react') + '/$1' },
       { find: /^react-dom$/, replacement: resolve(repo, 'node_modules/react-dom') },

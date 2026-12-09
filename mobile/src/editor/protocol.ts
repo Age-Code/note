@@ -6,7 +6,9 @@ export type Command =
   | 'bulletList' | 'orderedList' | 'taskList' | 'blockquote' | 'codeBlock' | 'hr'
   | 'table' | 'undo' | 'redo' | 'indent' | 'outdent' | 'blur' | 'focusEnd'
   /** 노트 링크([[)·멘션(@)을 쓰기 시작 · 토글 · 콜아웃 · 목차 · 수식 · 수식 블록 */
-  | 'noteLink' | 'mention' | 'toggle' | 'callout' | 'toc' | 'math' | 'mathBlock' | 'encrypt';
+  | 'noteLink' | 'mention' | 'toggle' | 'callout' | 'toc' | 'math' | 'mathBlock' | 'encrypt'
+  /** 도표(Mermaid) · 표 정렬(커서 열 기준) · 표 필터 */
+  | 'diagram' | 'tableSortAsc' | 'tableSortDesc' | 'tableFilter';
 
 export interface InsertNode {
   type: 'image' | 'attachment';
@@ -15,7 +17,8 @@ export interface InsertNode {
 
 /** 앱 → 편집기 */
 export type ToEditor =
-  | { type: 'load'; content: unknown; editable: boolean; theme: 'light' | 'dark'; placeholder: string; autofocus?: boolean }
+  /** serverUrl: 연결한 서버 (도표 그리기 도구를 받아 옴). EditorView가 채운다 */
+  | { type: 'load'; content: unknown; editable: boolean; theme: 'light' | 'dark'; placeholder: string; autofocus?: boolean; serverUrl?: string | null }
   | { type: 'command'; name: Command }
   | { type: 'link'; href: string | null }
   | { type: 'insert'; nodes: InsertNode[] }

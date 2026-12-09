@@ -5,6 +5,10 @@ import type { ComponentType, Ref } from 'react';
 import { EDITOR_HTML } from './editorHtml';
 import { handleMessage, type EditorEvents } from './bridge';
 import type { ToEditor } from './protocol';
+import { getMode, getServerUrl } from '../lib/server';
+
+/** load에 서버 주소를 붙인다 (편집기가 도표 그리기 도구를 서버에서 받는다) */
+const withServer = (m: ToEditor): ToEditor => (m.type === 'load' ? { ...m, serverUrl: getMode() === 'server' ? getServerUrl() || null : null } : m);
 
 // react-native-webview 14의 타입이 RN 0.88 타입과 겹쳐 props가 never가 되므로 필요한 만큼만 다시 적는다
 type Injectable = { injectJavaScript(js: string): void };
@@ -16,7 +20,7 @@ export interface EditorHandle {
 
 export const EditorView = forwardRef<EditorHandle, EditorEvents & { background: string }>(function EditorView(props, ref) {
   const web = useRef<Injectable>(null);
-  const post = (m: ToEditor) => web.current?.injectJavaScript(`window.__note && window.__note.receive(${JSON.stringify(m)}); true;`);
+  const post = (m: ToEditor) => web.current?.injectJavaScript(`window.__note && window.__note.receive(${JSON.stringify(withServer(m))}); true;`);
   useImperativeHandle(ref, () => ({ post }));
   return (
     <WebView

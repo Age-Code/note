@@ -57,6 +57,10 @@ export function moreSheet(post: (m: ToEditor) => void, noteLink = true) {
     { label: '목차', onPress: cmd('toc') },
     { label: '수식', onPress: cmd('math') },
     { label: '수식 블록', onPress: cmd('mathBlock') },
+    { label: '도표 (Mermaid)', onPress: cmd('diagram') },
     { label: '고른 글 암호화', onPress: cmd('encrypt') },
+    { label: '표: 이 열 오름차순 정렬', onPress: cmd('tableSortAsc') },
+    { label: '표: 이 열 내림차순 정렬', onPress: cmd('tableSortDesc') },
+    { label: '표: 이 열로 거르기', onPress: cmd('tableFilter') },
   ], '넣기');
 }

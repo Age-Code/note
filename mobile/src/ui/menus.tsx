@@ -1,6 +1,7 @@
 /** 길게 누르거나 ··· 를 눌렀을 때 뜨는 메뉴 */
 import type { Notebook, Tag } from '@core/types';
-import { deleteNotebook, deleteTag, isShortcut, renameNotebook, renameTag, setDefaultNotebook, setNotebookStack, toggleShortcut } from '../lib/store';
+import { TAG_COLORS } from '@core/tagColors';
+import { deleteNotebook, deleteTag, isShortcut, renameNotebook, renameTag, setTagColor, setDefaultNotebook, setNotebookStack, toggleShortcut } from '../lib/store';
 import { router } from 'expo-router';
 import { ensureUploaded, myId, online } from '../lib/share';
 import { confirm, prompt, safe, sheet, toast } from './dialogs';
@@ -33,6 +34,10 @@ export async function tagMenu(tag: Tag) {
   await sheet(
     [
       { label: '이름 바꾸기', onPress: async () => { const v = await prompt({ title: '태그 이름', value: tag.name }); if (v != null) safe(() => renameTag(tag.guid, v)); } },
+      { label: '색 정하기', onPress: () => void sheet([
+        { label: tag.color ? '색 없음' : '색 없음 ✓', onPress: () => safe(() => setTagColor(tag.guid, null)) },
+        ...TAG_COLORS.map((c) => ({ label: `● ${c.label}${tag.color === c.id ? ' ✓' : ''}`, onPress: () => safe(() => setTagColor(tag.guid, c.id)) })),
+      ], `태그 색 · ${tag.name}`) },
       { label: isShortcut('tag', tag.guid) ? '바로가기에서 빼기' : '바로가기에 넣기', onPress: () => safe(() => toggleShortcut({ kind: 'tag', id: tag.guid })) },
       { label: '태그 삭제', danger: true, onPress: async () => { if (await confirm({ title: `'${tag.name}' 태그 삭제`, message: '노트에서 이 태그만 떼고 노트는 남깁니다.', ok: '삭제', danger: true })) deleteTag(tag.guid); } },
     ],

@@ -3,6 +3,7 @@
  * 위젯: 노트 · 스크래치 패드 · 오늘 노트 · 고정 노트 · 내 작업 · 캘린더 · 바로가기 · 태그 · 노트북 · 최근 첨부 · 필터한 노트.
  * '꾸미기'에서 추가·삭제·순서·너비를 바꾸고, 배치와 스크래치 패드는 여러 기기에서 같이 쓴다(공용 설정).
  */
+import { tagChipStyle } from '../tagStyle';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
@@ -453,7 +454,7 @@ function TagsWidget({ actions }: { actions: HomeActions }) {
   return (
     <div className="flex flex-wrap content-start gap-1.5 p-3">
       {tags.map((t) => (
-        <button key={t.guid} onClick={() => actions.setView({ type: 'tag', guid: t.guid })} className="flex h-7 items-center gap-1.5 rounded-full bg-surface px-3 text-[13px] text-ink hover:ring-1 hover:ring-accent">
+        <button key={t.guid} onClick={() => actions.setView({ type: 'tag', guid: t.guid })} className="flex h-7 items-center gap-1.5 rounded-full bg-surface px-3 text-[13px] text-ink hover:ring-1 hover:ring-accent" style={tagChipStyle(t)}>
           {t.name}<span className="text-[11px] text-ink-3">{count.get(t.guid) ?? 0}</span>
         </button>
       ))}

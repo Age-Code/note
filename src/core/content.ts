@@ -9,13 +9,14 @@ interface PMNode {
   content?: PMNode[];
 }
 
-const BLOCK = new Set(['paragraph', 'heading', 'blockquote', 'codeBlock', 'listItem', 'taskItem', 'tableCell', 'tableHeader', 'horizontalRule', 'blockMath', 'detailsSummary']);
+const BLOCK = new Set(['paragraph', 'heading', 'blockquote', 'codeBlock', 'listItem', 'taskItem', 'tableCell', 'tableHeader', 'horizontalRule', 'blockMath', 'detailsSummary', 'mermaid']);
 
 /** 글이 없는 요소(노트 링크·멘션·수식)가 검색·글자 수에 들어갈 글 */
 function atomText(n: PMNode): string | null {
   if (n.type === 'noteLink') return String(n.attrs?.title ?? '');
   if (n.type === 'mention') return `@${String(n.attrs?.label ?? n.attrs?.id ?? '')}`;
   if (n.type === 'inlineMath' || n.type === 'blockMath') return String(n.attrs?.latex ?? '');
+  if (n.type === 'mermaid') return String(n.attrs?.code ?? '');
   return null;
 }
 

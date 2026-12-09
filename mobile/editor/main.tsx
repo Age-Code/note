@@ -16,7 +16,9 @@ import { TableKit } from '@tiptap/extension-table';
 import { AttachmentNode, ImageNode } from '../../src/ui/fileNodes';
 import type { FileSource } from '../../src/ui/fileSource';
 import type { ActiveState, Command, FoundItem, FromEditor, ToEditor } from '../src/editor/protocol';
-import { encryptSelection, insertMath, insertToggle, richExtensions, type RichOptions } from '../../src/ui/editorKit';
+import { domPrompt, encryptSelection, insertMath, insertToggle, richExtensions, type RichOptions } from '../../src/ui/editorKit';
+import { setMermaidBase } from '../../src/ui/mermaidRender';
+import { currentTableFiltered } from '../../src/ui/tableTools';
 import '../../src/index.css';
 import './mobile.css';
 
@@ -197,6 +199,18 @@ function run(e: Editor, name: Command) {
     case 'encrypt':
       if (e.state.selection.empty) return send({ type: 'error', message: '암호화할 글을 먼저 고르세요.' });
       return void encryptSelection(e);
+    case 'diagram': return c.insertMermaid().run();
+    case 'tableSortAsc':
+    case 'tableSortDesc':
+      if (!c.sortTableByColumn(name === 'tableSortAsc' ? 'asc' : 'desc').run()) send({ type: 'error', message: '표 안에 커서를 두세요. 세로로 합친 칸이 있으면 정렬할 수 없습니다.' });
+      return;
+    case 'tableFilter': {
+      if (!e.isActive('table')) return send({ type: 'error', message: '거를 표의 열에 커서를 두세요.' });
+      const cur = currentTableFiltered(e.state);
+      return void domPrompt('이 열로 행 거르기', cur?.text ?? '', '이 글이 든 행만 보입니다. 비우고 확인하면 필터를 풉니다. 노트 내용은 바뀌지 않습니다.').then((t) => {
+        if (t != null) e.chain().focus().filterTableColumn(t).run();
+      });
+    }
   }
 }
 
@@ -232,6 +246,7 @@ function App({ init }: { init: Extract<ToEditor, { type: 'load' }> }) {
     window.__note.receive = (m) => {
       switch (m.type) {
         case 'load':
+          setMermaidBase(m.serverUrl ?? null);
           editor.setEditable(m.editable);
           editor.commands.setContent(m.content as object, { emitUpdate: false });
           document.documentElement.dataset.theme = m.theme;
@@ -307,6 +322,7 @@ window.__note = {
       return;
     }
     if (m.type !== 'load') return;
+    setMermaidBase(m.serverUrl ?? null);
     document.documentElement.dataset.theme = m.theme;
     root ??= createRoot(document.getElementById('root')!);
     root.render(<App init={m} />);

@@ -43,6 +43,8 @@ function block(n: PMNode, indent = ''): string {
       return '---';
     case 'blockMath':
       return `$$\n${String(n.attrs?.latex ?? '')}\n$$`;
+    case 'mermaid':
+      return '```mermaid\n' + String(n.attrs?.code ?? '') + '\n```';
     case 'toc':
       return '';
     case 'encrypted':
