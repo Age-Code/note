@@ -327,6 +327,15 @@ export function createRepo(db: NoteDB = defaultDb) {
     else delete a.reminderDoneTime;
     await db.notes.update(guid, { attributes: a, updated: now(), dirty: true });
   }
+  /** 편집 보호 켜기·끄기 — 내용이 바뀐 게 아니므로 수정 날짜는 그대로 둔다 */
+  async function setNoteProtected(guid: Guid, on: boolean) {
+    const n = await db.notes.get(guid);
+    if (!n) return;
+    const a = { ...n.attributes };
+    if (on) a.editProtected = true;
+    else delete a.editProtected;
+    await db.notes.update(guid, { attributes: a, dirty: true });
+  }
   async function clearNoteReminder(guid: Guid) {
     const n = await db.notes.get(guid);
     if (!n) return;
@@ -435,7 +444,7 @@ export function createRepo(db: NoteDB = defaultDb) {
     filledTemplate, createNoteFromTemplate, applyTemplateToNote, saveNoteAsTemplate, copyBuiltinTemplate, createTemplate, updateTemplate, deleteTemplate,
     getPref, setPref, getDailySettings, openDailyNote,
     createTask, updateTask, setTaskDone, deleteTask, createEvent, updateEvent, deleteEvent, createNoteForEvent,
-    setNoteReminder, setNoteReminderDone, clearNoteReminder,
+    setNoteReminder, setNoteReminderDone, clearNoteReminder, setNoteProtected,
     reconcileDefaults, ensureDefaultNotebook, createNotebook, renameNotebook, setNotebookStack, setDefaultNotebook, deleteNotebook,
     createNote, updateNoteContent, updateNoteTitle, moveNote, duplicateNote, trashNote, restoreNote, expungeNote, emptyTrash,
     createTag, renameTag, setTagColor, setTagParent, deleteTag, addTagToNote, removeTagFromNote,
