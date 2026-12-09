@@ -117,8 +117,8 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
 
   return (
     <aside className={`group/side relative flex h-full w-[240px] shrink-0 flex-col ${drawer ? 'bg-app shadow-modal' : ''}`} aria-label="사이드바">
-      {/* 가운데만 스크롤 */}
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pb-3 pt-3">
+      {/* 위 고정: 이름표·검색·만들기 줄 (세로로 넘쳐도 찌그러지지 않게) */}
+      <div className="shrink-0 px-3 pt-3">
         {/* 우리 이름표 (로고·이름) */}
         <div className="mb-2 flex h-7 items-center justify-between px-1">
           <div className="flex items-center gap-2">
@@ -190,6 +190,10 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
           </div>
         </div>
 
+      </div>
+
+      {/* 가운데만 스크롤 */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pb-3">
         <nav className="mt-5 flex flex-col gap-px" aria-label="메뉴">
           <NavItem icon={<House size={16} />} label="홈" active={isActive({ type: 'home' })} onClick={() => setView({ type: 'home' })} />
           {/* 바로가기: 비어 있으면 안내 카드 */}
