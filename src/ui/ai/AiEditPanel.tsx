@@ -26,7 +26,7 @@ function selectionHtml(editor: Editor, from: number, to: number): string {
 }
 
 export function AiEditPanel({ editor, onClose, onTitle, start }: { editor: Editor; onClose(): void; onTitle(title: string): void; start?: AiAction }) {
-  const { status, refresh } = useAi();
+  const { status, refresh, texts } = useAi();
   // 창을 열 때의 선택 범위 (결과를 넣을 자리)
   const range = useRef({ from: editor.state.selection.from, to: editor.state.selection.to });
   const hasSel = range.current.from !== range.current.to;
@@ -43,9 +43,18 @@ export function AiEditPanel({ editor, onClose, onTitle, start }: { editor: Edito
     setResult(null);
     const { from, to } = range.current;
     const sel = selectionHtml(editor, from, to);
-    const whole = editor.getHTML();
+    let whole = editor.getHTML();
+    if (action === 'meeting') {
+      // 노트에 든 녹음을 받아쓴 글도 회의 내용으로 넘긴다
+      const heard: string[] = [];
+      editor.state.doc.descendants((n) => {
+        const t = typeof n.attrs?.hash === 'string' ? texts.get(n.attrs.hash) : undefined;
+        if (t?.kind === 'audio' && t.text) heard.push(t.text);
+      });
+      if (heard.length) whole += heard.map((t) => `<h4>녹음 받아쓰기</h4><p>${t.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</p>`).join('');
+    }
     // 고른 글이 없으면 노트 전체를 대상으로 (이어 쓰기·제목·정리는 원래 노트 전체)
-    const html = action === 'cleanup' || action === 'title' ? '' : sel || (action === 'continue' ? '' : whole);
+    const html = action === 'cleanup' || action === 'title' ? '' : sel || (action === 'continue' || action === 'meeting' ? '' : whole);
     try {
       const r = await aiApi.edit(action, { html, context: whole, instruction: instr });
       if (action === 'cleanup' && r.html) {
@@ -72,11 +81,13 @@ export function AiEditPanel({ editor, onClose, onTitle, start }: { editor: Edito
     return () => document.removeEventListener('keydown', esc);
   }, [onClose]);
 
-  const apply = (how: 'replace' | 'below' | 'all') => {
+  const apply = (how: 'replace' | 'below' | 'all' | 'top' | 'end') => {
     if (!result?.html) return;
     const { from, to } = range.current;
     const chain = editor.chain().focus();
     if (how === 'all') chain.setContent(result.html, { emitUpdate: true }).focus('start').run();
+    else if (how === 'top') chain.insertContentAt(0, result.html).run();
+    else if (how === 'end') chain.insertContentAt(editor.state.doc.content.size, result.html).run();
     else if (how === 'replace') chain.insertContentAt({ from, to }, result.html).run();
     else if (from === to && result.action === 'continue') chain.insertContentAt(editor.state.doc.content.size, result.html).run();
     else chain.insertContentAt(to, result.html).run();
@@ -88,7 +99,7 @@ export function AiEditPanel({ editor, onClose, onTitle, start }: { editor: Edito
     await navigator.clipboard?.writeText(text).catch(() => {});
   };
 
-  const noteActions: AiAction[] = ['cleanup', 'summary', 'actions', 'continue', 'title'];
+  const noteActions: AiAction[] = ['cleanup', 'summary', 'meeting', 'actions', 'continue', 'title'];
 
   return (
     <div className="absolute right-4 top-3 z-30 flex max-h-[calc(100%-24px)] w-[380px] flex-col overflow-hidden rounded-xl bg-app shadow-pop ring-1 ring-line" role="dialog" aria-label="AI 편집">
@@ -117,6 +128,11 @@ export function AiEditPanel({ editor, onClose, onTitle, start }: { editor: Edito
             <div className="mt-3 flex flex-wrap gap-1.5">
               {result.text != null ? (
                 <Btn primary onClick={() => { onTitle(result.text!); onClose(); }}><Check size={14} /> 제목으로 쓰기</Btn>
+              ) : result.action === 'meeting' && !hasSel ? (
+                <>
+                  <Btn primary onClick={() => apply('top')}><Check size={14} /> 노트 맨 위에 넣기</Btn>
+                  <Btn onClick={() => apply('end')}><CornerDownLeft size={14} /> 끝에 넣기</Btn>
+                </>
               ) : result.action === 'cleanup' ? (
                 <Btn primary onClick={() => apply('all')}><Check size={14} /> 노트에 적용</Btn>
               ) : hasSel ? (

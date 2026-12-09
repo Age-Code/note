@@ -60,7 +60,7 @@ export function AiEditSheet({
     setError(null);
     setResult(null);
     // 고른 글이 없으면 노트 전체를 대상으로 (이어 쓰기·제목·정리는 원래 노트 전체)
-    const html = action === 'cleanup' || action === 'title' ? '' : snap.selection || (action === 'continue' ? '' : snap.whole);
+    const html = action === 'cleanup' || action === 'title' ? '' : snap.selection || (action === 'continue' || action === 'meeting' ? '' : snap.whole);
     try {
       const r = await aiApi.edit(action, { html, context: snap.whole, instruction });
       if (action === 'cleanup' && r.html) {
@@ -145,7 +145,7 @@ export function AiEditSheet({
               ) : (
                 <View>
                   <Text style={[s.group, { color: t.ink3 }]}>노트 전체</Text>
-                  {(['cleanup', 'summary', 'actions', 'continue', 'title'] as AiAction[]).map((a) => item(AI_LABEL[a], () => void run(a)))}
+                  {(['cleanup', 'summary', 'meeting', 'actions', 'continue', 'title'] as AiAction[]).map((a) => item(AI_LABEL[a], () => void run(a)))}
                   <Text style={{ color: t.ink3, fontSize: 12, paddingHorizontal: 18, paddingTop: 6 }}>글을 길게 눌러 고른 뒤 ✨를 누르면 요약·다듬기·번역 같은 메뉴가 나옵니다.</Text>
                 </View>
               )}

@@ -16,11 +16,11 @@ export interface AiStatus {
 
 export type AiAction =
   | 'summary' | 'bullets' | 'shorter' | 'longer' | 'rewrite' | 'fix' | 'formal' | 'continue' | 'title'
-  | 'translate_en' | 'translate_ko' | 'table' | 'actions' | 'email' | 'custom' | 'cleanup';
+  | 'translate_en' | 'translate_ko' | 'table' | 'actions' | 'email' | 'custom' | 'cleanup' | 'meeting';
 
 /** 고른 글에 쓰는 AI 편집 메뉴 (명세 ② §9 AI Edit: 요약·바꿔쓰기·오타 수정·이어쓰기·번역·형식 변환) */
 export const AI_EDIT_GROUPS: { title: string; items: { action: AiAction; label: string }[] }[] = [
-  { title: '요약', items: [{ action: 'summary', label: '짧게 요약' }, { action: 'bullets', label: '핵심 글머리표' }, { action: 'actions', label: '할 일 뽑기' }] },
+  { title: '요약', items: [{ action: 'summary', label: '짧게 요약' }, { action: 'bullets', label: '핵심 글머리표' }, { action: 'actions', label: '할 일 뽑기' }, { action: 'meeting', label: '회의록으로 요약' }] },
   { title: '다듬기', items: [{ action: 'rewrite', label: '자연스럽게 다듬기' }, { action: 'fix', label: '맞춤법·오타 고치기' }, { action: 'shorter', label: '더 짧게' }, { action: 'longer', label: '더 길게' }, { action: 'formal', label: '격식체로' }] },
   { title: '바꾸기', items: [{ action: 'translate_en', label: '영어로 번역' }, { action: 'translate_ko', label: '한국어로 번역' }, { action: 'table', label: '표로 정리' }, { action: 'email', label: '이메일 형식으로' }] },
   { title: '쓰기', items: [{ action: 'continue', label: '이어 쓰기' }] },
@@ -37,6 +37,20 @@ export interface AiSearchResult {
   answer: string;
   results: { guid: string; title: string; reason: string }[];
 }
+
+/** 정리 비서 제안 하나 (바꿀 것만 들어 있다) */
+export interface OrganizeSuggestion {
+  guid: string;
+  title: string;
+  /** 옮길 노트북. guid가 null이면 새로 만든다 */
+  notebook: { guid: string | null; name: string } | null;
+  /** 붙일 태그. guid가 null이면 새 태그 */
+  tags: { guid: string | null; name: string }[];
+  newTitle: string | null;
+  reason: string;
+}
+
+export const ORGANIZE_MAX = 30;
 
 export interface AiText {
   hash: string;
@@ -55,6 +69,9 @@ export class AiApi {
   }
   async search(query: string): Promise<AiSearchResult> {
     return (await this.http('POST', '/api/ai/search', { query })) as AiSearchResult;
+  }
+  async organize(guids: string[]): Promise<{ suggestions: OrganizeSuggestion[] }> {
+    return (await this.http('POST', '/api/ai/organize', { guids: guids.slice(0, ORGANIZE_MAX) })) as { suggestions: OrganizeSuggestion[] };
   }
   async recognize(hash: string, force = false): Promise<AiText> {
     return (await this.http('POST', '/api/ai/recognize', { hash, force })) as AiText;

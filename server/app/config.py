@@ -65,6 +65,11 @@ class Settings:
     stt_url: str = field(default_factory=lambda: os.environ.get("NOTE_STT_URL", "").rstrip("/"))
     stt_key: str = field(default_factory=lambda: os.environ.get("NOTE_STT_KEY", ""))
     stt_model: str = field(default_factory=lambda: os.environ.get("NOTE_STT_MODEL", "whisper-1"))
+    # 의미 검색·관련 노트: OpenAI 호환 /embeddings 주소(예: https://api.openai.com/v1, https://api.voyageai.com/v1).
+    # 비우면 서버 안에서 가벼운 글자 조각(n-gram) 비교로 대신한다 — 키 없이 되지만 뜻보다는 표현이 비슷한 노트를 찾는다.
+    embed_url: str = field(default_factory=lambda: os.environ.get("NOTE_EMBED_URL", "").rstrip("/"))
+    embed_key: str = field(default_factory=lambda: os.environ.get("NOTE_EMBED_KEY", ""))
+    embed_model: str = field(default_factory=lambda: os.environ.get("NOTE_EMBED_MODEL", "text-embedding-3-small"))
 
     # Google 로그인. Google Cloud 콘솔에서 만든 OAuth '웹 애플리케이션' 클라이언트의 ID와 비밀.
     # 둘 다 있어야 켜지고, 승인된 리디렉션 URI에 <NOTE_PUBLIC_URL>/api/auth/google/callback 을 넣어야 한다.

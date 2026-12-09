@@ -145,6 +145,9 @@ AI 편집·AI로 찾기·글자 인식은 Anthropic API 키가 있어야 켜집�
 | `NOTE_STT_URL` | (비움) | 받아쓰기용 OpenAI 호환 음성 인식 주소. 예) `https://api.openai.com/v1` 또는 집에서 띄운 whisper 서버 |
 | `NOTE_STT_KEY` | (비움) | 그 음성 인식 서버의 키 |
 | `NOTE_STT_MODEL` | `whisper-1` | 음성 인식 모델 이름 |
+| `NOTE_EMBED_URL` | (비움) | 의미 검색·관련 노트용 OpenAI 호환 임베딩 주소. 예) `https://api.openai.com/v1`, `https://api.voyageai.com/v1`. 비우면 서버 안의 글자 조각 비교로 대신합니다(키 불필요) |
+| `NOTE_EMBED_KEY` | (비움) | 그 임베딩 서버의 키 |
+| `NOTE_EMBED_MODEL` | `text-embedding-3-small` | 임베딩 모델 이름(Voyage면 예: `voyage-3.5-lite`). 바꾸면 노트 벡터를 처음부터 다시 만듭니다 |
 
 바꾼 뒤 `docker compose up -d --build`(또는 `sudo systemctl restart note`)로 다시 띄우면 서버 로그에 `AI 켜짐`이 찍힙니다.
 
