@@ -102,7 +102,7 @@ export function AppLockGate({ children }: { children: React.ReactNode }) {
 
   return (
     <>
-      <div className="h-full" aria-hidden={isLocked || undefined} inert={isLocked || undefined} style={isLocked ? { filter: 'blur(14px)', pointerEvents: 'none', userSelect: 'none' } : undefined}>{children}</div>
+      <div aria-hidden={isLocked || undefined} inert={isLocked || undefined} style={isLocked ? { filter: 'blur(14px)', pointerEvents: 'none', userSelect: 'none' } : undefined}>{children}</div>
       {isLocked && cfg && <LockScreen cfg={cfg} />}
     </>
   );
