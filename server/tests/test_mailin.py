@@ -111,3 +111,34 @@ def test_mail_respects_quota_and_retries(make_client, tmp_path, monkeypatch):
         assert not (drop / "b.eml").exists() and (drop / "b.failed").exists()
     finally:
         conn.close()
+
+
+def test_gmail_style_korean_mail(make_client, tmp_path):
+    """Gmail처럼 제목은 =?UTF-8?B?…?=, 본문은 multipart/alternative + base64인 한국어 메일"""
+    import base64
+    drop = tmp_path / "drop"
+    drop.mkdir()
+    c = make_client(mailin_address="note@example.com", mailin_dir=str(drop), mailin_minutes=0)
+    t = signup(c)["token"]
+    tag = str(uuid.uuid4())
+    put(c, t, "tag", {"guid": tag, "name": "메일", "parentGuid": None})
+    addr = c.get("/api/mailin", headers=h(t)).json()["address"]
+    b64 = lambda s: base64.b64encode(s.encode()).decode()  # noqa: E731
+    raw = (
+        f"Delivered-To: {addr}\nMIME-Version: 1.0\nSubject: =?UTF-8?B?{b64('테스트 #메일')}?=\n"
+        f"From: =?UTF-8?B?{b64('보낸 사람')}?= <x@gmail.com>\nTo: {addr}\n"
+        'Content-Type: multipart/alternative; boundary="b1"\n\n'
+        '--b1\nContent-Type: text/plain; charset="UTF-8"\nContent-Transfer-Encoding: base64\n\n'
+        f"{b64('테스트 본문입니다' + chr(13) + chr(10))}\n"
+        '--b1\nContent-Type: text/html; charset="UTF-8"\nContent-Transfer-Encoding: base64\n\n'
+        f"{b64('<div dir=\"ltr\">테스트 본문입니다</div>')}\n--b1--\n"
+    ).replace("\n", "\r\n").encode()
+    (drop / "g.eml").write_bytes(raw)
+    conn = db.connect(c.app.state.settings.database)
+    try:
+        assert mailin.poll(conn, c.app.state.settings) == 1
+    finally:
+        conn.close()
+    n = c.get("/api/sync/chunk?afterUsn=0&kinds=note", headers=h(t)).json()["items"][0]["entity"]
+    assert n["title"] == "테스트" and n["tagGuids"] == [tag]
+    assert n["contentText"] == "테스트 본문입니다"
