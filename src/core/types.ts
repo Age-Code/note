@@ -37,6 +37,8 @@ export interface NoteAttributes {
   placeName?: string;
   conflictSourceNoteGuid?: Guid;
   lastEditedBy?: string;
+  /** 편집 보호 — 실수로 고치지 않게 열 때 읽기 전용 (Evernote 'Edit protection') */
+  editProtected?: boolean;
 }
 
 export interface Note extends SyncFields {

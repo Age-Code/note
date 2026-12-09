@@ -53,7 +53,7 @@ export function HomePane({ actions }: { actions: HomeActions }) {
       {bg && <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-[180px]" style={{ background: bg.css }} />}
       <div className="relative mx-auto w-full max-w-[1280px] px-8 pb-16 pt-7 max-md:px-4">
         <header className={`mb-6 flex flex-wrap items-end gap-3 ${bg ? 'min-h-[120px] rounded-xl' : ''}`}>
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1 basis-60">
             <div className={`text-[13px] ${bg ? 'text-white/90 [text-shadow:0_1px_2px_rgba(0,0,0,.35)]' : 'text-ink-2'}`}>{now.getFullYear()}년 {now.getMonth() + 1}월 {now.getDate()}일 {WEEK[now.getDay()]}요일</div>
             <h1 className={`text-[28px] font-semibold tracking-tight ${bg ? 'text-white [text-shadow:0_1px_3px_rgba(0,0,0,.4)]' : 'text-ink'}`}>{greeting(now)}</h1>
           </div>

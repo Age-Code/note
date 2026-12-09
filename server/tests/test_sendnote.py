@@ -91,3 +91,16 @@ def test_render_link_card():
     out = render("t", card("https://e.com/x"), set())
     assert '<a href="https://e.com/x">&lt;b&gt;제목&lt;/b&gt;</a>' in out and "설명" in out
     assert "<a href" not in render("t", card("javascript:alert(1)"), set())
+
+
+def test_render_format_marks():
+    doc = {"type": "doc", "content": [
+        {"type": "paragraph", "attrs": {"textAlign": "center"}, "content": [
+            {"type": "text", "text": "a", "marks": [{"type": "textStyle", "attrs": {"color": "#e5484d"}}]},
+            {"type": "text", "text": "b", "marks": [{"type": "highlight", "attrs": {"color": "red;background:url(x)"}}]},
+            {"type": "text", "text": "2", "marks": [{"type": "superscript"}]}]},
+        {"type": "pageBreak"}]}
+    out = render("t", doc, set())
+    assert "text-align:center" in out and '<span style="color:#e5484d">a</span>' in out
+    assert "url(x)" not in out and '<mark style="background:#fff3a3">b</mark>' in out
+    assert "<sup>2</sup>" in out and "page-break-after:always" in out

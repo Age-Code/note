@@ -22,6 +22,9 @@ function inline(nodes: PMNode[] = []): string {
         else if (m.type === 'bold') t = `**${t}**`;
         else if (m.type === 'italic') t = `*${t}*`;
         else if (m.type === 'strike') t = `~~${t}~~`;
+        else if (m.type === 'highlight') t = `==${t}==`;
+        else if (m.type === 'superscript') t = `<sup>${t}</sup>`;
+        else if (m.type === 'subscript') t = `<sub>${t}</sub>`;
         else if (m.type === 'link') t = `[${t}](${String(m.attrs?.href ?? '')})`;
       }
       return t;
@@ -41,6 +44,8 @@ function block(n: PMNode, indent = ''): string {
       return '```' + String(n.attrs?.language ?? '') + '\n' + inline(n.content) + '\n```';
     case 'horizontalRule':
       return '---';
+    case 'pageBreak':
+      return '<div style="page-break-after: always"></div>';
     case 'blockMath':
       return `$$\n${String(n.attrs?.latex ?? '')}\n$$`;
     case 'mermaid':

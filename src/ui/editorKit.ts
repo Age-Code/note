@@ -3,6 +3,7 @@
  * 웹·데스크톱 편집기(src/ui/Editor.tsx)와 휴대폰 편집기(mobile/editor)가 같이 쓰므로 React 없이 DOM으로만 그린다.
  * 화면마다 다른 것(노트 찾기·열기, 사람 목록, 수식 고치기 창)은 RichOptions로 받는다.
  */
+import { formatExtensions } from './formatKit';
 import { Extension, Node, mergeAttributes, type Editor } from '@tiptap/core';
 import { DOMParser as PMDOMParser, DOMSerializer, type Node as PMNode } from '@tiptap/pm/model';
 import { seal, unseal } from '../core/crypt';
@@ -650,6 +651,7 @@ export function richExtensions(rich: RichOptions = {}) {
     Encrypted,
     Mermaid,
     TableTools,
+    ...formatExtensions(),
     Mathematics.configure({
       katexOptions: { throwOnError: false },
       inlineOptions: { onClick: edit(false) },

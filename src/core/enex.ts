@@ -4,6 +4,7 @@
  * 가져올 때는 아래 허용 목록에 있는 요소만 노드로 옮기므로 script·iframe·on* 속성 같은 것은 자연히 버려진다.
  * 브라우저의 DOMParser를 쓴다(테스트는 jsdom).
  */
+import { safeColor } from './color';
 import { ATTACHMENT_NODE, IMAGE_NODE, cleanFileName, guessMime, isImageMime, md5Bytes } from './files';
 import type { NoteAttributes } from './types';
 
@@ -110,7 +111,14 @@ function marksFor(e: Element, marks: Mark[]): Mark[] {
     if (st.includes('font-style:italic')) out = add({ type: 'italic' });
     if (/text-decoration[^;]*underline/.test(st)) out = add({ type: 'underline' });
     if (/text-decoration[^;]*line-through/.test(st)) out = add({ type: 'strike' });
+    const color = safeColor(/(?:^|;)color:([^;]+)/.exec(st)?.[1]);
+    if (color) out = [...out.filter((x) => x.type !== 'textStyle'), { type: 'textStyle', attrs: { color } }];
+    const bg = safeColor(/background(?:-color)?:([^;]+)/.exec(st)?.[1]);
+    if (bg && bg !== '#fff' && bg !== '#ffffff') out = [...out.filter((x) => x.type !== 'highlight'), { type: 'highlight', attrs: { color: bg } }];
   }
+  if (t === 'sup') out = add({ type: 'superscript' });
+  if (t === 'sub') out = add({ type: 'subscript' });
+  if (t === 'mark') out = add({ type: 'highlight', attrs: { color: null } });
   // code 마크는 다른 마크와 같이 쓸 수 없다 (Tiptap 기본 스키마)
   if (out.some((m) => m.type === 'code')) out = out.filter((m) => m.type === 'code' || m.type === 'link');
   return out;
@@ -276,6 +284,7 @@ function blockOf(e: Element, ctx: Ctx): PMNode[] {
     case 'table':
       return tableOf(e, ctx);
     default: {
+      if (/page-break-after:always|break-after:page/.test(st) && !(e.textContent ?? '').trim()) return [{ type: 'pageBreak' }];
       if (st.includes('-en-codeblock:true')) {
         // 줄마다 <div>로 들어 있다
         const lines = Array.from(e.children).length ? Array.from(e.childNodes).map((c) => (c.textContent ?? '').replace(/\n$/, '')) : [e.textContent ?? ''];
@@ -293,7 +302,9 @@ function blockOf(e: Element, ctx: Ctx): PMNode[] {
       e.childNodes.forEach((c) => inlineNodes(c, [], run));
       // <div><br/></div> 는 빈 줄
       const onlyBreak = run.length > 0 && run.every((r) => r.type === 'hardBreak' || (r.type === 'text' && !r.text!.trim()));
-      return [onlyBreak ? para() : para(run)];
+      const p = onlyBreak ? para() : para(run);
+      const align = /text-align:(center|right|justify)/.exec(st)?.[1];
+      return [align ? { ...p, attrs: { ...(p.attrs ?? {}), textAlign: align } } : p];
     }
   }
 }
@@ -433,6 +444,10 @@ function inlineEnml(nodes: PMNode[] = []): string {
         else if (m.type === 'underline') s = `<u>${s}</u>`;
         else if (m.type === 'strike') s = `<s>${s}</s>`;
         else if (m.type === 'code') s = `<code>${s}</code>`;
+        else if (m.type === 'superscript') s = `<sup>${s}</sup>`;
+        else if (m.type === 'subscript') s = `<sub>${s}</sub>`;
+        else if (m.type === 'textStyle' && safeColor(m.attrs?.color)) s = `<span style="color:${safeColor(m.attrs!.color)};">${s}</span>`;
+        else if (m.type === 'highlight') s = `<span style="background-color:${safeColor(m.attrs?.color) ?? '#fff3a3'};">${s}</span>`;
         else if (m.type === 'link' && LINK_OK.test(String(m.attrs?.href ?? ''))) s = `<a href="${esc(String(m.attrs!.href))}">${s}</a>`;
       }
       return s;
@@ -442,17 +457,24 @@ function inlineEnml(nodes: PMNode[] = []): string {
 
 const textOf = (n: PMNode): string => (n.text ?? '') + (n.content ?? []).map(textOf).join('');
 
+const alignStyle = (n: PMNode) => {
+  const a = String(n.attrs?.textAlign ?? '');
+  return a === 'center' || a === 'right' || a === 'justify' ? ` style="text-align:${a};"` : '';
+};
+
 function blockEnml(n: PMNode, have: Set<string>): string {
   const kids = (c: PMNode[] = []) => c.map((x) => blockEnml(x, have)).join('');
   switch (n.type) {
     case 'paragraph': {
       const s = inlineEnml(n.content);
-      return `<div>${s || '<br/>'}</div>`;
+      return `<div${alignStyle(n)}>${s || '<br/>'}</div>`;
     }
     case 'heading': {
       const l = Math.min(Math.max(Number(n.attrs?.level) || 1, 1), 6);
-      return `<h${l}>${inlineEnml(n.content)}</h${l}>`;
+      return `<h${l}${alignStyle(n)}>${inlineEnml(n.content)}</h${l}>`;
     }
+    case 'pageBreak':
+      return '<div style="page-break-after:always;"></div>';
     case 'bulletList':
     case 'orderedList': {
       const t = n.type === 'bulletList' ? 'ul' : 'ol';

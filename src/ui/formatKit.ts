@@ -1,0 +1,109 @@
+/**
+ * 글자 서식 확장 (Evernote 편집 툴바의 글자색·형광펜·정렬·위/아래 첨자·페이지 나누기).
+ * DOM만 쓰므로 휴대폰 WebView 편집기(mobile/editor)도 editorKit을 거쳐 같은 확장을 쓴다 — 빠지면 그 서식이 지워진다.
+ */
+import { Extension, Node, mergeAttributes } from '@tiptap/core';
+import { TextStyle, Color } from '@tiptap/extension-text-style';
+import Highlight from '@tiptap/extension-highlight';
+import TextAlign from '@tiptap/extension-text-align';
+import Subscript from '@tiptap/extension-subscript';
+import Superscript from '@tiptap/extension-superscript';
+
+declare module '@tiptap/core' {
+  interface Commands<ReturnType> {
+    pageBreak: { setPageBreak: () => ReturnType };
+  }
+}
+
+/** 글자색 (라이트·다크 둘 다에서 읽히는 중간 밝기) */
+export const TEXT_COLORS: { name: string; value: string | null }[] = [
+  { name: '기본', value: null },
+  { name: '회색', value: '#8a8f98' },
+  { name: '빨강', value: '#e5484d' },
+  { name: '주황', value: '#f2673f' },
+  { name: '노랑', value: '#d4a106' },
+  { name: '초록', value: '#2f9e5b' },
+  { name: '청록', value: '#2fa4b8' },
+  { name: '파랑', value: '#3b7ddd' },
+  { name: '보라', value: '#8b5cf6' },
+  { name: '분홍', value: '#d6409f' },
+];
+
+/** 형광펜 — 파스텔·선명 두 묶음 (Evernote 11 형광펜 팔레트처럼) */
+export const HIGHLIGHTS: { name: string; group: '파스텔' | '선명'; value: string }[] = [
+  { name: '노랑', group: '파스텔', value: '#fff3a3' },
+  { name: '주황', group: '파스텔', value: '#ffe2c2' },
+  { name: '빨강', group: '파스텔', value: '#ffd6d6' },
+  { name: '초록', group: '파스텔', value: '#d7f5dd' },
+  { name: '파랑', group: '파스텔', value: '#d6e8ff' },
+  { name: '보라', group: '파스텔', value: '#eadcff' },
+  { name: '노랑', group: '선명', value: '#ffe14d' },
+  { name: '주황', group: '선명', value: '#ffb366' },
+  { name: '빨강', group: '선명', value: '#ff8a8a' },
+  { name: '초록', group: '선명', value: '#7ee08f' },
+  { name: '파랑', group: '선명', value: '#8cc4ff' },
+  { name: '보라', group: '선명', value: '#c7a6ff' },
+];
+
+export { safeColor } from '../core/color';
+
+/** 페이지 나누기 — 인쇄·PDF에서 여기서 다음 쪽으로 넘어간다 */
+export const PageBreak = Node.create({
+  name: 'pageBreak',
+  group: 'block',
+  atom: true,
+  selectable: true,
+  draggable: true,
+  parseHTML: () => [{ tag: 'div[data-page-break]' }],
+  renderHTML: ({ HTMLAttributes }) => ['div', mergeAttributes(HTMLAttributes, { 'data-page-break': '', class: 'sn-pagebreak', contenteditable: 'false' }), ['span', {}, '페이지 나누기']],
+  renderText: () => '\n',
+  addCommands() {
+    return {
+      setPageBreak: () => ({ chain }) => chain().insertContent([{ type: this.name }, { type: 'paragraph' }]).run(),
+    };
+  },
+});
+
+type Json = { type?: string; attrs?: Record<string, unknown>; content?: Json[]; [k: string]: unknown };
+
+/** 정렬을 안 한 문단·제목에서 textAlign: null 을 뺀다 — 예전 노트와 JSON이 같아야 열기만 해도 '바뀜'으로 보이지 않는다 */
+export function cleanAlign<T>(doc: T): T {
+  const walk = (n: Json): Json => {
+    let out = n;
+    if (n.attrs && 'textAlign' in n.attrs && n.attrs.textAlign == null) {
+      const { textAlign: _t, ...rest } = n.attrs;
+      out = { ...n };
+      if (Object.keys(rest).length) out.attrs = rest;
+      else delete out.attrs;
+    }
+    if (Array.isArray(n.content)) {
+      const c = n.content.map(walk);
+      if (c.some((x, i) => x !== n.content![i])) out = { ...out, content: c };
+    }
+    return out;
+  };
+  return doc && typeof doc === 'object' ? (walk(doc as Json) as T) : doc;
+}
+
+/** editor.getJSON()이 늘 cleanAlign을 거치게 한다 (웹·휴대폰·템플릿 편집기가 모두 이 확장 목록을 쓴다) */
+const CleanJson = Extension.create({
+  name: 'cleanAlignJson',
+  onBeforeCreate() {
+    const ed = this.editor;
+    const orig = ed.getJSON.bind(ed);
+    ed.getJSON = () => cleanAlign(orig());
+  },
+});
+
+export function formatExtensions() {
+  return [
+    TextStyle,
+    Color.configure({ types: ['textStyle'] }),
+    Highlight.configure({ multicolor: true }),
+    TextAlign.configure({ types: ['heading', 'paragraph'], alignments: ['left', 'center', 'right', 'justify'] }),
+    Subscript,
+    Superscript,
+    PageBreak,
+    CleanJson,
+  ];
+}

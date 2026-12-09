@@ -1,7 +1,8 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { tagChipStyle } from './tagStyle';
 import { useMemo, useState } from 'react';
-import { ArrowDownWideNarrow, Bell, Sparkles, CheckCircle2, CheckSquare, ChevronDown, ChevronRight, LayoutGrid, List, Plus, Save } from 'lucide-react';
+import { Bell, Sparkles, CheckCircle2, CheckSquare, ChevronDown, ChevronRight, ListFilter, Save, SlidersHorizontal } from 'lucide-react';
+import { EmptyNotesArt } from './EmptyArt';
 import { db } from '../db/db';
 import { repo } from '../db/repo';
 import type { Note, Task } from '../core/types';
@@ -28,6 +29,8 @@ interface Props {
   mode: ListMode;
   setMode(m: ListMode): void;
   onNewNote(): void;
+  /** 휴대폰 웹·좁은 창: 목록이 화면 너비를 다 쓴다 */
+  narrow?: boolean;
 }
 
 const SORT_LABEL: Record<SortKey, string> = { updated: '수정한 날짜', created: '만든 날짜', title: '제목' };
@@ -108,7 +111,7 @@ export function useVisibleNotes(view: View, sort: SortKey) {
   }, [data, view, sort, ai.texts, ai.version]);
 }
 
-export function NoteList({ view, selected, onSelect, onOpenInNewTab, sort, setSort, mode, setMode, onNewNote }: Props) {
+export function NoteList({ view, selected, onSelect, onOpenInNewTab, sort, setSort, mode, setMode, onNewNote, narrow }: Props) {
   const ai = useAi();
   const settings = useAppSettings();
   const [organize, setOrganize] = useState(false);
@@ -132,18 +135,18 @@ export function NoteList({ view, selected, onSelect, onOpenInNewTab, sort, setSo
   const highlightWords = view.type === 'search' ? parseQuery(view.query).terms.filter((t) => t.kind === 'word' && !t.negate).map((t) => t.value.replace(/\*$/, '')) : [];
 
   return (
-    <section className="flex w-[348px] shrink-0 flex-col border-r border-line">
-      <header className="px-3 pb-2 pt-[18px]">
-        <div className="flex items-baseline gap-2 px-1">
-          <h1 className="truncate text-[22px] font-semibold leading-7 text-ink">{title}</h1>
-          <span className="text-[14px] text-ink-2">{notes.length}</span>
+    <section className={`flex shrink-0 flex-col ${narrow ? 'w-full' : 'w-[356px]'}`} aria-label="노트 목록">
+      <header className="px-3 pb-2 pt-5">
+        <div className="flex items-baseline gap-2 px-2">
+          <h1 className="truncate text-[24px] font-semibold leading-8 text-ink">{title}</h1>
+          {notes.length > 0 && <span className="text-[13px] text-ink-3" aria-label={`노트 ${notes.length}개`}>{notes.length}</span>}
         </div>
-        {view.type === 'search' && <p className="mt-1 truncate px-1 text-[12px] text-ink-2">{view.query}</p>}
-        <div className="mt-3 flex items-center justify-end gap-1">
+        {view.type === 'search' && <p className="mt-1 truncate px-2 text-[12px] text-ink-2">{view.query}</p>}
+        <div className="mt-3 flex items-center justify-end gap-1 px-1">
           {view.type === 'search' && !view.savedGuid && (
             <button
               onClick={async () => { const n = await prompt({ title: '검색 저장', label: '이름', initial: view.query }); if (n) safe(() => repo.saveSearch(n, view.query)); }}
-              className="mr-auto flex h-7 items-center gap-1 rounded-md px-2 text-[12px] text-ink-2 hover:bg-surface hover:text-ink"
+              className="mr-auto flex h-8 items-center gap-1 rounded-md px-2 text-[12px] text-ink-2 hover:bg-surface hover:text-ink"
             >
               <Save size={14} /> 검색 저장
             </button>
@@ -156,23 +159,28 @@ export function NoteList({ view, selected, onSelect, onOpenInNewTab, sort, setSo
                   onSelect(null);
                 }
               }}
-              className="mr-auto h-7 rounded-md px-2 text-[12px] font-medium text-danger hover:bg-surface"
+              className="mr-auto h-8 rounded-md px-2 text-[12px] font-medium text-danger hover:bg-surface"
             >
               휴지통 비우기
             </button>
           )}
           {view.type !== 'trash' && ai.on.organize && notes.length > 0 && (
-            <button title="AI 정리 비서 — 이 목록의 노트에 노트북·태그·제목 제안" aria-label="AI 정리 비서" onClick={() => setOrganize(true)} className="flex h-7 items-center gap-1 rounded-md px-2 text-[12px] text-ink-2 hover:bg-surface hover:text-ink">
+            <button title="AI 정리 비서 — 이 목록의 노트에 노트북·태그·제목 제안" aria-label="AI 정리 비서" onClick={() => setOrganize(true)} className="flex h-8 items-center gap-1 rounded-md px-2 text-[12px] text-ink-2 hover:bg-surface hover:text-ink">
               <Sparkles size={14} className="text-primary" /> 정리
             </button>
           )}
           {view.type !== 'trash' && (
-            <Menu label="정렬" trigger={<span className="flex items-center gap-1 px-1 text-[12px]"><ArrowDownWideNarrow size={15} /> {SORT_LABEL[sort]}</span>}
-              items={(Object.keys(SORT_LABEL) as SortKey[]).map((k) => ({ label: (k === sort ? '✓ ' : '   ') + SORT_LABEL[k], onSelect: () => setSort(k) }))} />
+            <div className="[&>div>button]:h-8 [&>div>button]:w-8" title={`정렬: ${SORT_LABEL[sort]}`}>
+              <Menu label={`정렬 (${SORT_LABEL[sort]})`} trigger={<ListFilter size={18} />}
+                items={(Object.keys(SORT_LABEL) as SortKey[]).map((k) => ({ label: (k === sort ? '✓ ' : '   ') + SORT_LABEL[k], onSelect: () => setSort(k) }))} />
+            </div>
           )}
-          <button title={mode === 'snippets' ? '카드 보기' : '스니펫 보기'} onClick={() => setMode(mode === 'snippets' ? 'cards' : 'snippets')} className="flex h-7 w-7 items-center justify-center rounded-md text-ink-2 hover:bg-surface hover:text-ink">
-            {mode === 'snippets' ? <LayoutGrid size={15} /> : <List size={15} />}
-          </button>
+          <div className="[&>div>button]:h-8 [&>div>button]:w-8">
+            <Menu label="보기 옵션" trigger={<SlidersHorizontal size={17} />} items={[
+              { label: (mode === 'snippets' ? '✓ ' : '   ') + '스니펫 (목록)', onSelect: () => setMode('snippets') },
+              { label: (mode === 'cards' ? '✓ ' : '   ') + '카드', onSelect: () => setMode('cards') },
+            ]} />
+          </div>
         </div>
       </header>
 
@@ -206,15 +214,16 @@ export function NoteList({ view, selected, onSelect, onOpenInNewTab, sort, setSo
         </div>
       )}
 
-      <div className={`flex-1 overflow-y-auto px-3 pb-4 ${mode === 'cards' ? 'grid auto-rows-min grid-cols-2 gap-2' : 'flex flex-col gap-2'}`}>
+      <div className={`flex-1 overflow-y-auto px-3 pb-4 ${mode === 'cards' && notes.length > 0 ? 'grid auto-rows-min grid-cols-2 gap-2' : 'flex flex-col gap-2'}`}>
         {notes.length === 0 && (
-          <div className="col-span-2 mt-16 px-6 text-center">
-            <p className="text-[14px] font-semibold text-ink">{view.type === 'trash' ? '휴지통이 비어 있습니다' : view.type === 'search' ? '찾는 노트가 없습니다' : '첫 노트를 만들어 보세요'}</p>
+          <div className="col-span-2 flex flex-1 flex-col items-center justify-center px-6 pb-16 text-center">
+            {view.type !== 'search' && view.type !== 'trash' && <EmptyNotesArt className="mb-6 h-[124px] w-[156px]" />}
+            <p className="text-[15px] font-semibold text-ink">{view.type === 'trash' ? '휴지통이 비어 있습니다' : view.type === 'search' ? '찾는 노트가 없습니다' : '첫 노트를 만들어 보세요'}</p>
             {view.type === 'search' && <p className="mt-2 text-[12px] leading-5 text-ink-2">intitle: notebook: stack: tag: created:day-7 todo:false resource:image/* contains:task reminderOrder:* any: "구절" -제외 단어* (A OR B) NOT</p>}
             {view.type !== 'search' && view.type !== 'trash' && (
-              <button onClick={onNewNote} className="mt-4 inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-[13px] font-semibold text-on-primary">
-                <Plus size={15} strokeWidth={2.5} /> 새 노트
-              </button>
+              <p className="mt-3 text-[14px] leading-6 text-ink-2">
+                {narrow ? '오른쪽 위' : '사이드바'}의 <button onClick={onNewNote} className="font-medium text-primary hover:underline">새 노트</button> 단추를 눌러 시작하세요.
+              </p>
             )}
           </div>
         )}

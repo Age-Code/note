@@ -67,7 +67,8 @@ const CSS = `body{font:15px/1.65 -apple-system,BlinkMacSystemFont,'Segoe UI','No
 h1.note-title{font-size:26px;margin:40px 0 4px}.meta{color:#888;font-size:12px;margin-bottom:16px}section+section{border-top:1px solid #ddd;margin-top:32px}
 img{height:auto;border-radius:6px}table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:4px 8px}pre{background:#f5f5f5;padding:10px;border-radius:6px;overflow:auto}
 blockquote{border-left:3px solid #ddd;margin:0;padding-left:12px;color:#555}ul[data-type=taskList]{list-style:none;padding-left:4px}
-[data-type=callout]{background:#f3f6fb;border-radius:8px;padding:8px 12px}.sn-linkcard a{display:block;border:1px solid #ddd;border-radius:8px;padding:8px 12px}`;
+[data-type=callout]{background:#f3f6fb;border-radius:8px;padding:8px 12px}.sn-linkcard a{display:block;border:1px solid #ddd;border-radius:8px;padding:8px 12px}
+mark{background:#fff3a3;color:inherit;border-radius:2px}.sn-pagebreak{break-after:page;page-break-after:always;border:0;height:0;margin:0}.sn-pagebreak span{display:none}`;
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const when = (t: number) => new Date(t).toLocaleString('ko-KR');

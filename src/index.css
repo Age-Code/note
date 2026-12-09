@@ -200,6 +200,43 @@ button {
   height: 0;
   pointer-events: none;
 }
+/* 형광펜 · 노트 안 찾기 · 페이지 나누기 (src/ui/formatKit.ts, findInNote.ts) */
+.sn-prose mark {
+  background: #fff3a3;
+  color: #141414;
+  border-radius: 2px;
+  padding: 0 1px;
+}
+.sn-prose .sn-find {
+  background: rgba(255, 214, 0, 0.45);
+  border-radius: 2px;
+}
+.sn-prose .sn-find-current {
+  background: #ff9632;
+  color: #141414;
+}
+.sn-prose .sn-find-current mark,
+.sn-prose mark .sn-find-current {
+  background: #ff9632;
+}
+.sn-prose .sn-pagebreak {
+  position: relative;
+  margin: 18px 0;
+  border-top: 1px dashed var(--color-line, #ccc);
+  text-align: center;
+  user-select: none;
+}
+.sn-prose .sn-pagebreak > span {
+  position: relative;
+  top: -0.7em;
+  padding: 0 8px;
+  font-size: 11px;
+  color: #8a8f98;
+  background: var(--color-editor, #fff);
+}
+.sn-prose .sn-pagebreak.ProseMirror-selectednode {
+  border-top-color: var(--color-accent, #2fa4b8);
+}
 mark.sn-hit {
   background: #ffe066;
   color: #141414;
@@ -658,6 +695,16 @@ mark.sn-hit {
   }
   #sn-print-root .sn-prose {
     color: #111;
+  }
+  #sn-print-root .sn-pagebreak {
+    break-after: page;
+    page-break-after: always;
+    border: 0;
+    margin: 0;
+    height: 0;
+  }
+  #sn-print-root .sn-pagebreak > span {
+    display: none;
   }
   #sn-print-root img {
     max-width: 100%;
