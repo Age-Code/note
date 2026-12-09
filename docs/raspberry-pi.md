@@ -174,6 +174,8 @@ AI 기능(AI 편집·AI로 찾기·글자 인식·받아쓰기·AI 비서·정�
 
 #### 서버 키 (선택)
 
+> **서버 키를 넣을 거라면, 남에게 빌려줄 생각이 아니면 `NOTE_AI_REQUIRE_USER_KEY=true`도 함께 넣으세요.** 그러지 않으면 이메일을 확인한 모든 계정이 서버 주인 요금으로 하루 `NOTE_AI_DAILY_LIMIT`(200)번까지 씁니다.
+
 서버 주인이 `ANTHROPIC_API_KEY`를 넣으면 자기 키가 없는 계정도 서버 주인의 요금으로 AI를 씁니다(이메일 확인한 계정만, 하루 `NOTE_AI_DAILY_LIMIT`번까지). 자기 키를 넣은 계정은 언제나 자기 키가 먼저이고, 서버 하루 한도는 세지 않습니다. 키는 [Anthropic Console](https://console.anthropic.com/)에서 만들고, 쓴 만큼 그 계정에 요금이 붙습니다.
 
 | 이름 | 기본값 | 설명 |

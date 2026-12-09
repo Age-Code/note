@@ -254,6 +254,14 @@ def test_google_only_account_uses_email_code(make_client):
     assert save(c, t, pw="", emailCode=code).status_code == 200
     # 한 번 쓰면 끝
     assert save(c, t, pw="", emailCode=code).status_code == 403
+    # 새 코드도 5번 틀리면 맞는 코드를 넣어도 막힌다 (새 코드를 받아야 함)
+    aikeys.reauth_limit.reset()
+    c.post("/api/ai/account/email-code", headers=h(t))
+    code2 = [x for x in mails(c) if "확인 코드" in x["subject"]][-1]["body"].split(": ")[1][:6]
+    wrong = "000000" if code2 != "000000" else "111111"
+    for _ in range(aikeys.CODE_TRIES):
+        assert c.post("/api/ai/account/key/delete", json={"emailCode": wrong}, headers=h(t)).status_code == 403
+    assert c.post("/api/ai/account/key/delete", json={"emailCode": code2}, headers=h(t)).status_code == 403
 
 
 def test_password_reset_forgets_key(make_client):

@@ -46,6 +46,10 @@ save_limit = RateLimiter(10, 900)
 code_limit = RateLimiter(3, 900)
 
 CODE_TTL = 10 * 60_000
+CODE_TRIES = 5
+# 메일 코드를 틀린 횟수 (DB 대신 메모리: 틀리면 트랜잭션이 되돌려져 DB의 tries는 남지 않으므로)
+_code_fails: dict[str, int] = {}
+_code_lock = threading.Lock()
 MAX_KEY = 400
 
 # ───────────────────────── 암호화 ─────────────────────────
@@ -180,20 +184,25 @@ def reauth(c: sqlite3.Connection, user: User, body: Reauth, *, first_only: bool 
             raise HTTPException(403, "비밀번호가 맞지 않습니다." if body.password else "계정 비밀번호를 넣어 주세요.")
     else:
         r = c.execute("select * from ai_reauth_codes where user_id = ?", (user.id,)).fetchone()
+        with _code_lock:
+            fails = _code_fails.get(user.id, 0)
         ok = (
             r is not None
             and r["expires_at"] > now_ms()
-            and r["tries"] < 5
+            and fails < CODE_TRIES
             and body.emailCode
             and hmac.compare_digest(r["code_hash"], hashlib.sha256(f"{user.id}:{body.emailCode.strip()}".encode()).hexdigest())
         )
         if not ok:
             reauth_limit.hit(user.id)
-            if r is not None:
-                c.execute("update ai_reauth_codes set tries = tries + 1 where user_id = ?", (user.id,))
+            if body.emailCode:
+                with _code_lock:
+                    _code_fails[user.id] = _code_fails.get(user.id, 0) + 1
             raise HTTPException(403, "메일로 받은 확인 코드가 맞지 않거나 지났습니다." if body.emailCode else "메일로 확인 코드를 받아 넣어 주세요.")
         if not first_only:
             c.execute("delete from ai_reauth_codes where user_id = ?", (user.id,))
+            with _code_lock:
+                _code_fails.pop(user.id, None)
     t = twofa._row(c, user.id)
     if first_only:
         if t is not None and t["enabled_at"] is not None and not body.code:
@@ -395,6 +404,8 @@ def email_code(user: User = Depends(current_user), c: sqlite3.Connection = Depen
         raise HTTPException(400, "이 계정은 비밀번호로 확인합니다.")
     code_limit.check(user.id)
     code = f"{secrets.randbelow(1_000_000):06d}"
+    with _code_lock:
+        _code_fails.pop(user.id, None)
     with db.write(c):
         c.execute(
             "insert into ai_reauth_codes (user_id, code_hash, expires_at, tries) values (?, ?, ?, 0)"
