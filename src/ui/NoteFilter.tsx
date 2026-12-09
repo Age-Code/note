@@ -1,10 +1,12 @@
 /**
  * 노트 목록 필터 단추·창·칩 줄, 노트 오른쪽 클릭 메뉴.
  */
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Filter, Pin, X } from 'lucide-react';
+import { BookOpen, ChevronRight, Clock3, Copy, CopyPlus, ExternalLink, FileDown, Filter, FolderInput, Info, LayoutTemplate, Link2, Paperclip, Pin, Printer, Star, Tag, Trash2, X } from 'lucide-react';
+import { copyNoteLink } from './Editor';
+import { setNoteIntent, type NoteIntent } from './noteIntent';
 import { db } from '../db/db';
 import { repo } from '../db/repo';
 import { CONTAINS, DATE_PRESETS, EMPTY_FILTER, dateSelLabel, filterCount, filterToQuery, type ContainsKey, type DateSel, type NoteFilter } from '../core/noteFilter';
@@ -16,6 +18,22 @@ const toggle = <T,>(arr: T[], v: T) => (arr.includes(v) ? arr.filter((x) => x !=
 
 function useOrg() {
   return useLiveQuery(async () => ({ notebooks: await db.notebooks.orderBy('name').toArray(), tags: await db.tags.orderBy('name').toArray() }), []) ?? { notebooks: [], tags: [] };
+}
+
+// Evernote 필터 메뉴처럼: 한 줄씩(아이콘 · 이름 · ›), 누르면 그 아래에 고르는 칸이 펼쳐진다
+function Sec({ id, icon, label, on, openSec, setOpenSec, children }: { id: string; icon: ReactNode; label: string; on: boolean; openSec: string | null; setOpenSec(v: string | null): void; children: ReactNode }) {
+  return (
+    <section>
+      <button onClick={() => setOpenSec(openSec === id ? null : id)} aria-expanded={openSec === id}
+        className={`flex h-9 w-full items-center gap-2.5 rounded-md px-2 text-left text-[14px] font-medium hover:bg-surface ${on ? 'text-accent' : 'text-ink'}`}>
+        <span className="text-ink-2">{icon}</span>
+        <span className="flex-1">{label}</span>
+        {on && <span className="h-1.5 w-1.5 rounded-full bg-accent" />}
+        <ChevronRight size={15} className={`text-ink-2 transition-transform ${openSec === id ? 'rotate-90' : ''}`} />
+      </button>
+      {openSec === id && <div className="px-2 pb-2.5 pt-1">{children}</div>}
+    </section>
+  );
 }
 
 /** 깔때기 단추 + 필터 창 */
@@ -44,6 +62,7 @@ function FilterPanel({ anchor, onClose }: { anchor: HTMLElement | null; onClose(
   const pop = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ top: -9999, left: -9999 });
   const [tagQ, setTagQ] = useState('');
+  const [openSec, setOpenSec] = useState<string | null>(null);
   useLayoutEffect(() => {
     const r = anchor?.getBoundingClientRect();
     if (!r) return;
@@ -69,8 +88,7 @@ function FilterPanel({ anchor, onClose }: { anchor: HTMLElement | null; onClose(
     set({ [key]: { from, to } } as Partial<NoteFilter>);
   };
   const date = (key: 'created' | 'updated', label: string) => (
-    <section className="mb-3">
-      <h3 className="mb-1.5 text-[12px] font-semibold text-ink-2">{label}</h3>
+    <Sec openSec={openSec} setOpenSec={setOpenSec} id={key} icon={<Clock3 size={16} />} label={label} on={!!filter[key]}>
       <div className="flex flex-wrap gap-1.5">
         {DATE_PRESETS.map((d) => <button key={d.id} aria-pressed={filter[key] === d.id} onClick={() => set({ [key]: filter[key] === d.id ? null : d.id } as Partial<NoteFilter>)} className={chip(filter[key] === d.id)}>{d.label}</button>)}
         <button aria-pressed={typeof filter[key] === 'object' && filter[key] !== null} onClick={() => setCustom((c) => ({ ...c, [key]: !c[key] }))} className={chip(typeof filter[key] === 'object' && filter[key] !== null)}>직접 고르기</button>
@@ -82,25 +100,23 @@ function FilterPanel({ anchor, onClose }: { anchor: HTMLElement | null; onClose(
           <input type="date" aria-label={`${label} 끝`} value={rangeOf(filter[key])?.[1] ?? ''} onChange={(e) => setRange(key, rangeOf(filter[key])?.[0] ?? e.target.value, e.target.value)} className="h-7 min-w-0 flex-1 rounded border border-line bg-editor px-1.5 text-ink" />
         </div>
       )}
-    </section>
+    </Sec>
   );
   const tags = org.tags.filter((t) => !tagQ || t.name.toLowerCase().includes(tagQ.toLowerCase()));
   return createPortal(
-    <div ref={pop} role="dialog" aria-label="노트 필터" className="fixed z-[80] max-h-[70vh] w-[320px] overflow-y-auto rounded-xl bg-app p-4 shadow-pop ring-1 ring-line" style={pos}>
-      <div className="mb-3 flex items-center">
-        <h2 className="flex-1 text-[14px] font-semibold text-ink">필터 추가</h2>
+    <div ref={pop} role="dialog" aria-label="노트 필터" className="fixed z-[80] max-h-[70vh] w-[300px] overflow-y-auto rounded-lg border border-line/70 bg-editor p-2 shadow-pop" style={pos}>
+      <div className="flex items-center px-2 pb-1 pt-1">
+        <h2 className="flex-1 text-[12px] font-medium text-ink-2">필터 추가</h2>
         {filterCount(filter) > 0 && <button onClick={() => setListPrefs({ filter: EMPTY_FILTER })} className="text-[12px] text-link hover:underline">모두 지우기</button>}
       </div>
-      <section className="mb-3">
-        <h3 className="mb-1.5 text-[12px] font-semibold text-ink-2">태그</h3>
+      <Sec openSec={openSec} setOpenSec={setOpenSec} id="tags" icon={<Tag size={16} />} label="태그" on={filter.tags.length > 0}>
         {org.tags.length > 6 && <input value={tagQ} onChange={(e) => setTagQ(e.target.value)} placeholder="태그 찾기" aria-label="태그 찾기" className="mb-1.5 h-7 w-full rounded-md border border-line bg-editor px-2 text-[12px] text-ink outline-none focus:border-accent" />}
         <div className="flex max-h-[120px] flex-wrap gap-1.5 overflow-y-auto">
           {tags.length ? tags.map((t) => <button key={t.guid} aria-pressed={filter.tags.includes(t.guid)} onClick={() => set({ tags: toggle(filter.tags, t.guid) })} className={chip(filter.tags.includes(t.guid))}># {t.name}</button>)
             : <span className="text-[12px] text-ink-3">태그가 없습니다</span>}
         </div>
-      </section>
-      <section className="mb-3">
-        <h3 className="mb-1.5 text-[12px] font-semibold text-ink-2">위치</h3>
+      </Sec>
+      <Sec openSec={openSec} setOpenSec={setOpenSec} id="located" icon={<BookOpen size={16} />} label="위치" on={!!filter.located}>
         <select
           aria-label="노트북·스택"
           value={filter.located ? `${filter.located.kind}:${filter.located.id}` : ''}
@@ -116,15 +132,14 @@ function FilterPanel({ anchor, onClose }: { anchor: HTMLElement | null; onClose(
           {stacks.length > 0 && <optgroup label="스택">{stacks.map((s) => <option key={s} value={`stack:${s}`}>{s}</option>)}</optgroup>}
           <optgroup label="노트북">{org.notebooks.map((n) => <option key={n.guid} value={`notebook:${n.guid}`}>{n.stack ? `${n.stack} › ` : ''}{n.name}</option>)}</optgroup>
         </select>
-      </section>
+      </Sec>
       {date('created', '만든 날짜')}
       {date('updated', '수정한 날짜')}
-      <section>
-        <h3 className="mb-1.5 text-[12px] font-semibold text-ink-2">포함</h3>
+      <Sec openSec={openSec} setOpenSec={setOpenSec} id="contains" icon={<Paperclip size={16} />} label="포함" on={filter.contains.length > 0}>
         <div className="flex flex-wrap gap-1.5">
           {CONTAINS.map((c) => <button key={c.id} aria-pressed={filter.contains.includes(c.id)} onClick={() => set({ contains: toggle(filter.contains, c.id) })} className={chip(filter.contains.includes(c.id))}>{c.label}</button>)}
         </div>
-      </section>
+      </Sec>
     </div>,
     document.body,
   );
@@ -165,7 +180,7 @@ export function NoteFilterBar() {
 }
 
 /** 노트 카드 오른쪽 클릭 메뉴 */
-export function NoteContextMenu({ note, x, y, onClose, onOpenInNewTab, isShortcut }: { note: Note; x: number; y: number; onClose(): void; onOpenInNewTab?(g: string): void; isShortcut: boolean }) {
+export function NoteContextMenu({ note, x, y, onClose, onOpenInNewTab, onOpen, isShortcut }: { note: Note; x: number; y: number; onClose(): void; onOpenInNewTab?(g: string): void; /** 노트 열기 (편집기 동작 전에) */ onOpen?(g: string): void; isShortcut: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const safe = useSafe();
   const { toast } = useDialogs();
@@ -184,18 +199,36 @@ export function NoteContextMenu({ note, x, y, onClose, onOpenInNewTab, isShortcu
     window.addEventListener('blur', onClose);
     return () => { document.removeEventListener('mousedown', down); document.removeEventListener('keydown', key); window.removeEventListener('blur', onClose); };
   }, [onClose]);
-  const item = (label: string, run: () => unknown, danger = false) => (
-    <button role="menuitem" onClick={() => { onClose(); void run(); }} className={`block w-full rounded-md px-3 py-1.5 text-left text-[13px] hover:bg-surface focus:bg-surface focus:outline-none ${danger ? 'text-danger' : 'text-ink-menu'}`}>{label}</button>
+  const item = (icon: ReactNode, label: string, run: () => unknown, danger = false) => (
+    <button role="menuitem" onClick={() => { onClose(); void run(); }}
+      className={`flex h-9 w-full items-center gap-2.5 rounded-md px-2 text-left text-[14px] font-medium hover:bg-surface focus:bg-surface focus:outline-none [&_svg]:h-4 [&_svg]:w-4 ${danger ? 'text-danger' : 'text-ink'}`}>
+      <span className={`flex w-4 justify-center ${danger ? '' : 'text-ink-2'}`} aria-hidden>{icon}</span>{label}
+    </button>
   );
+  const sep = <div className="-mx-2 my-1.5 border-t border-line/70" />;
   const pinned = note.attributes.pinned != null;
+  // 편집기 쪽 동작(이동·태그·정보·인쇄…)은 노트를 연 뒤 편집기가 실행한다
+  const viaEditor = (k: NoteIntent) => () => { onOpen?.(note.guid); setNoteIntent(note.guid, k); };
   return createPortal(
-    <div ref={ref} role="menu" aria-label={`'${note.title || '제목 없음'}' 메뉴`} className="fixed z-[80] w-[200px] rounded-xl bg-app p-1.5 shadow-pop ring-1 ring-line" style={pos}>
-      {item(pinned ? '고정 풀기' : '목록 맨 위에 고정', () => safe(() => repo.setNotePinned(note.guid, !pinned)))}
-      {onOpenInNewTab && item('새 탭에서 열기', () => onOpenInNewTab(note.guid))}
-      {item(isShortcut ? '바로가기에서 빼기' : '바로가기에 추가', () => safe(() => repo.toggleShortcut({ kind: 'note', id: note.guid })))}
-      {item('복제', () => safe(() => repo.duplicateNote(note.guid)))}
-      <div className="my-1 border-t border-line" />
-      {item('휴지통으로 이동', async () => { await safe(() => repo.trashNote(note.guid)); toast(`'${note.title || '제목 없음'}'을(를) 휴지통으로 옮겼습니다`, { label: '실행 취소', run: () => repo.restoreNote(note.guid) }); }, true)}
+    <div ref={ref} role="menu" aria-label={`'${note.title || '제목 없음'}' 메뉴`} className="fixed z-[80] max-h-[calc(100vh-16px)] w-[240px] overflow-y-auto rounded-lg border border-line/70 bg-editor p-2 shadow-pop" style={pos}>
+      {onOpenInNewTab && <>{item(<ExternalLink />, '새 탭에서 열기', () => onOpenInNewTab(note.guid))}{sep}</>}
+      {item(<FolderInput />, '이동…', viaEditor('move'))}
+      {item(<Copy />, '다른 노트북에 복사…', viaEditor('copy'))}
+      {item(<CopyPlus />, '복제', () => safe(() => repo.duplicateNote(note.guid)))}
+      {sep}
+      {item(<Tag />, '태그 고치기', viaEditor('tags'))}
+      {sep}
+      {item(<Star />, isShortcut ? '바로가기에서 빼기' : '바로가기에 추가', () => safe(() => repo.toggleShortcut({ kind: 'note', id: note.guid })))}
+      {item(<Pin />, pinned ? '목록 고정 풀기' : '목록 맨 위에 고정', () => safe(() => repo.setNotePinned(note.guid, !pinned)))}
+      {item(<LayoutTemplate />, '템플릿으로 저장', viaEditor('template'))}
+      {item(<Link2 />, '노트 링크 복사', () => copyNoteLink(note.guid, note.title).then(() => toast('노트 링크를 복사했습니다. 다른 노트에 붙여 넣으세요.'), () => toast('클립보드에 쓰지 못했습니다.')))}
+      {sep}
+      {item(<Info />, '노트 정보', viaEditor('info'))}
+      {sep}
+      {item(<FileDown />, 'PDF로 내보내기', viaEditor('pdf'))}
+      {item(<Printer />, '인쇄', viaEditor('print'))}
+      {sep}
+      {item(<Trash2 />, '휴지통으로 이동', async () => { await safe(() => repo.trashNote(note.guid)); toast(`'${note.title || '제목 없음'}'을(를) 휴지통으로 옮겼습니다`, { label: '실행 취소', run: () => repo.restoreNote(note.guid) }); }, true)}
     </div>,
     document.body,
   );

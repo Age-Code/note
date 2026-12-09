@@ -41,7 +41,7 @@ import { CommentsPanel, selectedQuote, useComments } from './CommentsPanel';
 import { useAi } from './ai/AiContext';
 import { AiEditPanel } from './ai/AiEditPanel';
 import { RecorderBar, canRecord } from './ai/Recorder';
-import { takeNoteIntent } from './noteIntent';
+import { onNoteIntent, takeNoteIntent, type NoteIntent } from './noteIntent';
 import type { AiAction } from '../core/ai';
 import { encryptSelection, insertMath, insertToggle, richExtensions, type NoteRef, type Person, type RichOptions } from './editorKit';
 import { noteLinkGuids } from '../core/content';
@@ -355,14 +355,33 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
   const editorRef = useRef<TEditor | null>(null);
   editorRef.current = editor;
   useEffect(() => { if (editor && editor.isEditable !== canEdit) editor.setEditable(canEdit); }, [editor, canEdit]);
-  // '새로 만들기' 메뉴에서 고른 음성 메모·사진·파일·스케치를 새 노트가 열리자마자 실행
-  useEffect(() => {
-    if (!editor || !canEdit) return;
-    const k = takeNoteIntent(note.guid);
+  // 편집기 밖(새로 만들기 메뉴·목록 오른쪽 클릭)에서 고른 동작을 이 노트가 열리면 실행
+  const intentRef = useRef<(k: NoteIntent) => void>(() => {});
+  intentRef.current = (k) => {
+    if (!editor) return;
+    const title = note.title;
     if (k === 'record') setRecording(true);
     else if (k === 'image') attach(editor, 'image/*');
     else if (k === 'file') attach(editor);
     else if (k === 'sketch') void insertSketch(editor, myFiles, (m) => toast(m));
+    else if (k === 'move' || k === 'copy') setPickNb(k);
+    else if (k === 'tags') tagInputRef.current?.focus();
+    else if (k === 'info') setInfo(true);
+    else if (k === 'history') setHistory(true);
+    else if (k === 'share') share?.open(note.guid);
+    else if (k === 'print' || k === 'pdf') { if (k === 'pdf') toast("인쇄 창의 '대상'에서 'PDF로 저장'을 고르세요."); printNote(title, editor.view.dom, printMeta()); }
+    else if (k === 'template') void (async () => {
+      const name = await prompt({ title: '템플릿으로 저장', label: '템플릿 이름', initial: title || '' });
+      if (name == null) return;
+      const t = await safe(() => repo.saveNoteAsTemplate(note.guid, name));
+      if (t) toast(`'${t.name}' 템플릿을 저장했습니다. 사이드바 '템플릿'에서 고칠 수 있습니다.`);
+    })();
+  };
+  useEffect(() => {
+    if (!editor) return;
+    const run = () => { const k = takeNoteIntent(note.guid); if (k && (canEdit || !['record', 'image', 'file', 'sketch', 'tags'].includes(k))) intentRef.current(k); };
+    run();
+    return onNoteIntent(run);
   }, [editor, note.guid]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ⌘F / Ctrl+F 노트 안 찾기 · ⌥⌘F / Ctrl+H 바꾸기

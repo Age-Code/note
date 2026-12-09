@@ -1,6 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { tagChipStyle } from './tagStyle';
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ArrowDownWideNarrow, ArrowUpNarrowWide, Bell, Sparkles, CheckCircle2, CheckSquare, ChevronDown, ChevronRight, Save, SlidersHorizontal } from 'lucide-react';
 import { EmptyNotesArt } from './EmptyArt';
 import { db } from '../db/db';
@@ -17,7 +18,6 @@ import { compareReminders, hasOpenReminder } from '../core/tasks';
 import { reminderText } from './planner/ReminderButton';
 import { matchNote, parseQuery } from '../core/search';
 import { useDialogs, useSafe } from './dialogs';
-import { Menu } from './Menu';
 import { useAi } from './ai/AiContext';
 import { AiSearchCard } from './ai/AiSearchCard';
 import { SemanticSearchCard } from './SemanticNotes';
@@ -145,7 +145,7 @@ export function NoteList({ view, selected, onSelect, onOpenInNewTab, sort, setSo
   const settings = useAppSettings();
   const [organize, setOrganize] = useState(false);
   const { notes, data, pinnedCount } = useVisibleNotes(view, sort);
-  const { dir, show, group } = useListPrefs();
+  const { show, group } = useListPrefs();
   const shortcuts = useLiveQuery(() => repo.getShortcuts(), []) ?? [];
   const [ctx, setCtx] = useState<null | { note: Note; x: number; y: number }>(null);
   // 다른 목록으로 가면 필터를 비운다 (Evernote처럼 목록마다 새로)
@@ -216,29 +216,12 @@ export function NoteList({ view, selected, onSelect, onOpenInNewTab, sort, setSo
             </button>
           )}
           {view.type !== 'trash' && <NoteFilterButton />}
-          {view.type !== 'trash' && (
-            <div className="[&>div>button]:h-8 [&>div>button]:w-8" title={`정렬: ${SORT_LABEL[sort]}`}>
-              <Menu label={`정렬 (${SORT_LABEL[sort]})`} trigger={dir === 'asc' ? <ArrowUpNarrowWide size={18} /> : <ArrowDownWideNarrow size={18} />}
-                items={[
-                  ...(Object.keys(SORT_LABEL) as SortKey[]).map((k) => ({ label: (k === sort ? '✓ ' : '   ') + SORT_LABEL[k], onSelect: () => setSort(k) })),
-                  ...(sort === 'title'
-                    ? [{ label: (dir === 'desc' ? '✓ ' : '   ') + '가나다순', separatorBefore: true, onSelect: () => setListPrefs({ dir: 'desc' }) }, { label: (dir === 'asc' ? '✓ ' : '   ') + '가나다 역순', onSelect: () => setListPrefs({ dir: 'asc' }) }]
-                    : [{ label: (dir === 'desc' ? '✓ ' : '   ') + '최근 것부터', separatorBefore: true, onSelect: () => setListPrefs({ dir: 'desc' }) }, { label: (dir === 'asc' ? '✓ ' : '   ') + '오래된 것부터', onSelect: () => setListPrefs({ dir: 'asc' }) }]),
-                ]} />
-            </div>
-          )}
-          <div className="[&>div>button]:h-8 [&>div>button]:w-8">
-<Menu label="보기 옵션" trigger={<SlidersHorizontal size={17} />} items={[
-              ...(narrow ? MODES.filter(([m]) => m !== 'top') : MODES).map(([m, l], i) => ({ label: (mode === m ? '✓ ' : '   ') + l, separatorBefore: i === 0 ? false : undefined, onSelect: () => setMode(m) })),
-              ...SHOW_ITEMS.map(([k, l], i) => ({ label: (show[k] ? '☑ ' : '☐ ') + l, separatorBefore: i === 0, disabled: (mode === 'side' || mode === 'top') && k !== 'date' && k !== 'tags' && k !== 'image', onSelect: () => setListPrefs({ show: { ...show, [k]: !show[k] } }) })),
-              ...GROUPS.map(([g, l], i) => ({ label: (group === g ? '✓ ' : '   ') + l, separatorBefore: i === 0, onSelect: () => setListPrefs({ group: g }) })),
-            ]} />
-          </div>
+          <SortViewButton sort={sort} setSort={setSort} mode={mode} setMode={setMode} narrow={narrow} canSort={view.type !== 'trash'} />
         </div>
       </header>
 
       {view.type !== 'trash' && <NoteFilterBar />}
-      {ctx && <NoteContextMenu note={ctx.note} x={ctx.x} y={ctx.y} onClose={() => setCtx(null)} onOpenInNewTab={onOpenInNewTab} isShortcut={shortcuts.some((x) => x.kind === 'note' && x.id === ctx.note.guid)} />}
+      {ctx && <NoteContextMenu note={ctx.note} x={ctx.x} y={ctx.y} onClose={() => setCtx(null)} onOpenInNewTab={onOpenInNewTab} onOpen={(g) => onSelect(g)} isShortcut={shortcuts.some((x) => x.kind === 'note' && x.id === ctx.note.guid)} />}
       {organize && <OrganizeDialog guids={notes.map((n) => n.guid)} onClose={() => setOrganize(false)} />}
       {view.type === 'search' && (
         <>
@@ -432,5 +415,98 @@ function TopRow({ note: n, selected, pinned, first, second, notebook, tags, show
       <span className="truncate text-ink-2">{notebook}</span>
       <span className="truncate text-ink-3">{show.tags ? tags.map((t) => t.name).join(', ') : ''}</span>
     </button>
+  );
+}
+
+/** Evernote '정렬 및 표시 옵션' 창: 정렬 기준 · 보기 방식 · 미리보기에 표시 · 묶어 보기를 한 창에 */
+function SortViewButton({ sort, setSort, mode, setMode, narrow, canSort }: { sort: SortKey; setSort(k: SortKey): void; mode: ListMode; setMode(m: ListMode): void; narrow?: boolean; canSort: boolean }) {
+  const [open, setOpen] = useState(false);
+  const btn = useRef<HTMLButtonElement>(null);
+  return (
+    <>
+      <button ref={btn} onClick={() => setOpen((o) => !o)} title="정렬 및 표시 옵션" aria-label="정렬 및 표시 옵션" aria-expanded={open}
+        className={`flex h-7 w-7 items-center justify-center rounded-md hover:bg-surface hover:text-ink ${open ? 'bg-surface text-ink' : 'text-ink-2'}`}>
+        <SlidersHorizontal size={16} />
+      </button>
+      {open && <SortViewPanel anchor={btn.current} onClose={() => setOpen(false)} {...{ sort, setSort, mode, setMode, narrow, canSort }} />}
+    </>
+  );
+}
+
+function SortViewPanel({ anchor, onClose, sort, setSort, mode, setMode, narrow, canSort }: { anchor: HTMLElement | null; onClose(): void; sort: SortKey; setSort(k: SortKey): void; mode: ListMode; setMode(m: ListMode): void; narrow?: boolean; canSort: boolean }) {
+  const { dir, show, group } = useListPrefs();
+  const pop = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState({ top: -9999, left: -9999 });
+  const [sub, setSub] = useState<null | 'mode' | 'group'>(null);
+  useLayoutEffect(() => {
+    const r = anchor?.getBoundingClientRect();
+    if (!r) return;
+    const w = 252;
+    setPos({ top: Math.min(r.bottom + 6, window.innerHeight - 40), left: Math.min(Math.max(8, r.left), window.innerWidth - w - 8) });
+  }, [anchor]);
+  useEffect(() => {
+    const down = (e: MouseEvent) => { if (!pop.current?.contains(e.target as Node) && !anchor?.contains(e.target as Node)) onClose(); };
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    document.addEventListener('mousedown', down);
+    document.addEventListener('keydown', key);
+    return () => { document.removeEventListener('mousedown', down); document.removeEventListener('keydown', key); };
+  }, [anchor, onClose]);
+  const modes = narrow ? MODES.filter(([m]) => m !== 'top') : MODES;
+  const row = 'flex h-9 w-full items-center gap-2 rounded-md px-2 text-left text-[14px] font-medium hover:bg-surface';
+  const head = 'px-2 pb-1 pt-1.5 text-[12px] font-medium text-ink-2';
+  const sep = <div className="-mx-2 my-1.5 border-t border-line/70" />;
+  return createPortal(
+    <div ref={pop} role="dialog" aria-label="정렬 및 표시 옵션" className="fixed z-[80] w-[252px] rounded-lg border border-line/70 bg-editor p-2 shadow-pop" style={pos}>
+      {canSort && (
+        <>
+          <div className={head}>정렬 기준</div>
+          {(['title', 'updated', 'created'] as SortKey[]).map((k) => (
+            <button key={k} role="menuitemradio" aria-checked={sort === k} onClick={() => (sort === k ? setListPrefs({ dir: dir === 'desc' ? 'asc' : 'desc' }) : setSort(k))}
+              className={`${row} ${sort === k ? 'text-accent' : 'text-ink'}`}>
+              <span className="flex-1">{SORT_LABEL[k]}</span>
+              {sort === k && <span title={k === 'title' ? (dir === 'desc' ? '가나다순' : '가나다 역순') : dir === 'desc' ? '최근 것부터' : '오래된 것부터'}>{dir === 'asc' ? <ArrowUpNarrowWide size={15} /> : <ArrowDownWideNarrow size={15} />}</span>}
+            </button>
+          ))}
+          {sep}
+        </>
+      )}
+      <button onClick={() => setSub(sub === 'mode' ? null : 'mode')} aria-expanded={sub === 'mode'} className={`${row} text-ink`}>
+        <span className="flex-1 text-accent">보기 방식</span>
+        <span className="text-[13px] font-normal text-ink-2">{modes.find(([m]) => m === mode)?.[1]}</span>
+        <ChevronRight size={15} className={`text-ink-2 transition-transform ${sub === 'mode' ? 'rotate-90' : ''}`} />
+      </button>
+      {sub === 'mode' && (
+        <div className="mb-1 ml-2 border-l border-line/70 pl-1.5">
+          {modes.map(([m, l]) => (
+            <button key={m} role="menuitemradio" aria-checked={mode === m} onClick={() => setMode(m)} className={`${row} h-8 ${mode === m ? 'text-accent' : 'text-ink'}`}>{l}</button>
+          ))}
+        </div>
+      )}
+      {sep}
+      <div className={head}>미리보기에 표시</div>
+      <div className="flex flex-wrap gap-1.5 px-2 pb-1.5 pt-0.5">
+        {SHOW_ITEMS.map(([k, l]) => {
+          const disabled = (mode === 'side' || mode === 'top') && k !== 'date' && k !== 'tags' && k !== 'image';
+          return (
+            <button key={k} role="checkbox" aria-checked={show[k]} disabled={disabled} onClick={() => setListPrefs({ show: { ...show, [k]: !show[k] } })}
+              className={`h-7 rounded-md border px-2 text-[13px] font-medium disabled:opacity-40 ${show[k] ? 'border-line text-ink' : 'border-transparent text-ink-2 hover:text-ink'}`}>{l}</button>
+          );
+        })}
+      </div>
+      {sep}
+      <button onClick={() => setSub(sub === 'group' ? null : 'group')} aria-expanded={sub === 'group'} className={`${row} text-ink`}>
+        <span className="flex-1">묶어 보기</span>
+        <span className="text-[13px] font-normal text-ink-2">{GROUPS.find(([g]) => g === group)?.[1]}</span>
+        <ChevronRight size={15} className={`text-ink-2 transition-transform ${sub === 'group' ? 'rotate-90' : ''}`} />
+      </button>
+      {sub === 'group' && (
+        <div className="ml-2 border-l border-line/70 pl-1.5">
+          {GROUPS.map(([g, l]) => (
+            <button key={g} role="menuitemradio" aria-checked={group === g} onClick={() => setListPrefs({ group: g })} className={`${row} h-8 ${group === g ? 'text-accent' : 'text-ink'}`}>{l}</button>
+          ))}
+        </div>
+      )}
+    </div>,
+    document.body,
   );
 }
