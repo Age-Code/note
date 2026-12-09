@@ -12,7 +12,8 @@ import type { Account } from './ui/Account';
 import { claimLocalData, clearLocalData, pendingChanges, repo } from './db/repo';
 import { fileApi, openLive, shareApi, syncServer } from './db/server';
 import { SyncController } from './db/syncController';
-import { authMessage, confirmEmail, resendConfirm, signOut, useAuth } from './db/auth';
+import { authMessage, confirmEmail, finishGoogleWeb, resendConfirm, signOut, useAuth } from './db/auth';
+import { GOOGLE_ERROR_PARAM } from './core/googleLogin';
 import type { ListMode, SortKey, View } from './ui/view';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { isDesktop, isMac, windowKind } from './desktop/platform';
@@ -121,6 +122,13 @@ function Gate() {
   useEffect(() => {
     const t = takeParam('confirm');
     if (t) confirmEmail(t).then((email) => toast(`${email} 이메일을 확인했습니다.`), (e) => toast(authMessage(e)));
+  }, [toast]);
+
+  // Google 로그인에서 돌아왔으면 세션을 받는다 (실패했으면 서버가 준 이유를 보여 준다)
+  useEffect(() => {
+    const err = takeParam(GOOGLE_ERROR_PARAM);
+    if (err) toast(err);
+    if (takeParam('google') === 'done') finishGoogleWeb().catch((e) => toast(authMessage(e)));
   }, [toast]);
 
   useEffect(() => {

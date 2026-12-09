@@ -66,6 +66,11 @@ class Settings:
     stt_key: str = field(default_factory=lambda: os.environ.get("NOTE_STT_KEY", ""))
     stt_model: str = field(default_factory=lambda: os.environ.get("NOTE_STT_MODEL", "whisper-1"))
 
+    # Google 로그인. Google Cloud 콘솔에서 만든 OAuth '웹 애플리케이션' 클라이언트의 ID와 비밀.
+    # 둘 다 있어야 켜지고, 승인된 리디렉션 URI에 <NOTE_PUBLIC_URL>/api/auth/google/callback 을 넣어야 한다.
+    google_client_id: str = field(default_factory=lambda: os.environ.get("GOOGLE_CLIENT_ID", "").strip())
+    google_client_secret: str = field(default_factory=lambda: os.environ.get("GOOGLE_CLIENT_SECRET", "").strip())
+
     # 메일 (SMTP). 비우면 메일 대신 서버 로그에 링크를 남긴다.
     smtp_host: str = field(default_factory=lambda: os.environ.get("SMTP_HOST", ""))
     smtp_port: int = field(default_factory=lambda: int(os.environ.get("SMTP_PORT", "587")))

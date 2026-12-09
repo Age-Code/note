@@ -10,6 +10,9 @@ import { HttpSyncServer } from '@core/httpServer';
 import { runSync, type SyncReport } from '@core/sync';
 import { FileApi, type FileScope } from '@core/fileApi';
 import { createBinHttp } from '@core/api';
+import { randomSecretWeb, startGoogleAppLogin, type GoogleAppLogin } from '@core/googleLogin';
+import * as Crypto from 'expo-crypto';
+import * as Linking from 'expo-linking';
 import { blobs } from './blobs';
 import * as store from './store';
 
@@ -88,6 +91,36 @@ export async function signIn(email: string, password: string) {
 
 export async function signUp(email: string, password: string) {
   setSession((await http('POST', '/api/auth/signup', { email: email.trim(), password })) as Session);
+}
+
+/** 서버에 Google 로그인이 켜져 있는지 (/api/health의 google) */
+export async function googleAvailable(): Promise<boolean> {
+  try {
+    const h = (await http('GET', '/api/health')) as { google?: boolean } | null;
+    return !!h?.google;
+  } catch {
+    return false;
+  }
+}
+
+/** 휴대폰 브라우저에서 Google 로그인하고, 확인이 끝나면 이 앱이 세션을 받는다 (wait가 끝나면 로그인됨) */
+export async function startGoogleLogin(): Promise<GoogleAppLogin> {
+  const login = await startGoogleAppLogin({
+    baseUrl: getServerUrl(),
+    http,
+    secret: randomSecretWeb(),
+    sha256Hex: (v) => Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, v, { encoding: Crypto.CryptoEncoding.HEX }),
+  });
+  await Linking.openURL(login.url);
+  const wait = login.wait;
+  return {
+    ...login,
+    wait: async () => {
+      const s = (await wait()) as Session | null;
+      if (s) setSession(s);
+      return s;
+    },
+  };
 }
 
 export async function sendPasswordReset(email: string) {

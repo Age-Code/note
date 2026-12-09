@@ -9,7 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 
-from . import ai, auth, calfeed, clip, comments, db, files, live, mailer, nbshare, sharing, sync, versions
+from . import ai, auth, calfeed, clip, comments, db, files, google, live, mailer, nbshare, sharing, sync, versions
 from .config import Settings, load
 
 log = logging.getLogger("note")
@@ -87,9 +87,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/health")
     def health():
-        return {"app": "note", "ok": True, "signup": s.allow_signup, "mail": mailer.configured(s), "maxFileMb": s.max_file_mb, "ai": ai.enabled(s)}
+        return {"app": "note", "ok": True, "signup": s.allow_signup, "mail": mailer.configured(s), "maxFileMb": s.max_file_mb, "ai": ai.enabled(s), "google": google.enabled(s)}
 
     app.include_router(auth.router)
+    app.include_router(google.router)
     app.include_router(sync.router)
     app.include_router(sharing.router)
     app.include_router(nbshare.router)

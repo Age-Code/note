@@ -93,6 +93,7 @@ cd /opt/note/server && sudo -u note NOTE_DB=/var/lib/note/note.db ../venv/bin/py
 | `SMTP_HOST` 등 | (비움) | 메일 서버. 비우면 메일 대신 서버 로그에 링크가 남습니다 |
 | `FORWARDED_ALLOW_IPS` | `127.0.0.1` | 리버스 프록시 주소 (실제 접속 IP를 읽기 위해) |
 | `NOTE_CLIENT_IP_HEADER` | (비움) | 실제 접속 IP가 든 머리글. **Cloudflare Tunnel 뒤면 `CF-Connecting-IP`** (아래 '인터넷에 공개하기 전에' 참고) |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | (비움) | Google 로그인 (아래 'Google 로그인') |
 
 ### AI 설정
 
@@ -109,6 +110,25 @@ AI 편집·AI로 찾기·글자 인식은 Anthropic API 키가 있어야 켜집�
 | `NOTE_STT_MODEL` | `whisper-1` | 음성 인식 모델 이름 |
 
 바꾼 뒤 `docker compose up -d --build`(또는 `sudo systemctl restart note`)로 다시 띄우면 서버 로그에 `AI 켜짐`이 찍힙니다.
+
+### Google 로그인
+
+이메일·비밀번호 가입과 함께 **Google로 계속하기** 버튼을 켤 수 있습니다(웹·데스크톱·휴대폰 모두). 키가 없으면 버튼이 나오지 않습니다.
+
+1. [Google Cloud 콘솔](https://console.cloud.google.com/apis/credentials) → 사용자 인증 정보 → OAuth 클라이언트 ID(유형 **웹 애플리케이션**)를 엽니다.
+2. **승인된 리디렉션 URI**에 `NOTE_PUBLIC_URL` 뒤에 `/api/auth/google/callback` 을 붙인 주소를 넣습니다. 예) `https://note.example.com/api/auth/google/callback` (승인된 JavaScript 원본은 비워도 됩니다)
+3. `server/.env` 에 넣고 다시 띄웁니다.
+
+| 이름 | 설명 |
+|---|---|
+| `GOOGLE_CLIENT_ID` | OAuth 클라이언트 ID (`….apps.googleusercontent.com`) |
+| `GOOGLE_CLIENT_SECRET` | 클라이언트 보안 비밀번호 |
+
+- `NOTE_PUBLIC_URL` 을 꼭 넣으세요. 리디렉션 주소를 이 값으로 만듭니다.
+- OAuth 동의 화면이 **테스트(Testing)** 상태면 '테스트 사용자'에 넣은 Google 계정(최대 100명)만 로그인할 수 있습니다. 아무 Google 계정이나 쓰게 하려면 대상(Audience)에서 **앱 게시(프로덕션으로)**를 누릅니다. 이메일·프로필만 요청하므로 Google 심사는 필요 없습니다(앱 이름·로고를 브랜드 인증하기 전에는 동의 화면에 도메인이 보일 수 있음).
+- 같은 이메일로 이미 가입한 계정이 있으면 그 계정에 연결됩니다. 그 계정이 아직 이메일 확인 전이었다면, 남이 미리 가입해 둔 것일 수 있어 비밀번호와 다른 기기 로그인을 지웁니다(필요하면 '비밀번호를 잊으셨나요?'로 다시 정함).
+- `NOTE_ALLOW_SIGNUP=false` 면 Google로도 새 계정은 만들어지지 않고, 이미 있는 계정에만 로그인됩니다.
+- 데스크톱·휴대폰 앱은 기본 브라우저에서 Google 로그인을 하고, 브라우저 확인 화면의 4글자 코드가 앱에 보이는 코드와 같을 때 **네, 로그인합니다**를 누르면 앱이 로그인됩니다.
 
 ### 메일을 안 쓸 때 (기본)
 
