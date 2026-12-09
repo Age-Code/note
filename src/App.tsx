@@ -624,7 +624,7 @@ function Shell({ theme, toggleTheme, account }: { theme: Theme; toggleTheme(): v
           ) : view.type === 'files' ? (
             <FilesPane onOpenNote={openNote} />
           ) : view.type === 'notebooks' ? (
-            <NotebooksPane setView={setView} notebookShare={notebookShare} />
+            <NotebooksPane setView={setView} notebookShare={notebookShare} onOpenNote={openNote} />
           ) : view.type === 'tags' ? (
             <TagsPane setView={setView} />
           ) : view.type === 'templates' ? (
