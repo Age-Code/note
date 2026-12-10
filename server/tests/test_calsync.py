@@ -233,3 +233,24 @@ def test_rrule_helpers():
     assert calsync.rrule_to_repeat(["RRULE:FREQ=WEEKLY;BYDAY=MO,WE"])[1] is False
     assert calsync.rrule_to_repeat(["RRULE:FREQ=HOURLY"]) == (None, False)
     assert calsync.repeat_to_rrule({"freq": "yearly", "interval": 1}) == ["RRULE:FREQ=YEARLY;INTERVAL=1"]
+
+
+def test_note_change_pushes_soon(make_client, g, monkeypatch):
+    """자동 동기화가 켜져 있으면 note에서 일정을 바꾸자마자(몇 초 안에) 구글로 간다 — 15분 주기를 기다리지 않는다"""
+    import time
+
+    monkeypatch.setattr(calsync, "NUDGE_DELAY", 0.1)
+    monkeypatch.setattr(calsync, "FIRST_DELAY", 3600.0)
+    c = make_client(google_client_id="gid", google_client_secret="gsec", calsync_minutes=15)
+    with c:
+        ta = confirmed(c, "a@example.com")["token"]
+        state, pending = connect(c, ta)
+        c.post("/api/calsync/approve", content=f"state={state}&pending={pending}", headers={"content-type": "application/x-www-form-urlencoded"})
+        gid = str(uuid.uuid4())
+        put(c, ta, "event", gid, {"title": "새 일정", "start": 10 * HOUR, "end": 11 * HOUR, "allDay": False, "updated": 5})
+        for _ in range(50):
+            if any(e.get("summary") == "새 일정" for e in g.events.values()):
+                break
+            time.sleep(0.1)
+        assert any(e.get("summary") == "새 일정" for e in g.events.values())
+    assert not calsync._running  # 서버를 끄면 멈춘다

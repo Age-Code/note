@@ -130,6 +130,10 @@ def upload(kind: str, guid: str, body: UploadIn, user: User = Depends(current_us
         )
         # 다른 기기에서 지운 뒤 이 기기에서 고친 것이면 되살린다
         c.execute("delete from sync_expunged where user_id = ? and kind = ? and guid = ?", (user.id, kind, guid))
+    if kind == "event":
+        from .calsync import nudge  # calsync가 sync를 불러오므로 여기서
+
+        nudge(user.id)  # 연결한 구글·아웃룩 캘린더에 곧바로 보낸다
     return {"ok": True, "usn": n}
 
 
@@ -157,4 +161,8 @@ def expunge(kind: str, guid: str, user: User = Depends(current_user), c: sqlite3
         from .files import gc_user, referenced_in  # files가 sync를 불러오므로 여기서
 
         gc_user(c, s, user.id, only=referenced_in(old["data"]))  # 다른 노트에 없는 첨부는 디스크에서도 지운다
+    if kind == "event":
+        from .calsync import nudge
+
+        nudge(user.id)
     return {"usn": n}
