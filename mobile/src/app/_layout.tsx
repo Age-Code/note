@@ -33,6 +33,7 @@ export default function RootLayout() {
         <Stack.Screen name="task/[guid]" />
         <Stack.Screen name="event/[guid]" />
         <Stack.Screen name="templates" />
+        <Stack.Screen name="expo-sharing" options={{ gestureEnabled: false, animation: 'fade' }} />
       </Stack>
       <AppLockOverlay />
       <DialogHost />

@@ -23,6 +23,11 @@ function toNode(bytes: Uint8Array, name: string, mimeGiven: string | undefined, 
   return { type: 'attachment', attrs: { hash, mime, size: bytes.byteLength, fileName } };
 }
 
+/** 다른 앱이 공유한 파일(이 앱 캐시에 복사된 것) → 노드 */
+export async function fileNode(uri: string, name: string, mime?: string): Promise<InsertNode> {
+  return toNode(await bytesOf(uri), name, mime);
+}
+
 export async function pickImages(camera = false): Promise<InsertNode[]> {
   const opts: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.85, base64: true, allowsMultipleSelection: !camera, exif: false };
   if (camera) {
