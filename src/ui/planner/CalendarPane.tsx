@@ -1,7 +1,7 @@
 /**
  * 캘린더 화면 (명세 ④ §7 Calendar: 툴바 New Event · 보기(일/주/월) / 미니 월 달력(월요일 시작) /
  * note 캘린더: 일정(초록)·작업(보라) / 일·주 타임라인 + 빨간 현재 시각 선).
- * 외부 캘린더(Google·Outlook) 연결은 아직 없다.
+ * 왼쪽 '캘린더 연결'에는 연결한 구글·아웃룩 계정이 체크 줄로 나오고, 끄면 그 계정에서 온 일정을 숨긴다.
  */
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -14,6 +14,8 @@ import { addDays, occurrences, startOfDay, timeLabel, type Occurrence } from '..
 import { usePlanner } from './Planner';
 import { TaskCheck } from './TaskRow';
 import { Menu } from '../Menu';
+import { calSyncApi } from '../../db/server';
+import type { CalAccount } from '../../core/calsync';
 
 type Mode = 'day' | 'week' | 'month' | 'agenda';
 const MODE_LABEL: Record<Mode, string> = { day: '일', week: '주', month: '월', agenda: '목록' };
@@ -40,10 +42,12 @@ type Item =
   | { kind: 'event'; key: string; occ: Occurrence; allDay: boolean; start: number; end: number }
   | { kind: 'task'; key: string; task: Task; allDay: boolean; start: number; end: number };
 
-function itemsFor(events: CalEvent[], tasks: Task[], from: number, to: number, show: { events: boolean; tasks: boolean }): Item[] {
+function itemsFor(events: CalEvent[], tasks: Task[], from: number, to: number, show: { events: boolean; tasks: boolean; hidden?: string[] }): Item[] {
   const out: Item[] = [];
+  const hidden = new Set(show.hidden ?? []);
   if (show.events)
     for (const e of events)
+      if (!e.external || !hidden.has(e.external.account))
       for (const o of occurrences(e, from, to)) out.push({ kind: 'event', key: `${e.guid}:${o.start}`, occ: o, allDay: e.allDay, start: o.start, end: o.end });
   if (show.tasks)
     for (const t of tasks)
@@ -64,6 +68,21 @@ export function CalendarPane() {
   });
   const setMode = (m: Mode) => { setModeRaw(m); localStorage.setItem('sn.cal.mode', m); };
   const setShow = (s: typeof show) => { setShowRaw(s); localStorage.setItem('sn.cal.show', JSON.stringify(s)); };
+  // 연결한 구글·아웃룩 계정 (서버가 없거나 로그인 전이면 비어 있음). 숨긴 계정은 이 기기에만 기억한다.
+  const [accounts, setAccounts] = useState<CalAccount[]>([]);
+  const [hidden, setHiddenRaw] = useState<string[]>(() => {
+    try { const v = JSON.parse(localStorage.getItem('sn.cal.hiddenAccounts') ?? '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; } catch { return []; }
+  });
+  const setHidden = (v: string[]) => { setHiddenRaw(v); localStorage.setItem('sn.cal.hiddenAccounts', JSON.stringify(v)); };
+  useEffect(() => {
+    if (connect) return;
+    let live = true;
+    const load = () => calSyncApi.list().then((s) => { if (live) setAccounts(s.accounts); }, () => {});
+    void load();
+    window.addEventListener('focus', load);
+    return () => { live = false; window.removeEventListener('focus', load); };
+  }, [connect]);
+  const filter = useMemo(() => ({ ...show, hidden }), [show, hidden]);
   const [now, setNow] = useState(Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 60_000); return () => clearInterval(t); }, []);
 
@@ -81,7 +100,7 @@ export function CalendarPane() {
     : [cursor]), [mode, cursor, weekends]);
   const from = days[0];
   const to = addDays(days[days.length - 1], 1);
-  const items = useMemo(() => (data ? itemsFor(data.events, data.tasks, from, to, show) : []), [data, from, to, show]);
+  const items = useMemo(() => (data ? itemsFor(data.events, data.tasks, from, to, filter) : []), [data, from, to, filter]);
 
   const step = (dir: number) => {
     const d = new Date(cursor);
@@ -122,7 +141,7 @@ export function CalendarPane() {
       <div className="flex min-h-0 flex-1">
       {/* 왼쪽: 미니 달력 · note 캘린더 · 캘린더 연결 */}
       <aside className="flex w-[232px] shrink-0 flex-col gap-5 px-4 pt-1 max-lg:hidden">
-        <MiniMonth cursor={cursor} now={now} onPick={setCursor} marks={data ? new Set(itemsFor(data.events, data.tasks, monthGrid(cursor)[0], addDays(monthGrid(cursor)[41], 1), show).flatMap((it) => monthGrid(cursor).filter((d) => overlaps(it, d)))) : new Set()} />
+        <MiniMonth cursor={cursor} now={now} onPick={setCursor} marks={data ? new Set(itemsFor(data.events, data.tasks, monthGrid(cursor)[0], addDays(monthGrid(cursor)[41], 1), filter).flatMap((it) => monthGrid(cursor).filter((d) => overlaps(it, d)))) : new Set()} />
         <div>
           <div className="mb-1.5 text-[12px] font-semibold text-ink-2">note 캘린더</div>
           <Check color="var(--event)" label="일정" on={show.events} onChange={(v) => setShow({ ...show, events: v })} />
@@ -130,6 +149,14 @@ export function CalendarPane() {
         </div>
         <div>
           <div className="mb-1 text-[12px] font-semibold text-ink-2">캘린더 연결</div>
+          {accounts.map((a) => (
+            <label key={a.id} title={a.lastError ? `맞추기 실패: ${a.lastError}` : a.email} className="flex h-7 cursor-pointer items-center gap-2 text-[13px] text-ink">
+              <input type="checkbox" checked={!hidden.includes(a.id)} onChange={(e) => setHidden(e.target.checked ? hidden.filter((x) => x !== a.id) : [...hidden, a.id])}
+                aria-label={`${a.label} ${a.email} 보이기`} className="h-3.5 w-3.5" style={{ accentColor: 'var(--event)' }} />
+              <ProviderLogo provider={a.provider} size={14} />
+              <span className={`min-w-0 flex-1 truncate ${a.lastError ? 'text-red-600' : ''}`}>{a.email || a.label}</span>
+            </label>
+          ))}
           {([['google', '구글'], ['microsoft', '아웃룩'], ['ics', '구독 주소·.ics']] as const).map(([id, n]) => (
             <button key={id} onClick={() => setConnect(true)} aria-label={`${n} 캘린더 연결`} className="flex h-8 w-full items-center gap-2 rounded-md px-1.5 text-left text-[13px] font-medium text-ink hover:bg-surface">
               {id === 'ics' ? <Link2 size={16} className="shrink-0 text-ink-2" /> : <ProviderLogo provider={id} />}
@@ -316,7 +343,7 @@ function TimeGrid({ days, now, items, onNew, onDay }: { days: number[]; now: num
     <div className="flex min-h-0 flex-1 flex-col">
       {/* 날짜 머리 + 종일 줄 */}
       <div className="flex overflow-y-hidden border-b border-line [scrollbar-gutter:stable]">
-        <div className="w-14 shrink-0 self-end pb-1 pr-1 text-right text-[10px] text-ink-3">종일</div>
+        <div className="w-16 shrink-0 self-end pb-1 pr-1 text-right text-[10px] text-ink-3">종일</div>
         {days.map((d) => {
           const dt = new Date(d);
           const list = allDay.filter((it) => overlaps(it, d));
@@ -333,10 +360,10 @@ function TimeGrid({ days, now, items, onNew, onDay }: { days: number[]; now: num
       </div>
       <div ref={scroller} className="relative flex-1 overflow-y-auto [scrollbar-gutter:stable]">
         <div className="relative flex" style={{ height: 24 * HOUR_PX }}>
-          <div className="w-14 shrink-0">
+          <div className="w-16 shrink-0">
             {Array.from({ length: 24 }, (_, h) => (
               <div key={h} className="relative text-right text-[11px] text-ink-3" style={{ height: HOUR_PX }}>
-                {h > 0 && <span className="absolute -top-1.5 right-2">{h < 12 ? `오전 ${h}시` : h === 12 ? '오후 12시' : `오후 ${h - 12}시`}</span>}
+                {h > 0 && <span className="absolute -top-1.5 right-2 whitespace-nowrap">{h < 12 ? `오전 ${h}시` : h === 12 ? '오후 12시' : `오후 ${h - 12}시`}</span>}
               </div>
             ))}
           </div>
