@@ -1,7 +1,9 @@
 """2단계 인증 (인증 앱의 6자리 코드, TOTP · RFC 6238).
 
 GET  /api/auth/2fa                켜져 있는지, 남은 복구 코드 수
-POST /api/auth/2fa/setup          새 비밀 키(아직 꺼짐) → {secret, uri}  (uri를 QR로 찍거나 인증 앱에서 연다)
+POST /api/auth/2fa/setup          {password | emailCode} 본인 확인 뒤 새 비밀 키(아직 꺼짐) → {secret, uri}  (uri를 QR로 찍거나 인증 앱에서 연다)
+                                  (로그인이 남은 남의 기기·훔친 세션이 자기 인증 앱으로 2단계를 켜 주인을 내쫓지 못하게.
+                                   비밀번호 없는 Google 계정은 POST /api/ai/account/email-code로 받은 메일 코드)
 POST /api/auth/2fa/enable         {code} 맞으면 켜고 복구 코드 10개를 한 번만 보여 준다
 POST /api/auth/2fa/disable        {code} 코드(또는 복구 코드)가 맞으면 끈다
 POST /api/auth/login/2fa          {ticket, code} 로그인 2단계: 비밀번호·Google 로그인 뒤 받은 ticket과 코드로 세션을 받는다
@@ -22,7 +24,7 @@ import time
 import urllib.parse
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from . import db
 from .config import Settings
@@ -140,6 +142,13 @@ class CodeIn(BaseModel):
     code: str
 
 
+class Reauth(BaseModel):
+    """켜기 전 본인 확인 (aikeys.Reauth와 같은 모양)"""
+
+    password: str = Field("", max_length=200)
+    emailCode: str = Field("", max_length=12)
+
+
 class TicketIn(BaseModel):
     ticket: str
     code: str
@@ -147,17 +156,28 @@ class TicketIn(BaseModel):
 
 @router.get("/2fa")
 def status(user: User = Depends(current_user), c: sqlite3.Connection = Depends(conn)):
+    from .aikeys import _has_password
+
     r = _row(c, user.id)
     on = r is not None and r["enabled_at"] is not None
-    return {"enabled": on, "recoveryLeft": len(json.loads(r["recovery"] or "[]")) if on else 0}
+    u = c.execute("select password_hash from users where id = ?", (user.id,)).fetchone()
+    return {
+        "enabled": on,
+        "recoveryLeft": len(json.loads(r["recovery"] or "[]")) if on else 0,
+        # 켜기 전 본인 확인에 비밀번호를 물을지(없으면 메일 코드)
+        "hasPassword": bool(u and _has_password(u)),
+    }
 
 
 @router.post("/2fa/setup")
-def setup(user: User = Depends(current_user), c: sqlite3.Connection = Depends(conn)):
+def setup(body: Reauth | None = None, user: User = Depends(current_user), c: sqlite3.Connection = Depends(conn)):
+    from .aikeys import Reauth as _R, reauth
+
     secret = new_secret()
     with db.write(c):
         if enabled(c, user.id):
             raise HTTPException(409, "이미 2단계 인증이 켜져 있습니다.")
+        reauth(c, user, _R.model_validate((body or Reauth()).model_dump()))
         c.execute(
             "insert into user_totp (user_id, secret, enabled_at, recovery, last_step) values (?, ?, null, '[]', null) "
             "on conflict (user_id) do update set secret = excluded.secret, enabled_at = null, recovery = '[]', last_step = null",

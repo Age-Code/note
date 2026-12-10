@@ -12,6 +12,14 @@ export const isChallenge = (r: unknown): r is TwoFactorChallenge => !!r && typeo
 export interface TwoFactorStatus {
   enabled: boolean;
   recoveryLeft: number;
+  /** 켜기 전 본인 확인: 있으면 비밀번호, 없으면(Google로만 만든 계정) 메일 코드. 옛 서버는 안 보내서 undefined */
+  hasPassword?: boolean;
+}
+
+/** 켜기 전 본인 확인 */
+export interface TwoFactorReauth {
+  password?: string;
+  emailCode?: string;
 }
 
 export class TwoFactorApi {
@@ -19,9 +27,13 @@ export class TwoFactorApi {
   status() {
     return this.http('GET', '/api/auth/2fa') as Promise<TwoFactorStatus>;
   }
-  /** 새 비밀 키 (아직 꺼짐). uri는 QR로 찍거나 휴대폰에서 바로 열어 인증 앱에 넣는다 */
-  setup() {
-    return this.http('POST', '/api/auth/2fa/setup') as Promise<{ secret: string; uri: string }>;
+  /** 본인 확인 뒤 새 비밀 키 (아직 꺼짐). uri는 QR로 찍거나 휴대폰에서 바로 열어 인증 앱에 넣는다 */
+  setup(re: TwoFactorReauth = {}) {
+    return this.http('POST', '/api/auth/2fa/setup', re) as Promise<{ secret: string; uri: string }>;
+  }
+  /** 비밀번호 없는 계정: 본인 확인 코드를 계정 메일로 받기 */
+  async emailCode(): Promise<void> {
+    await this.http('POST', '/api/ai/account/email-code');
   }
   enable(code: string) {
     return this.http('POST', '/api/auth/2fa/enable', { code }) as Promise<{ enabled: true; recoveryCodes: string[] }>;

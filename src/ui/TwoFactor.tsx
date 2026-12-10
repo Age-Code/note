@@ -6,9 +6,11 @@ import { useEffect, useState } from 'react';
 import { Copy, Download, Loader2, ShieldCheck, X } from 'lucide-react';
 import { authMessage, setTwoFactorAsker, twoFactorApi } from '../db/auth';
 import type { Session } from '../db/server';
-import { groupSecret, type TwoFactorStatus } from '../core/twofa';
+import { groupSecret, type TwoFactorReauth, type TwoFactorStatus } from '../core/twofa';
 import { useDialogs } from './dialogs';
 import { saveText } from '../db/enexIO';
+
+const reInput = 'h-10 w-full rounded-lg border border-line bg-app px-3 text-[14px] text-ink outline-none focus:border-accent';
 
 function Modal({ title, onClose, children }: { title: string; onClose(): void; children: React.ReactNode }) {
   return (
@@ -85,6 +87,8 @@ export function TwoFactorDialog({ email, onClose }: { email: string; onClose(): 
   const [setup, setSetup] = useState<null | { secret: string; uri: string; qr: string }>(null);
   const [codes, setCodes] = useState<string[] | null>(null);
   const [code, setCode] = useState('');
+  const [re, setRe] = useState<TwoFactorReauth>({});
+  const [sent, setSent] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   useEffect(() => { twoFactorApi.status().then(setStatus, (e) => setErr(authMessage(e))); }, []);
@@ -95,7 +99,8 @@ export function TwoFactorDialog({ email, onClose }: { email: string; onClose(): 
     try { await fn(); } catch (e) { setErr(authMessage(e)); } finally { setBusy(false); }
   };
   const start = () => run(async () => {
-    const s = await twoFactorApi.setup();
+    const s = await twoFactorApi.setup(re);
+    setRe({});
     const QRCode = (await import('qrcode')).default; // QR 만들기(21KB)는 2단계 인증을 켤 때만 받는다
     const qr = await QRCode.toDataURL(s.uri, { margin: 1, width: 220, errorCorrectionLevel: 'M' });
     setSetup({ ...s, qr });
@@ -155,8 +160,18 @@ export function TwoFactorDialog({ email, onClose }: { email: string; onClose(): 
       ) : status ? (
         <div className="flex flex-col gap-3">
           <p className="text-[14px] text-ink-2">비밀번호가 새어도 내 휴대폰의 인증 앱 코드 없이는 로그인할 수 없게 합니다. 이미 로그인한 기기는 그대로입니다.</p>
+          {status.hasPassword === false ? (
+            <div className="flex gap-2">
+              <input inputMode="numeric" autoComplete="one-time-code" aria-label="메일로 받은 확인 코드" placeholder="메일로 받은 6자리 코드" className={reInput} value={re.emailCode ?? ''} onChange={(e) => setRe({ emailCode: e.target.value })} />
+              <button type="button" className="shrink-0 rounded-full border border-line px-3 text-[13px] hover:bg-surface" onClick={() => twoFactorApi.emailCode().then(() => setSent('계정 메일로 코드를 보냈습니다.'), (e) => setSent(authMessage(e)))}>코드 받기</button>
+            </div>
+          ) : (
+            <input type="password" autoComplete="current-password" aria-label="계정 비밀번호" placeholder="계정 비밀번호" className={reInput} value={re.password ?? ''} onChange={(e) => setRe({ password: e.target.value })} />
+          )}
+          <p className="text-[12px] text-ink-3">본인 확인: 로그인이 남아 있는 다른 기기에서 남이 켜지 못하게 {status.hasPassword === false ? '메일 코드' : '비밀번호'}를 다시 묻습니다.</p>
+          {sent && <p className="text-[12px] text-ink-3">{sent}</p>}
           {err && <p className="text-[13px] text-danger" role="alert">{err}</p>}
-          <button onClick={() => void start()} disabled={busy} className="flex h-11 items-center justify-center gap-2 rounded-full bg-primary text-[15px] font-semibold text-on-primary disabled:opacity-50">{busy && <Loader2 size={16} className="animate-spin" />} 켜기 시작</button>
+          <button onClick={() => void start()} disabled={busy || !(re.password || re.emailCode?.trim())} className="flex h-11 items-center justify-center gap-2 rounded-full bg-primary text-[15px] font-semibold text-on-primary disabled:opacity-50">{busy && <Loader2 size={16} className="animate-spin" />} 켜기 시작</button>
         </div>
       ) : err ? <p className="text-[13px] text-danger">{err}</p> : null}
     </Modal>

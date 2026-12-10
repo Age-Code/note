@@ -28,8 +28,11 @@ def test_enable_login_disable(client):
     c = client
     s = signup(c)
     tok = s["token"]
-    assert c.get("/api/auth/2fa", headers=h(tok)).json() == {"enabled": False, "recoveryLeft": 0}
-    setup = c.post("/api/auth/2fa/setup", headers=h(tok)).json()
+    assert c.get("/api/auth/2fa", headers=h(tok)).json() == {"enabled": False, "recoveryLeft": 0, "hasPassword": True}
+    # 켜기 시작은 비밀번호를 다시 묻는다(훔친 세션이 자기 인증 앱으로 켜 주인을 내쫓지 못하게)
+    assert c.post("/api/auth/2fa/setup", headers=h(tok)).status_code == 403
+    assert c.post("/api/auth/2fa/setup", json={"password": "wrong-pass"}, headers=h(tok)).status_code == 403
+    setup = c.post("/api/auth/2fa/setup", json={"password": "password1234"}, headers=h(tok)).json()
     assert setup["uri"].startswith("otpauth://totp/note:t%40example.com?secret=")
     secret = setup["secret"]
     # 켜기 전에는 로그인이 바로 된다
@@ -40,7 +43,7 @@ def test_enable_login_disable(client):
     step = int(time.time() // 30)
     on = c.post("/api/auth/2fa/enable", json={"code": twofa.totp(secret, step)}, headers=h(tok)).json()
     assert on["enabled"] and len(on["recoveryCodes"]) == 10
-    assert c.post("/api/auth/2fa/setup", headers=h(tok)).status_code == 409
+    assert c.post("/api/auth/2fa/setup", json={"password": "password1234"}, headers=h(tok)).status_code == 409
     # 로그인: 비밀번호 뒤 표를 받고, 코드로 세션
     r = c.post("/api/auth/login", json={"email": "t@example.com", "password": "password1234"}).json()
     assert r["twoFactor"] and "token" not in r
@@ -56,7 +59,7 @@ def test_enable_login_disable(client):
     assert "token" in c.post("/api/auth/login/2fa", json={"ticket": r2["ticket"], "code": rc.upper().replace("-", "")}).json()
     r3 = c.post("/api/auth/login", json={"email": "t@example.com", "password": "password1234"}).json()
     assert c.post("/api/auth/login/2fa", json={"ticket": r3["ticket"], "code": rc}).status_code == 400
-    assert c.get("/api/auth/2fa", headers=h(tok)).json() == {"enabled": True, "recoveryLeft": 9}
+    assert c.get("/api/auth/2fa", headers=h(tok)).json() == {"enabled": True, "recoveryLeft": 9, "hasPassword": True}
     # 다섯 번 틀리면 표가 사라진다
     for _ in range(4):
         assert c.post("/api/auth/login/2fa", json={"ticket": r3["ticket"], "code": "000000"}).status_code == 400
@@ -72,9 +75,32 @@ def test_reset_password_still_asks_code(client):
     tok = signup(c)["token"]
     # 이메일을 확인한 계정 (확인 전 계정을 메일로 되찾으면 남이 켜 둔 것일 수 있어 2단계 인증도 지운다 — test_security)
     c.post("/api/auth/confirm", json={"token": last_link(c, "confirm")})
-    secret = c.post("/api/auth/2fa/setup", headers=h(tok)).json()["secret"]
+    secret = c.post("/api/auth/2fa/setup", json={"password": "password1234"}, headers=h(tok)).json()["secret"]
     c.post("/api/auth/2fa/enable", json={"code": now_code(secret)}, headers=h(tok))
     assert c.post("/api/auth/reset", json={"email": "t@example.com"}).status_code == 200
     token = last_link(c, "reset")
     r = c.post("/api/auth/reset/confirm", json={"token": token, "password": "newpassword1"}).json()
     assert r["twoFactor"] and "token" not in r
+
+
+def test_setup_google_only_account_uses_email_code(client, tmp_path):
+    """비밀번호 없는(Google로만 만든) 계정은 메일로 받은 코드로 본인 확인 뒤 켜기 시작"""
+    import json
+    import sqlite3
+
+    c = client
+    u = signup(c)
+    tok = u["token"]
+    con = sqlite3.connect(tmp_path / "note.db")
+    con.execute("update users set password_hash = '!' where id = ?", (u["user"]["id"],))
+    con.commit()
+    con.close()
+    assert c.get("/api/auth/2fa", headers=h(tok)).json()["hasPassword"] is False
+    assert c.post("/api/auth/2fa/setup", json={"password": "password1234"}, headers=h(tok)).status_code == 403
+    assert c.post("/api/ai/account/email-code", headers=h(tok)).status_code == 200
+    mails = [json.loads(x) for x in c.outbox.read_text(encoding="utf-8").strip().splitlines()]
+    code = [m for m in mails if "본인 확인" in m["subject"]][-1]["body"].split(": ")[1][:6]
+    r = c.post("/api/auth/2fa/setup", json={"emailCode": code}, headers=h(tok))
+    assert r.status_code == 200 and r.json()["secret"]
+    # 메일 코드는 한 번만
+    assert c.post("/api/auth/2fa/setup", json={"emailCode": code}, headers=h(tok)).status_code == 403
