@@ -4,7 +4,7 @@ from __future__ import annotations
 import sqlite3
 import threading
 import time
-from collections import defaultdict, deque
+from collections import deque
 from dataclasses import dataclass
 from typing import Iterator
 
@@ -101,28 +101,50 @@ ALL_LIMITERS: list["RateLimiter"] = []
 
 
 class RateLimiter:
-    """창(window) 안에서 같은 키로 limit번을 넘으면 막는다. 프로세스 하나 기준(메모리)."""
+    """창(window) 안에서 같은 키로 limit번을 넘으면 막는다. 프로세스 하나 기준(메모리).
+
+    키(이메일·IP·계정)마다 시각 목록을 들고 있으므로, 창이 지난 키는 가끔 통째로 지운다.
+    지우지 않으면 매번 다른 이메일·IP로 시도할 때마다 키가 쌓여 메모리가 줄지 않는다."""
+
+    SWEEP_AT = 1024  # 키가 이만큼 쌓이면 오래된 키를 훑어 지운다 (지운 뒤 남은 수의 두 배가 다음 기준)
 
     def __init__(self, limit: int, window_s: float):
         self.limit, self.window = limit, window_s
-        self.hits: dict[str, deque[float]] = defaultdict(deque)
+        self.hits: dict[str, deque[float]] = {}
         self.lock = threading.Lock()
+        self._next = self.SWEEP_AT
         ALL_LIMITERS.append(self)
 
     def _trim(self, q: deque[float], t: float) -> None:
         while q and q[0] <= t - self.window:
             q.popleft()
 
+    def _sweep(self, t: float) -> None:
+        cut = t - self.window
+        for k in [k for k, q in self.hits.items() if not q or q[-1] <= cut]:
+            del self.hits[k]
+
     def blocked(self, key: str) -> bool:
         with self.lock:
-            q = self.hits[key]
-            self._trim(q, time.monotonic())
+            q = self.hits.get(key)
+            if q is None:
+                return False  # 세기 전에는 키를 만들지 않는다
+            t = time.monotonic()
+            self._trim(q, t)
+            if not q:
+                del self.hits[key]
+                return False
             return len(q) >= self.limit
 
     def hit(self, key: str) -> None:
         with self.lock:
             t = time.monotonic()
-            q = self.hits[key]
+            q = self.hits.get(key)
+            if q is None:
+                if len(self.hits) >= self._next:
+                    self._sweep(t)
+                    self._next = max(self.SWEEP_AT, 2 * len(self.hits))
+                q = self.hits[key] = deque()
             self._trim(q, t)
             q.append(t)
 
@@ -136,6 +158,7 @@ class RateLimiter:
     def reset(self) -> None:
         with self.lock:
             self.hits.clear()
+            self._next = self.SWEEP_AT
 
 
 def client_ip(request: Request) -> str:
