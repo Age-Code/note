@@ -44,7 +44,8 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
-    "editor": "node editor/build.mjs"
+    "editor": "node editor/build.mjs",
+    "clip": "node clip/build.mjs"
   },
   "private": true
 }
