@@ -18,7 +18,10 @@ pub struct MenuHandles {
     note_items: Vec<MenuItem<Wry>>,
     logout: MenuItem<Wry>,
     sidebar: MenuItem<Wry>,
+    sidebar_counts: CheckMenuItem<Wry>,
     sidebar_recent: CheckMenuItem<Wry>,
+    sidebar_quick: CheckMenuItem<Wry>,
+    note_shortcut: MenuItem<Wry>,
     back: MenuItem<Wry>,
     forward: MenuItem<Wry>,
     theme_system: CheckMenuItem<Wry>,
@@ -35,7 +38,7 @@ type Def = (&'static str, &'static str, Option<&'static str>, Option<&'static st
 
 const FILE: &[Def] = &[
     ("new-note", "새 노트", Some("Ctrl+N"), Some("Cmd+N")),
-    ("new-notebook", "새 노트북…", Some("Alt+Shift+N"), Some("Cmd+Shift+N")),
+    ("new-notebook", "새 노트북", Some("Alt+Shift+N"), Some("Cmd+Shift+N")),
     ("new-space", "새 스페이스…", Some("Alt+Shift+S"), None),
     ("new-event", "새 일정…", Some("Alt+E"), None),
     ("new-task", "새 작업…", Some("Alt+T"), None),
@@ -67,6 +70,7 @@ const EDIT_FIND: &[Def] = &[
 const NOTE_OPEN: &[Def] = &[
     ("note-window", "새 창에서 열기", Some("Alt+O"), None),
     ("note-tab", "새 탭에서 열기", Some("Alt+Shift+O"), None),
+    ("note-light", "라이트 편집기에서 열기", Some("Ctrl+Alt+O"), Some("Cmd+Alt+O")),
     ("note-prev", "노트 보기 이전으로 섞기", Some("Ctrl+Alt+Left"), Some("Cmd+Alt+Left")),
     ("note-next", "노트 보기 다음으로 섞기", Some("Ctrl+Alt+Right"), Some("Cmd+Alt+Right")),
 ];
@@ -78,9 +82,10 @@ const NOTE_ORG: &[Def] = &[
 ];
 const NOTE_TAGS: &[Def] = &[("note-tags", "태그 편집…", Some("Ctrl+Alt+T"), Some("Cmd+Alt+T"))];
 const NOTE_LINK: &[Def] = &[
-    ("note-shortcut", "바로가기에 추가/빼기", None, None),
-    ("note-template", "템플릿으로 저장…", None, None),
-    ("note-link", "노트 링크 복사", None, None),
+    ("note-shortcut", "바로가기에 추가", None, None),
+    ("note-template", "템플릿으로 저장", None, None),
+    ("note-link", "노트 링크 복사", Some("Ctrl+Alt+L"), Some("Cmd+Alt+L")),
+    ("note-internal-link", "내부 링크 복사", Some("Ctrl+Alt+Shift+C"), Some("Cmd+Alt+Shift+C")),
 ];
 const NOTE_TOOLS: &[Def] = &[("note-find", "찾기 및 바꾸기", Some("Ctrl+H"), Some("Cmd+Alt+F"))];
 const NOTE_INFO: &[Def] = &[
@@ -181,7 +186,9 @@ pub fn build(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuHandles)> {
     let theme_light = CheckMenuItem::with_id(app, "theme-light", "라이트 모드", true, false, None::<&str>)?;
     let theme = Submenu::with_items(app, "테마 모드", true, &[&theme_system, &theme_dark, &theme_light])?;
     let sidebar = MenuItem::with_id(app, "sidebar", "사이드바 숨기기", true, Some(if mac { "Cmd+Alt+S" } else { "F10" }))?;
+    let sidebar_counts = CheckMenuItem::with_id(app, "sidebar-counts", "사이드바에 노트 개수 표시", true, false, None::<&str>)?;
     let sidebar_recent = CheckMenuItem::with_id(app, "sidebar-recent", "사이드바에 최근 노트 표시", true, true, None::<&str>)?;
+    let sidebar_quick = CheckMenuItem::with_id(app, "sidebar-quick", "사이드바에 작업 및 이벤트 생성 버튼 표시", true, true, None::<&str>)?;
     let nav = items(app, &VIEW_NAV[2..])?;
     let (back, forward) = (nav[0].clone(), nav[1].clone());
     let view = submenu(
@@ -191,7 +198,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuHandles)> {
             boxed(items(app, &VIEW_NAV[..2])?),
             boxed(nav),
             boxed(items(app, VIEW_ZOOM)?),
-            vec![Box::new(sidebar.clone()), Box::new(sidebar_recent.clone())],
+            vec![Box::new(sidebar.clone()), Box::new(sidebar_counts.clone()), Box::new(sidebar_recent.clone()), Box::new(sidebar_quick.clone())],
             vec![Box::new(theme)],
         ],
     )?;
@@ -203,6 +210,8 @@ pub fn build(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuHandles)> {
     let slash_on = CheckMenuItem::with_id(app, "slash-hint-on", "인라인 힌트 표시", true, true, None::<&str>)?;
     let slash_off = CheckMenuItem::with_id(app, "slash-hint-off", "인라인 힌트 숨기기", true, false, None::<&str>)?;
     let slash = Submenu::with_items(app, "슬래시 명령어", true, &[&slash_on, &slash_off])?;
+    let note_link = items(app, NOTE_LINK)?;
+    let note_shortcut = note_link[0].clone();
     let mut tools = note(items(app, NOTE_TOOLS)?);
     tools.push(Box::new(width));
     tools.push(Box::new(slash));
@@ -215,7 +224,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuHandles)> {
             note(items(app, NOTE_SHARE)?),
             note(items(app, NOTE_ORG)?),
             note(items(app, NOTE_TAGS)?),
-            note(items(app, NOTE_LINK)?),
+            note(note_link),
             tools,
             note(items(app, NOTE_TRASH)?),
         ],
@@ -241,7 +250,6 @@ pub fn build(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuHandles)> {
         "도구",
         vec![boxed(vec![
             MenuItem::with_id(app, "account", "계정 정보…", true, None::<&str>)?,
-            MenuItem::with_id(app, "desktop-settings", "데스크톱 설정…", true, None::<&str>)?,
             MenuItem::with_id(app, "settings", "설정", true, Some(if mac { "Cmd+," } else { "Ctrl+," }))?,
         ])],
     )?;
@@ -285,13 +293,13 @@ pub fn build(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuHandles)> {
     for i in &note_items {
         i.set_enabled(false)?;
     }
-    Ok((menu, MenuHandles { note_items, logout, sidebar, sidebar_recent, back, forward, theme_system, theme_dark, theme_light, width_read, width_full, slash_on, slash_off }))
+    Ok((menu, MenuHandles { note_items, logout, sidebar, sidebar_counts, sidebar_recent, sidebar_quick, note_shortcut, back, forward, theme_system, theme_dark, theme_light, width_read, width_full, slash_on, slash_off }))
 }
 
 /// 화면 쪽이 알려 주는 상태: 노트를 열었는지, 테마, 노트 너비
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
-pub fn set_menu_state(app: AppHandle, note_open: bool, theme: String, full_width: bool, user: Option<String>, sidebar_hidden: bool, slash_hint: bool, recent_shown: bool, can_back: bool, can_forward: bool) {
+pub fn set_menu_state(app: AppHandle, note_open: bool, theme: String, full_width: bool, user: Option<String>, sidebar_hidden: bool, slash_hint: bool, recent_shown: bool, counts_shown: bool, quick_shown: bool, shortcut: bool, can_back: bool, can_forward: bool) {
     let Some(h) = app.try_state::<MenuHandles>() else { return };
     for i in &h.note_items {
         let _ = i.set_enabled(note_open);
@@ -306,6 +314,9 @@ pub fn set_menu_state(app: AppHandle, note_open: bool, theme: String, full_width
     });
     let _ = h.sidebar.set_text(if sidebar_hidden { "사이드바 보이기" } else { "사이드바 숨기기" });
     let _ = h.sidebar_recent.set_checked(recent_shown);
+    let _ = h.sidebar_counts.set_checked(counts_shown);
+    let _ = h.sidebar_quick.set_checked(quick_shown);
+    let _ = h.note_shortcut.set_text(if shortcut { "바로가기에서 삭제" } else { "바로가기에 추가" });
     let _ = h.back.set_enabled(can_back);
     let _ = h.forward.set_enabled(can_forward);
     let _ = h.slash_on.set_checked(slash_hint);

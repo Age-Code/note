@@ -4,7 +4,7 @@
  */
 export type ShortcutId =
   | 'search' | 'sidebar' | 'newNote' | 'shortcuts'
-  | 'goHome' | 'goNotes' | 'goTasks' | 'goFiles' | 'goCalendar' | 'goShared' | 'goTemplates' | 'lockNow' | 'assistant';
+  | 'goHome' | 'goNotes' | 'goTasks' | 'goFiles' | 'goCalendar' | 'goNotebooks' | 'goTags' | 'goShared' | 'goTemplates' | 'lockNow' | 'assistant';
 
 export interface ShortcutDef {
   id: ShortcutId;
@@ -22,9 +22,11 @@ export const APP_SHORTCUTS: ShortcutDef[] = [
   { id: 'goTasks', label: '작업으로', combo: 'Mod+Alt+3' },
   { id: 'goFiles', label: '첨부로', combo: 'Mod+Alt+4' },
   { id: 'goCalendar', label: '캘린더로', combo: 'Mod+Alt+5' },
+  { id: 'goNotebooks', label: '노트북으로', combo: 'Mod+Alt+6' },
+  { id: 'goTags', label: '태그로', combo: 'Mod+Alt+7' },
   { id: 'goShared', label: '나와 공유됨으로', combo: 'Mod+Alt+8' },
   { id: 'goTemplates', label: '템플릿으로', combo: 'Mod+Alt+9' },
-  { id: 'lockNow', label: '지금 잠그기 (앱 잠금)', combo: 'Mod+Alt+L' },
+  { id: 'lockNow', label: '지금 잠그기 (앱 잠금)', combo: 'Mod+Alt+Shift+L' },
   { id: 'assistant', label: 'AI 비서 열기·닫기', combo: 'Mod+Alt+A' },
 ];
 

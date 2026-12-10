@@ -18,6 +18,9 @@ import { PREF_GUIDS } from '../core/templates';
 import { db } from '../db/db';
 import { repo } from '../db/repo';
 import { isDesktop, isMac } from '../desktop/platform';
+import { applyServer, globalShortcutsOn, menuBarHidden, NEW_TAB_LABEL, newTabStart, saveGlobalShortcuts, saveMenuBarHidden, saveNewTabStart, ServerForm, type NewTabStart } from '../desktop/Settings';
+import { autostartEnabled, setAutostart } from '../desktop/bridge';
+import { desktopServer } from '../db/server';
 import { SIDEBAR_ITEMS, type SidebarItem } from '../core/settings';
 import { TwoFactorDialog } from './TwoFactor';
 import { AppLockDialog } from './AppLock';
@@ -47,6 +50,77 @@ function StartViewSection() {
         ))}
       </div>
     </Section>
+  );
+}
+
+/** 체크 상자 한 줄 (Evernote 설정 › 애플리케이션처럼) */
+function Check({ on, label, hint, onChange, disabled }: { on: boolean; label: string; hint?: string; onChange(v: boolean): void; disabled?: boolean }) {
+  return (
+    <label className={`flex items-start gap-2.5 py-1.5 text-[14px] text-ink ${disabled ? 'opacity-50' : 'cursor-pointer'}`}>
+      <input type="checkbox" checked={on} disabled={disabled} onChange={(e) => onChange(e.target.checked)} className="mt-[3px] h-4 w-4 shrink-0 accent-accent" />
+      <span className="min-w-0">
+        {label}
+        {hint && <span className="mt-0.5 block text-[12px] leading-5 text-ink-3">{hint}</span>}
+      </span>
+    </label>
+  );
+}
+
+/**
+ * 데스크톱 앱 전용 항목 — Evernote 데스크톱 '설정 › 기본 설정 › 애플리케이션'과 같은 자리:
+ * 체크 상자(자동 실행·메뉴 막대 숨기기·전역 단축키) → 새 탭을 열 때 → (모양은 아래 공통) → 서버 · 로컬 데이터.
+ */
+function DesktopAppPrefs({ part, email }: { part: 'top' | 'bottom'; email?: string | null }) {
+  const [auto, setAuto] = useState<boolean | null>(null);
+  const [bar, setBar] = useState(menuBarHidden);
+  const [global, setGlobal] = useState(globalShortcutsOn);
+  const [taken, setTaken] = useState<string[]>([]);
+  const [start, setStart] = useState<NewTabStart>(newTabStart);
+  const [editServer, setEditServer] = useState(false);
+  const [dataDir, setDataDir] = useState('');
+  useEffect(() => {
+    if (part !== 'top') return;
+    autostartEnabled().then(setAuto, () => setAuto(false));
+  }, [part]);
+  useEffect(() => {
+    if (part !== 'bottom') return;
+    import('@tauri-apps/api/path').then((m) => m.appDataDir()).then(setDataDir, () => setDataDir(''));
+  }, [part]);
+  if (part === 'top') return (
+    <>
+      <Section>
+        <Check on={!!auto} disabled={auto === null} label="시작 시 note 자동 실행" hint="컴퓨터에 로그인하면 창 없이 트레이에서 시작합니다." onChange={(v) => { setAuto(v); void setAutostart(v).catch(() => setAuto(!v)); }} />
+        {!isMac && <Check on={bar} label="메뉴 막대 숨기기" hint="Alt를 누르면 잠깐 보이고, 단축키는 그대로 동작합니다." onChange={(v) => { setBar(v); saveMenuBarHidden(v); }} />}
+        <Check on={global} label="전역 단축키 사용" hint={taken.length ? `다른 앱이 이미 쓰고 있어 등록하지 못함: ${taken.join(', ')}` : 'note가 뒤에 있어도 빠른 메모·새 노트 창·검색을 엽니다.'} onChange={async (v) => { setGlobal(v); setTaken(await saveGlobalShortcuts(v)); }} />
+      </Section>
+      <Section title="새 탭을 열 때">
+        <div role="radiogroup" aria-label="새 탭을 열 때" className="grid max-w-[440px] grid-cols-2 gap-x-9 gap-y-3">
+          {(Object.keys(NEW_TAB_LABEL) as NewTabStart[]).map((k) => (
+            <Radio key={k} name="st-newtab" checked={start === k} label={NEW_TAB_LABEL[k]} onChange={() => { setStart(k); saveNewTabStart(k); }} />
+          ))}
+        </div>
+      </Section>
+    </>
+  );
+  const server = desktopServer();
+  return (
+    <>
+      <Section title="서버" desc={email ? `${server} · 바꾸려면 먼저 로그아웃하세요.` : server ? `${server}에 연결되어 있습니다.` : '연결 안 함 · 이 컴퓨터에만 저장합니다.'}>
+        {!email && !editServer && (
+          <div className="flex gap-2">
+            <button onClick={() => setEditServer(true)} className="h-9 rounded-lg border border-line px-3 text-[14px] font-medium text-ink hover:bg-surface">{server ? '서버 바꾸기' : '서버 연결'}</button>
+            {server && <button onClick={() => applyServer(null)} className="h-9 rounded-lg px-3 text-[14px] text-ink-2 hover:bg-surface">연결 끊기</button>}
+          </div>
+        )}
+        {editServer && <div className="max-w-[440px]"><ServerForm onCancel={() => setEditServer(false)} /></div>}
+      </Section>
+      {dataDir && (
+        <Section title="note 로컬 데이터">
+          <input readOnly value={dataDir} aria-label="note 로컬 데이터 위치" onFocus={(e) => e.currentTarget.select()}
+            className="h-10 w-full max-w-[520px] rounded-lg border border-line bg-transparent px-3 text-[13px] text-ink outline-none" />
+        </Section>
+      )}
+    </>
   );
 }
 
@@ -92,7 +166,7 @@ const catOf = (t: Tab) => CATS.find((c) => c.tabs.some(([id]) => id === t))!;
 
 /** 설정 찾기: 낱말 → 그 설정이 있는 탭 */
 const SEARCH_INDEX: [string, Tab][] = [
-  ['테마 밝게 어둡게 다크 라이트 모양', 'app'], ['데일리 노트 매일 템플릿', 'templates'],
+  ['테마 밝게 어둡게 다크 라이트 모양 시스템', 'app'], ...(isDesktop ? [['자동 실행 시작 메뉴 막대 전역 단축키 새 탭 서버 로컬 데이터', 'app'] as [string, Tab]] : []), ['데일리 노트 매일 템플릿', 'templates'],
   ['형광펜 색 파스텔 선명', 'editor'], ['기본 글꼴 글자 크기', 'editor'], ['취소선 체크리스트', 'editor'], ["'/' 슬래시 넣기", 'editor'], ["'@' 언급 멘션", 'editor'],
   [':이모지', 'editor'], ['= 계산', 'editor'], ['#태그 인라인 태그', 'editor'], ['떠 있는 서식 도구', 'editor'], ['떠 있는 목차', 'editor'], ['노트 너비', 'editor'],
   ['캘린더 연결 구글 아웃룩 구독 ics', 'calendar'], ['사이드바 보일 항목 숨기기', 'sidebar'], ['2단계 인증 비밀번호 앱 잠금 보안 로그인', 'security'],
@@ -250,13 +324,14 @@ export function SettingsDialog({ onClose, initial = 'app', appearance, email }: 
                 )}
                 {tab === 'app' && (
                   <>
+                    {isDesktop && <DesktopAppPrefs part="top" />}
                     <Section title="모양" desc="앱 전체의 밝기를 고릅니다. 이 기기에만 적용됩니다.">
                       {appearance ? (
                         <div role="radiogroup" aria-label="모양" className="flex flex-col gap-3">
-                          {appearance.setSystem && <Radio name="st-theme" checked={!!appearance.system} label="시스템 설정 따르기" onChange={() => appearance.setSystem!(true)} />}
+                          {appearance.setSystem && <Radio name="st-theme" checked={!!appearance.system} label="시스템 설정 사용" onChange={() => appearance.setSystem!(true)} />}
                           <div className="grid max-w-[440px] grid-cols-2 gap-9">
                           {(['light', 'dark'] as const).map((t) => (
-                            <Radio key={t} name="st-theme" checked={!appearance.system && appearance.theme === t} label={t === 'light' ? '밝은 모드' : '어두운 모드'} onChange={() => appearance.setTheme(t)}>
+                            <Radio key={t} name="st-theme" checked={!appearance.system && appearance.theme === t} label={t === 'light' ? '라이트 모드' : '다크 모드'} onChange={() => appearance.setTheme(t)}>
                               <ThemePreview dark={t === 'dark'} />
                             </Radio>
                           ))}
@@ -265,6 +340,7 @@ export function SettingsDialog({ onClose, initial = 'app', appearance, email }: 
                       ) : <p className="text-[13px] text-ink-3">계정 메뉴에서 바꿀 수 있습니다.</p>}
                     </Section>
                     {!isDesktop && <StartViewSection />}
+                    {isDesktop && <DesktopAppPrefs part="bottom" email={email} />}
                     <Section title="새 소식" desc="새 기능이 나오면 사이드바 확성기에 점이 생깁니다.">
                       <button onClick={() => setTab('news')} className="text-[13px] font-medium text-link hover:underline">새 소식 보기</button>
                     </Section>

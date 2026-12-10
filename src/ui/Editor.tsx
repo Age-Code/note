@@ -29,6 +29,7 @@ import { AttachmentNode, FileDrop, ImageNode, insertFiles, insertSketch } from '
 import { linkToCard } from './editorExtras';
 import { localFileSource, type FileSource } from './fileSource';
 import { fileApi, getSession } from '../db/server';
+import { noteWebUrl } from './noteLink';
 import { TableBar } from './TableBar';
 import { exportNotesToEnex, saveText } from '../db/enexIO';
 import { HistoryDialog } from './HistoryDialog';
@@ -444,6 +445,12 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
     if (t) toast(`'${t.name}' 템플릿을 저장했습니다. 사이드바 '템플릿'에서 고칠 수 있습니다.`);
   };
   const copyLink = () => copyNoteLink(note.guid, title).then(() => toast('노트 링크를 복사했습니다. 다른 노트에 붙여 넣으세요.'), () => toast('클립보드에 쓰지 못했습니다.'));
+  /** 노트 링크 복사 (Evernote Alt+Ctrl+L): 웹에서 여는 주소. 서버가 없으면 내부 링크로 */
+  const copyWebLink = () => {
+    const url = noteWebUrl(note.guid);
+    if (!url) return void copyLink();
+    navigator.clipboard.writeText(url).then(() => toast('노트 링크를 복사했습니다. 브라우저에서 열면 웹에서 이 노트가 열립니다.'), () => toast('클립보드에 쓰지 못했습니다.'));
+  };
   const print = () => { void flush(); printNote(title, editor?.view.dom ?? null, printMeta()); };
 
   // 데스크톱 메뉴 막대 '노트'·'파일' 메뉴 (src/desktop/menu.ts가 NOTE_CMD 이벤트로 보냄)
@@ -454,7 +461,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
         // 편집 › 현재 서식에 맞게 붙여넣기 (메뉴를 눌렀을 때. Ctrl+Shift+V는 편집기가 바로 처리)
         void navigator.clipboard.readText().then((t) => { if (t && editor) { editor.commands.focus(); editor.view.pasteText(t); } }, () => toast(`${keyLabel('⌥⇧⌘V', 'Ctrl+Shift+V')}로 붙여넣어 주세요.`));
         return;
-      case 'note-window': if (desktop?.openInWindow) { void flush(); desktop.openInWindow(note.guid); } return;
+      case 'note-window': case 'note-light': if (desktop?.openInWindow) { void flush(); desktop.openInWindow(note.guid); } return;
       case 'note-tab': if (desktop?.openInNewTab) { flush(); desktop.openInNewTab(note.guid); } return;
       case 'note-share': if (share) { flush(); share.open(note.guid); } else toast('공유는 서버에 로그인했을 때 쓸 수 있습니다.'); return;
       case 'note-move': void flush(); setPickNb('move'); return;
@@ -463,7 +470,8 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
       case 'note-tags': tagInputRef.current?.focus(); return;
       case 'note-shortcut': safe(() => repo.toggleShortcut({ kind: 'note', id: note.guid })); return;
       case 'note-template': void saveAsTemplate(); return;
-      case 'note-link': void copyLink(); return;
+      case 'note-link': copyWebLink(); return;
+      case 'note-internal-link': void copyLink(); return;
       case 'note-find': setFind({ replace: true, key: Date.now() }); return;
       case 'note-info': void flush(); setInfo(true); return;
       case 'note-history': if (getSession()) { void flush(); setHistory(true); } else toast('노트 기록은 서버에 로그인했을 때 볼 수 있습니다.'); return;
