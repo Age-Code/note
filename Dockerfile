@@ -1,7 +1,7 @@
 # note 서버 + 화면을 이미지 하나로.
-# main에 머지되면 GitHub Actions가 linux/arm64로 빌드해 ghcr.io/age-code/evernote 에 올린다
+# main에 머지되면 GitHub Actions가 linux/arm64로 빌드해 ghcr.io/age-code/note 에 올린다
 # (.github/workflows/server-image.yml). 라즈베리파이는 받아서 교체만 한다(docs/raspberry-pi.md).
-# 직접 빌드도 된다: docker build -t ghcr.io/age-code/evernote:latest .
+# 직접 빌드도 된다: docker build -t ghcr.io/age-code/note:latest .
 
 # 1) 화면 빌드. 결과물(HTML·JS)은 CPU 종류와 상관없으므로 빌드하는 기계의 플랫폼에서 돌린다(에뮬레이션 없이 빠르게).
 FROM --platform=$BUILDPLATFORM node:22-bookworm-slim AS web

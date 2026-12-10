@@ -8,7 +8,7 @@
 #   NOTE_IMAGE_TAG=sha-abc1234   특정 버전으로 고정·되돌리기 (기본 latest)
 services:
   note:
-    image: ghcr.io/age-code/evernote:${NOTE_IMAGE_TAG:-latest}
+    image: ghcr.io/age-code/note:${NOTE_IMAGE_TAG:-latest}
     restart: unless-stopped
     ports:
       - "${NOTE_BIND:-127.0.0.1}:8000:8000"
