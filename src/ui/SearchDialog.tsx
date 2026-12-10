@@ -178,7 +178,7 @@ export function SearchDialog({ initial = '', actions, onClose, shared, newTab }:
                   <button key={n.guid} onClick={() => close(() => actions.openNote(n.guid))} className="rounded-lg border border-line/70 bg-app px-2.5 py-2 text-left hover:border-line hover:bg-surface/60">
                     <div className="flex items-center gap-1 truncate text-[11px] text-ink-3"><BookOpen size={11} />{nbName(n.notebookGuid)}</div>
                     <div className="mt-0.5 truncate text-[13px] font-semibold text-ink">{n.title || '제목 없음'}</div>
-                    {n.contentText && <div className="mt-0.5 line-clamp-2 text-[12px] leading-[17px] text-ink-2">{n.contentText.slice(0, 120)}</div>}
+                    {n.contentText && <div className="sn-ko mt-0.5 line-clamp-2 text-[12px] leading-[17px] text-ink-2">{n.contentText.slice(0, 120)}</div>}
                   </button>
                 ))}
               </div>

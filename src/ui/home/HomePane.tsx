@@ -372,10 +372,10 @@ function NotesWidget({ actions, size }: { actions: HomeActions; size: WidgetSize
         const tg = n.tagGuids.map((g) => tags.find((t) => t.guid === g)).filter(Boolean).slice(0, 2);
         return (
           <button key={n.guid} onClick={() => actions.openNote(n.guid)}
-            className="flex h-full w-[171px] shrink-0 flex-col rounded-lg bg-editor px-4 pb-4 pt-4 text-left shadow-[0_1px_3px_rgba(0,0,0,.25)] transition hover:shadow-[0_0_0_1px_var(--line)]">
+            className="flex h-full w-[171px] shrink-0 flex-col rounded-lg bg-editor px-4 pb-4 pt-4 text-left shadow-[var(--home-card-shadow)] transition hover:shadow-[0_0_0_1px_var(--line)]">
             <span className="truncate text-[12px] text-ink-2">{nbName(n.notebookGuid)}</span>
-            <span className="mt-1 line-clamp-2 text-[13px] font-semibold leading-[18px] text-ink">{n.title || '제목 없음'}</span>
-            <span className="mt-1.5 line-clamp-6 min-h-0 flex-1 text-[13px] leading-5 text-ink-2">{n.contentText?.slice(0, 240)}</span>
+            <span className="sn-ko mt-1 line-clamp-2 shrink-0 text-[13px] font-semibold leading-[18px] text-ink">{n.title || '제목 없음'}</span>
+            <FitLines className="mt-1.5 text-[13px] leading-5 text-ink-2" lineHeight={20}>{n.contentText?.slice(0, 240)}</FitLines>
             {(!!c && c.open + c.done > 0) || tg.length ? (
               <span className="mt-1.5 flex min-w-0 flex-wrap gap-1 overflow-hidden" style={{ maxHeight: 20 }}>
                 {c && c.open + c.done > 0 && (
@@ -388,7 +388,7 @@ function NotesWidget({ actions, size }: { actions: HomeActions; size: WidgetSize
           </button>
         );
       })}
-      <button onClick={actions.newNote} className="flex h-full w-[136px] shrink-0 flex-col items-center justify-center gap-3 rounded-lg bg-editor text-[13px] font-semibold text-ink shadow-[0_1px_3px_rgba(0,0,0,.25)] hover:shadow-[0_0_0_1px_var(--line)]">
+      <button onClick={actions.newNote} className="flex h-full w-[136px] shrink-0 flex-col items-center justify-center gap-3 rounded-lg bg-editor text-[13px] font-semibold text-ink shadow-[var(--home-card-shadow)] hover:shadow-[0_0_0_1px_var(--line)]">
         <span className="flex h-9 w-9 items-center justify-center rounded-full bg-primary text-on-primary"><FilePlus2 size={18} /></span>
         새 노트 만들기
       </button>
@@ -768,11 +768,33 @@ function CapturedWidget({ widget, actions }: { widget: Widget; actions: HomeActi
       {items.map((n) => (
         <button key={n.guid} onClick={() => actions.openNote(n.guid)} className="flex h-full w-[171px] shrink-0 flex-col rounded-lg bg-editor p-3.5 text-left hover:ring-1 hover:ring-line">
           <span className="truncate text-[12px] text-ink-2">{n.attributes.sourceURL ? safeHost(n.attributes.sourceURL) : relTime(n.created)}</span>
-          <span className="mt-1 line-clamp-2 text-[13px] font-semibold text-ink">{n.title || '제목 없음'}</span>
-          <span className="mt-1.5 line-clamp-5 text-[13px] leading-5 text-ink-2">{n.contentText?.slice(0, 200)}</span>
+          <span className="sn-ko mt-1 line-clamp-2 shrink-0 text-[13px] font-semibold leading-[18px] text-ink">{n.title || '제목 없음'}</span>
+          <FitLines className="mt-1.5 text-[13px] leading-5 text-ink-2" lineHeight={20}>{n.contentText?.slice(0, 200)}</FitLines>
         </button>
       ))}
     </div>
+  );
+}
+/**
+ * 남은 높이에 들어가는 만큼만 줄을 보여 주고 마지막 줄 끝은 '…'.
+ * 고정 line-clamp는 카드가 낮으면 아래 줄이 반쯤 잘려 보였다.
+ */
+function FitLines({ children, className = '', lineHeight }: { children: ReactNode; className?: string; lineHeight: number }) {
+  const box = useRef<HTMLSpanElement>(null);
+  const [lines, setLines] = useState(0);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const fit = () => setLines(Math.max(0, Math.floor((el.clientHeight + 1) / lineHeight)));
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [lineHeight]);
+  return (
+    <span ref={box} className={`block min-h-0 flex-1 overflow-hidden ${className}`}>
+      <span className="sn-ko" style={{ display: lines ? '-webkit-box' : 'none', WebkitBoxOrient: 'vertical', WebkitLineClamp: lines, overflow: 'hidden' }}>{children}</span>
+    </span>
   );
 }
 const safeHost = (u: string) => { try { return new URL(u).hostname; } catch { return u; } };

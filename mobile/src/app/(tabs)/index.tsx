@@ -4,7 +4,7 @@
  * / 스크래치 패드(웹과 같은 pref 'scratch'로 동기화) / 최근 노트(가로로 넘기는 카드) / 할 작업 / 바로가기
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Book, CalendarPlus, CheckCircle2, ChevronRight, FilePlus2, FileText, LayoutTemplate, ScanLine, Search, Sun, Tag as TagIcon } from 'lucide-react-native';
@@ -82,8 +82,9 @@ export default function HomeTab() {
                 return (
                   <Pressable key={n.guid} onPress={() => openNote(n.guid)} accessibilityRole="button"
                     style={({ pressed }) => [st.noteCard, { backgroundColor: pressed ? t.line : t.surface }]}>
-                    <Text style={[st.noteTitle, { color: t.ink }]} numberOfLines={2}>{n.title || '제목 없음'}</Text>
-                    <Text style={[st.noteSnippet, { color: t.ink2 }]} numberOfLines={4}>{snippet}</Text>
+                    <Text style={[st.noteTitle, koWrap, { color: t.ink }]} numberOfLines={2} lineBreakStrategyIOS="hangul-word">{n.title || '제목 없음'}</Text>
+                    <Text style={[st.noteSnippet, koWrap, { color: t.ink2 }]} numberOfLines={3} lineBreakStrategyIOS="hangul-word">{snippet}</Text>
+                    <View style={{ flex: 1 }} />
                     <Text style={[st.noteDate, { color: t.ink3 }]}>{relDate(n.updated)}</Text>
                   </Pressable>
                 );
@@ -231,7 +232,7 @@ const st = StyleSheet.create({
   cardTitle: { fontSize: 15, fontWeight: '700' },
   noteCard: { width: 150, height: 150, borderRadius: 12, padding: 12 },
   noteTitle: { fontSize: 14, fontWeight: '700', lineHeight: 19 },
-  noteSnippet: { fontSize: 12, lineHeight: 17, marginTop: 4, flex: 1 },
+  noteSnippet: { fontSize: 12, lineHeight: 17, marginTop: 4 },
   noteDate: { fontSize: 11, marginTop: 4 },
   emptyLine: { paddingHorizontal: 14, paddingBottom: 14 },
   scRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 10 },
@@ -239,3 +240,6 @@ const st = StyleSheet.create({
   scratch: { minHeight: 84, borderRadius: 10, padding: 12, fontSize: 14, lineHeight: 20, textAlignVertical: 'top' },
   toNote: { alignSelf: 'flex-end', borderWidth: 1, borderRadius: 16, paddingHorizontal: 12, paddingVertical: 6 },
 });
+
+/** 한글을 낱말 중간에서 끊지 않기(웹 미리보기용; iOS는 lineBreakStrategyIOS, 안드로이드는 지원 없음) */
+const koWrap = (Platform.OS === 'web' ? { wordBreak: 'keep-all', overflowWrap: 'anywhere' } : {}) as object;
