@@ -4,7 +4,7 @@
  */
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Bell, CalendarDays, CalendarSync, CircleCheck, Clock, Download, Eye, EyeOff, FileStack, Hash, Layers, Paperclip, Star, Users, KeyRound, Keyboard, Lock, ShieldCheck, Megaphone, Plug, RotateCcw, Search, Settings as Gear, SlidersHorizontal, Sparkles, Upload, X } from 'lucide-react';
+import { Bell, CalendarDays, CalendarSync, CircleCheck, Clock, Download, Eye, EyeOff, FileStack, FolderSync, Hash, Layers, Paperclip, Star, Users, KeyRound, Keyboard, Lock, ShieldCheck, Megaphone, Plug, RotateCcw, Search, Settings as Gear, SlidersHorizontal, Sparkles, Upload, X } from 'lucide-react';
 import { DailySettingsBody } from './home/HomePane';
 import { exportNotesToEnex, importEnex } from '../db/enexIO';
 import { useDialogs, useSafe } from './dialogs';
@@ -18,6 +18,7 @@ import { PREF_GUIDS } from '../core/templates';
 import { db } from '../db/db';
 import { repo } from '../db/repo';
 import { isDesktop, isMac } from '../desktop/platform';
+import { FolderSyncSection } from '../desktop/FolderSyncPane';
 import { applyServer, globalShortcutsOn, menuBarHidden, NEW_TAB_LABEL, newTabStart, saveGlobalShortcuts, saveMenuBarHidden, saveNewTabStart, ServerForm, type NewTabStart } from '../desktop/Settings';
 import { autostartEnabled, setAutostart } from '../desktop/bridge';
 import { desktopServer } from '../db/server';
@@ -149,13 +150,14 @@ export async function saveSettings(patch: (cur: AppSettings) => AppSettings) {
 }
 
 export type SettingsTab = Tab;
-type Tab = 'app' | 'templates' | 'calendar' | 'sidebar' | 'editor' | 'notebooks' | 'tasks' | 'security' | 'import' | 'ai' | 'personal' | 'keys' | 'connect' | 'news';
-type Cat = 'prefs' | 'import' | 'ai' | 'security' | 'keys' | 'connect' | 'news';
+type Tab = 'folders' | 'app' | 'templates' | 'calendar' | 'sidebar' | 'editor' | 'notebooks' | 'tasks' | 'security' | 'import' | 'ai' | 'personal' | 'keys' | 'connect' | 'news';
+type Cat = 'prefs' | 'import' | 'folders' | 'ai' | 'security' | 'keys' | 'connect' | 'news';
 
 /** Evernote 설정 창 구성: 왼쪽 분류 → (하위 탭이 있으면) 가운데 탭 → 오른쪽 내용 */
 const CATS: { id: Cat; label: string; icon: typeof Gear; tabs: [Tab, string][] }[] = [
   { id: 'prefs', label: '환경설정', icon: SlidersHorizontal, tabs: [['app', '앱'], ['templates', '템플릿'], ['calendar', '캘린더'], ['sidebar', '사이드바'], ['editor', '노트'], ['notebooks', '노트북'], ['tasks', '작업']] },
   { id: 'import', label: '가져오기', icon: Download, tabs: [['import', '가져오기']] },
+  ...(isDesktop ? [{ id: 'folders' as Cat, label: '폴더 동기화', icon: FolderSync, tabs: [['folders', '폴더 동기화']] as [Tab, string][] }] : []),
   { id: 'ai', label: 'AI', icon: Sparkles, tabs: [['ai', '기능'], ['personal', '개인화']] },
   { id: 'security', label: '로그인 및 보안', icon: ShieldCheck, tabs: [['security', '로그인 및 보안']] },
   { id: 'keys', label: '단축키', icon: Keyboard, tabs: [['keys', '단축키']] },
@@ -170,7 +172,7 @@ const SEARCH_INDEX: [string, Tab][] = [
   ['형광펜 색 파스텔 선명', 'editor'], ['기본 글꼴 글자 크기', 'editor'], ['취소선 체크리스트', 'editor'], ["'/' 슬래시 넣기", 'editor'], ["'@' 언급 멘션", 'editor'],
   [':이모지', 'editor'], ['= 계산', 'editor'], ['#태그 인라인 태그', 'editor'], ['떠 있는 서식 도구', 'editor'], ['떠 있는 목차', 'editor'], ['노트 너비', 'editor'],
   ['캘린더 연결 구글 아웃룩 구독 ics', 'calendar'], ['사이드바 보일 항목 숨기기', 'sidebar'], ['2단계 인증 비밀번호 앱 잠금 보안 로그인', 'security'],
-  ['기본 노트북', 'notebooks'], ['작업 기본 알림 리마인더', 'tasks'], ['ENEX 가져오기 파일', 'import'],
+  ['기본 노트북', 'notebooks'], ['작업 기본 알림 리마인더', 'tasks'], ['ENEX 가져오기 파일', 'import'], ...(isDesktop ? [['폴더 동기화 연결 자동 가져오기', 'folders'] as [string, Tab]] : []),
   ['AI 기능 켜기 끄기 키', 'ai'], ['저장한 프롬프트', 'personal'], ['AI가 기억할 것 메모리', 'personal'],
   ['단축키 키보드', 'keys'], ['MCP 토큰 외부 AI 연결', 'connect'], ['새 소식 업데이트', 'news'],
 ];
@@ -388,6 +390,7 @@ export function SettingsDialog({ onClose, initial = 'app', appearance, email }: 
                 {tab === 'notebooks' && <NotebookSettings />}
                 {tab === 'tasks' && <TaskSettings s={s} />}
                 {tab === 'import' && <ImportSection onDone={onClose} />}
+                {tab === 'folders' && isDesktop && <FolderSyncSection />}
                 {tab === 'ai' && (
                   <>
                     <Section><AiKeySection allOff={!Object.values(s.ai).some(Boolean)} onTurnAllOn={() => void saveSettings((c) => ({ ...c, ai: Object.fromEntries(Object.keys(c.ai).map((k) => [k, true])) as AppSettings['ai'] }))} /></Section>

@@ -15,7 +15,10 @@ export function AuthScreen({
   onDone,
   onNotice,
   footer,
+  title,
 }: {
+  /** 첫 화면(로그인) 제목을 바꿀 때 (계정 추가) */
+  title?: string;
   initial?: Mode;
   /** 재설정 메일 링크의 토큰 (newPassword 모드) */
   resetToken?: string;
@@ -121,7 +124,7 @@ export function AuthScreen({
       <div className="w-full max-w-[380px]">
         <div className="mb-8 flex flex-col items-center gap-3">
           <img src="/logo.svg" alt="" className="h-12 w-12" />
-          <h1 className="text-[22px] font-semibold tracking-tight text-ink">{titles[mode]}</h1>
+          <h1 className="text-[22px] font-semibold tracking-tight text-ink">{title && mode === 'signin' ? title : titles[mode]}</h1>
           <p className="text-center text-[13px] leading-5 text-ink-2">{subtitles[mode]}</p>
         </div>
 

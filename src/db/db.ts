@@ -1,4 +1,5 @@
 import Dexie, { type Table } from 'dexie';
+import { DB_KEY, DEFAULT_DB, activeDbName } from './accounts';
 import type { CalEvent, EntityKind, Guid, Note, Notebook, NoteTemplate, Pref, SavedSearch, Tag, Task } from '../core/types';
 
 export interface MetaRow {
@@ -50,7 +51,13 @@ export class NoteDB extends Dexie {
   }
 }
 
-export const db = new NoteDB();
+export const db = new NoteDB(activeDbName());
+
+// 다른 창에서 계정을 바꾸면 이 창도 그 계정 사본으로 다시 연다
+if (typeof window !== 'undefined')
+  window.addEventListener('storage', (e) => {
+    if (e.key === DB_KEY && (e.newValue ?? DEFAULT_DB) !== db.name) location.reload();
+  });
 
 export function tableOf(d: NoteDB, kind: EntityKind): Table<any, Guid> {
   switch (kind) {

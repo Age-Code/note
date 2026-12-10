@@ -2,7 +2,7 @@
 import type { Priority, Task } from './types';
 import { addDays, compareTasks, startOfDay, PRIORITY_RANK } from './tasks';
 
-export type TaskTab = 'mine' | 'notebooks' | 'notes' | 'today' | 'delegated' | 'assigned';
+export type TaskTab = 'mine' | 'notebooks' | 'spaces' | 'notes' | 'today' | 'delegated' | 'assigned';
 export type DueFilter = 'overdue' | 'today' | 'week' | 'none';
 export interface TaskFilter { recurring: boolean; flagged: boolean; completed: boolean; due: DueFilter | null; priority: Priority | null }
 export type TaskSortKey = 'relevance' | 'title' | 'due' | 'priority' | 'created' | 'updated';
@@ -45,4 +45,11 @@ export function sortTasks(list: Task[], s: TaskSort): Task[] {
     }
   };
   return [...list].sort((a, b) => (s.completedLast && !!a.completed !== !!b.completed ? (a.completed ? 1 : -1) : by(a, b)));
+}
+
+/** 스페이스 탭: 노트북 guid → 그 노트북이 든 스페이스 이름들 */
+export function spaceGroups(spaces: { name: string; notebookGuids: string[] }[]): Map<string, string> {
+  const m = new Map<string, string>();
+  for (const s of [...spaces].sort((a, b) => a.name.localeCompare(b.name, 'ko'))) for (const g of s.notebookGuids) if (!m.has(g)) m.set(g, s.name);
+  return m;
 }

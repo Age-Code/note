@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { AlertCircle, Check, CircleHelp, CloudOff, Info, Keyboard, LockKeyhole, LogIn, LogOut, MailCheck, Megaphone, Monitor, RefreshCw, Settings } from 'lucide-react';
+import { AlertCircle, Check, CircleHelp, CloudOff, Info, Keyboard, LockKeyhole, LogIn, LogOut, MailCheck, Megaphone, Monitor, RefreshCw, Settings, UserPlus } from 'lucide-react';
+import type { SavedAccount } from '../db/accounts';
 import type { SyncController, SyncStatus } from '../db/syncController';
 import { Menu, type MenuItem } from './Menu';
 import { isDesktop } from '../desktop/platform';
@@ -9,7 +10,11 @@ import { lockNow, useAppLock } from './AppLock';
 export type Account =
   | { kind: 'local' } // 서버 설정 없음
   | { kind: 'guest'; onSignIn(): void }
-  | { kind: 'user'; userId: string; email: string; emailConfirmed: boolean; controller: SyncController; onSignOut(): void; onResendConfirm(): void };
+  | {
+      kind: 'user'; userId: string; email: string; emailConfirmed: boolean; controller: SyncController; onSignOut(): void; onResendConfirm(): void;
+      /** 이 기기에 더해 둔 다른 계정 (Evernote '계정 추가…') */
+      others?: SavedAccount[]; onSwitch?(a: SavedAccount): void; onAddAccount?(): void;
+    };
 
 export function useSyncStatus(controller: SyncController | null): SyncStatus | null {
   const [s, setS] = useState<SyncStatus | null>(controller?.status ?? null);
@@ -61,6 +66,18 @@ export interface AccountExtras {
  * 사이드바 맨 아래 계정 줄: 동그란 머리글자(또는 로고) · 이름 · 새 소식 · ··· 메뉴.
  * 테마·환경설정·데스크톱 설정·동기화·보안·로그아웃은 모두 ··· 메뉴에 모은다.
  */
+/** 계정 머리글자 동그라미: 계정마다 색을 달리해 구별하기 쉽게 */
+const AVATAR_COLORS = ['var(--accent)', '#b8862f', '#7c6cf0', '#3dbb7a', '#d9653b', '#c25ea3'];
+function AccountAvatar({ email }: { email: string }) {
+  let h = 0;
+  for (const ch of email) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return (
+    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[13px] font-semibold text-on-primary" style={{ background: AVATAR_COLORS[h % AVATAR_COLORS.length] }}>
+      {email.slice(0, 1).toUpperCase()}
+    </span>
+  );
+}
+
 export function AccountBar({ account, extras }: { account: Account; extras: AccountExtras }) {
   useTick();
   const status = useSyncStatus(account.kind === 'user' ? account.controller : null);
@@ -89,7 +106,7 @@ export function AccountBar({ account, extras }: { account: Account; extras: Acco
     const { text, tone } = syncLabel(status);
     const icon =
       tone === 'busy' ? <RefreshCw size={11} className="animate-spin" /> : tone === 'warn' ? <CloudOff size={11} /> : tone === 'error' ? <AlertCircle size={11} /> : <Check size={11} />;
-    avatar = <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent text-[13px] font-semibold text-on-primary">{account.email.slice(0, 1).toUpperCase()}</span>;
+    avatar = <AccountAvatar email={account.email} />;
     name = (
       <span className="block truncate text-[13px] text-ink" title={account.emailConfirmed ? account.email : `${account.email} · 이메일 확인 전에는 공유받은 노트가 보이지 않습니다`}>
         {account.email.split('@')[0]}
@@ -107,7 +124,8 @@ export function AccountBar({ account, extras }: { account: Account; extras: Acco
       ...common,
       ...(account.emailConfirmed ? [] : [{ label: '확인 메일 다시 보내기', icon: <MailCheck />, onSelect: account.onResendConfirm }]),
       help(() => void account.controller.syncNow()),
-      { label: `로그아웃 ${account.email.split('@')[0]}`, icon: <LogOut />, separatorBefore: true, onSelect: account.onSignOut },
+      ...(account.onAddAccount ? [{ label: '계정 추가…', icon: <UserPlus />, separatorBefore: true, onSelect: account.onAddAccount }] : []),
+      { label: `${account.email.split('@')[0]} 로그아웃`, icon: <LogOut />, separatorBefore: !account.onAddAccount, onSelect: account.onSignOut },
     ];
   } else {
     avatar = <img src="/logo.svg" alt="" className="h-7 w-7 shrink-0" />;
@@ -132,10 +150,27 @@ export function AccountBar({ account, extras }: { account: Account; extras: Acco
         <div className="min-w-0 flex-1 [&>div]:w-full [&>div>button]:h-auto [&>div>button]:w-full [&>div>button]:justify-start [&>div>button]:rounded-lg [&>div>button]:px-1 [&>div>button]:py-1 [&>div>button]:text-left">
           <Menu label="계정 메뉴" header="계정" align="left" up minWidth={272} items={account.kind === 'user' ? items.map((it, i) => (i === 0 ? { ...it, separatorBefore: true } : it)) : items}
             top={account.kind === 'user' ? (
-              <div className="flex items-center gap-2.5 px-2 py-1.5">
-                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent text-[13px] font-semibold text-on-primary">{account.email.slice(0, 1).toUpperCase()}</span>
-                <span className="min-w-0"><span className="block truncate text-[14px] font-medium text-ink">{account.email.split('@')[0]}</span><span className="block truncate text-[12px] text-ink-2">{account.email}</span></span>
-              </div>
+              <>
+                <div className="flex items-center gap-2.5 px-2 py-1.5">
+                  <AccountAvatar email={account.email} />
+                  <span className="min-w-0 flex-1"><span className="block truncate text-[14px] font-medium text-ink">{account.email.split('@')[0]}</span><span className="block truncate text-[12px] text-ink-2">{account.email}</span></span>
+                  {!!account.others?.length && <Check size={16} className="shrink-0 text-ink-2" aria-label="지금 계정" />}
+                </div>
+                {account.others?.map((o) => (
+                  <button
+                    key={`${o.userId}:${o.dbName}`}
+                    type="button"
+                    role="menuitem"
+                    title={`${o.email}(으)로 전환${o.server ? ` · ${o.server}` : ''}`}
+                    aria-label={`${o.email.split('@')[0]} ${o.email}(으)로 전환`}
+                    onClick={() => account.onSwitch?.(o)}
+                    className="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left hover:bg-surface"
+                  >
+                    <AccountAvatar email={o.email} />
+                    <span className="min-w-0 flex-1"><span className="block truncate text-[14px] text-ink">{o.email.split('@')[0]}</span><span className="block truncate text-[12px] text-ink-2">{o.email}</span></span>
+                  </button>
+                ))}
+              </>
             ) : undefined}
             trigger={
               <span className="flex min-w-0 flex-1 items-center gap-2">

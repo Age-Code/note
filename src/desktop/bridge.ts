@@ -203,3 +203,24 @@ export async function openWithDefaultApp(name: string, blob: Blob) {
   const full = await join(await appCacheDir(), dir, safe);
   await (await import('@tauri-apps/plugin-opener')).openPath(full);
 }
+
+/** 내부 링크(note-app://note/<guid>)로 열 노트: 앱이 링크로 켜졌거나 다른 앱에서 링크를 눌렀을 때 */
+export function onOpenNoteLink(fn: (guid: string) => void): () => void {
+  if (!isDesktop) return () => {};
+  let off: (() => void) | null = null;
+  let dead = false;
+  const take = async () => {
+    const g = await (await core()).invoke<string | null>('take_pending_note').catch(() => null);
+    if (g && !dead) fn(g);
+  };
+  void take();
+  void import('@tauri-apps/api/webviewWindow').then(({ getCurrentWebviewWindow }) =>
+    getCurrentWebviewWindow()
+      .listen<string>('desktop://open-note', () => void take())
+      .then((u) => (dead ? u() : (off = u))),
+  );
+  return () => {
+    dead = true;
+    off?.();
+  };
+}

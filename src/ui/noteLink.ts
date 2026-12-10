@@ -7,3 +7,12 @@ export function noteWebUrl(guid: string): string | null {
   const base = apiUrl() || (isDesktop ? '' : location.origin);
   return base ? `${base.replace(/\/+$/, '')}/?note=${encodeURIComponent(guid)}` : null;
 }
+
+/** 내부 링크 (Evernote '내부 링크 복사'): 데스크톱 앱이 OS에 등록한 주소라 다른 앱에서 눌러도 앱에서 이 노트가 열린다 */
+export const NOTE_SCHEME = 'note-app';
+export const noteInternalUrl = (guid: string) => `${NOTE_SCHEME}://note/${encodeURIComponent(guid)}`;
+/** note-app://note/<guid> → guid (아니면 null) */
+export function guidFromInternalUrl(href: string): string | null {
+  const m = /^note-app:\/\/note\/([A-Za-z0-9_-]{1,64})\/?$/.exec(href.trim());
+  return m ? m[1] : null;
+}
