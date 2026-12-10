@@ -6,11 +6,11 @@ import type { Http } from './api';
 
 export interface AiStatus {
   enabled: boolean;
-  /** user: 내 키 · server: 서버 키 · null: 없음 */
-  source?: 'user' | 'server' | null;
+  /** user: 내 키 · free: Gemini 무료(기본 키) · server: 서버 키 · null: 없음 */
+  source?: 'user' | 'free' | 'server' | null;
   provider?: string | null;
-  /** 꺼진 까닭: no_key(키 없음) · broken(키를 다시 넣어야 함) · paused(내가 멈춤) */
-  reason?: 'no_key' | 'broken' | 'paused' | null;
+  /** 꺼진 까닭: no_key(키 없음) · broken(키를 다시 넣어야 함) · free_off(서버의 무료 키가 빠짐) · paused(내가 멈춤) */
+  reason?: 'no_key' | 'broken' | 'free_off' | 'paused' | null;
   paused?: boolean;
   /** 이 서버가 계정별 키를 받는지 */
   userKeys?: boolean;
@@ -77,10 +77,22 @@ export interface ChatMessage {
 }
 
 export type AiProviderKind = 'anthropic' | 'openai' | 'gemini' | 'custom';
+/** 서버 주인이 넣은 무료 등급 Gemini 키를 같이 쓰는 선택 (키를 넣지 않음) */
+export const AI_FREE = 'gemini_free' as const;
+export type AiChoice = AiProviderKind | typeof AI_FREE;
+
+/** Gemini 무료(기본 키)를 고를 때 보여 주고 동의를 받는 안내 */
+export const FREE_NOTICE: string[] = [
+  '이 선택지는 서버 운영자가 넣어 둔 Google Gemini 무료 등급 키 하나를 이 서버의 여러 계정이 같이 씁니다. 내 키를 넣지 않아도 되고 요금은 나가지 않습니다.',
+  '무료 등급이라 한도가 작습니다. 계정마다 하루 정해진 횟수까지만 쓸 수 있고, 여러 사람이 동시에 쓰면 잠깐 막히거나 그날 사용량이 일찍 찰 수 있습니다.',
+  'Google의 무료 등급 약관상, 보낸 글(노트 내용·질문)과 AI의 답이 Google 제품 개선에 쓰일 수 있고 사람이 검토할 수도 있습니다. 개인정보·비밀번호·회사 기밀 같은 민감한 노트에는 쓰지 마세요.',
+  'AI 기능을 쓸 때 고른 글이나 노트 내용이 서버를 거쳐 Google로 보내집니다. 사진 글자 인식은 되지만 PDF 글자 인식·받아쓰기는 되지 않고, 첨부 자동 글자 인식은 하지 않습니다.',
+  '서버 운영자가 키를 빼거나 Google이 무료 정책을 바꾸면 예고 없이 멈출 수 있습니다. 언제든 그만두거나 내 키로 바꿀 수 있습니다.',
+];
 
 /** 내 AI 키 정보 (키 자체는 서버 밖으로 나오지 않는다 — hint만) */
 export interface AiKeyInfo {
-  provider: AiProviderKind;
+  provider: AiChoice;
   model: string;
   baseUrl: string;
   hint: string;
@@ -102,7 +114,7 @@ export interface AiPrefs {
 export interface AiCall {
   at: number;
   feature: string;
-  source: 'user' | 'server';
+  source: 'user' | 'free' | 'server';
   model: string;
   inputTokens: number;
   outputTokens: number;
@@ -117,6 +129,8 @@ export interface AiAccount {
   recent: AiCall[];
   serverAi: boolean;
   needs: { password: boolean; twoFactor: boolean };
+  /** Gemini 무료(기본 키): 서버에 키가 있는지, 하루 한도·오늘 쓴 수 (키 자체는 오지 않음) */
+  free?: { available: boolean; model: string; dailyLimit: number; usedToday: number };
   providers: Record<AiProviderKind, { label: string; model: string; stt: string; embed: string; console: string }>;
 }
 
@@ -158,6 +172,10 @@ export class AiApi {
   }
   async saveKey(o: { provider: AiProviderKind; model: string; baseUrl: string; key: string; sttModel: string; embedModel: string } & Reauth): Promise<{ key: AiKeyInfo }> {
     return (await this.http('PUT', '/api/ai/account/key', o)) as { key: AiKeyInfo };
+  }
+  /** Gemini 무료(기본 키) 고르기 — 안내에 동의해야. 내 키가 있으면 지워지므로 본인 확인 */
+  async useFree(o: { agree: boolean } & Reauth): Promise<{ key: AiKeyInfo }> {
+    return (await this.http('PUT', '/api/ai/account/free', o)) as { key: AiKeyInfo };
   }
   async deleteKey(r: Reauth): Promise<void> {
     await this.http('POST', '/api/ai/account/key/delete', r);

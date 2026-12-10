@@ -5,8 +5,8 @@
  */
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
-import { KeyRound } from 'lucide-react-native';
-import type { AiAccount, AiPrefs, AiProviderKind, Reauth } from '@core/ai';
+import { AlertTriangle, KeyRound } from 'lucide-react-native';
+import { AI_FREE, FREE_NOTICE, type AiAccount, type AiPrefs, type AiProviderKind, type Reauth } from '@core/ai';
 import { aiApi, refreshAi } from '../lib/ai';
 import { authMessage } from '../lib/server';
 import { useTheme } from '../lib/theme';
@@ -53,11 +53,14 @@ export default function AiKeyScreen() {
   const [re, setRe] = useState<Reauth>({});
   // 한도
   const [prefs, setPrefs] = useState<AiPrefs | null>(null);
+  // Gemini 무료(기본 키) 안내 펼침·동의
+  const [freeOpen, setFreeOpen] = useState(false);
+  const [agree, setAgree] = useState(false);
 
   const load = () => aiApi.account().then((a) => {
     setAcc(a);
     setPrefs(a.prefs);
-    setProvider(a.key?.provider ?? 'anthropic');
+    setProvider(a.key && a.key.provider !== AI_FREE ? a.key.provider : 'anthropic');
     setModel(a.key?.model ?? '');
     setBaseUrl(a.key?.baseUrl ?? '');
     setError(null);
@@ -83,6 +86,9 @@ export default function AiKeyScreen() {
 
   const spec = acc.providers[provider];
   const showForm = !acc.key || editing;
+  const isFree = acc.key?.provider === AI_FREE;
+  const free = acc.free;
+  const replacing = !!acc.key && !isFree;
   const prefsChanged = JSON.stringify(prefs) !== JSON.stringify(acc.prefs);
   const needRe = raisesSpend(acc.prefs, prefs);
   const u = acc.usage;
@@ -97,9 +103,20 @@ export default function AiKeyScreen() {
         </Text>
         {!acc.userKeys ? <Text style={[s.p, { color: t.ink3 }]}>이 서버는 계정별 AI 키를 받지 않습니다.</Text> : null}
 
-        {acc.key && !editing ? (
+        {isFree && !editing ? (
+          <View style={[s.card, { borderColor: t.line, backgroundColor: t.app }]} accessibilityLabel="Gemini 무료 기본 키 사용 중">
+            <Text style={[s.h, { color: t.ink, marginTop: 0 }]}>Gemini 무료 (기본 키)</Text>
+            <Text style={[s.small, { color: t.ink3 }]}>서버 운영자의 무료 키를 같이 씁니다 · 모델 {acc.key!.model} · 오늘 {num(free?.usedToday ?? 0)} / {num(free?.dailyLimit ?? 0)}번</Text>
+            {!free?.available ? <Text style={[s.small, { color: t.danger }]}>서버에서 무료 키가 빠져 지금은 AI가 꺼져 있습니다.</Text> : null}
+            <Text style={[s.small, { color: t.ink3 }]}>보낸 글이 Google 제품 개선에 쓰일 수 있으니 민감한 노트에는 쓰지 마세요.</Text>
+            <Button title="내 키로 바꾸기" kind="plain" onPress={() => setEditing(true)} />
+            <Button title="그만 쓰기" kind="plain" disabled={busy} onPress={() => void run(async () => { await aiApi.deleteKey({}); toast('Gemini 무료를 그만 씁니다.'); })} />
+          </View>
+        ) : null}
+
+        {acc.key && !isFree && !editing ? (
           <View style={[s.card, { borderColor: t.line, backgroundColor: t.app }]}>
-            <Text style={[s.h, { color: t.ink }]}>{acc.providers[acc.key.provider]?.label}</Text>
+            <Text style={[s.h, { color: t.ink }]}>{acc.providers[acc.key.provider as AiProviderKind]?.label}</Text>
             <Text style={[s.small, { color: t.ink3 }]} accessibilityLabel="저장된 키 앞뒤">키 {acc.key.hint || '(키 없음)'} · 모델 {acc.key.model}</Text>
             {acc.key.broken ? <Text style={[s.small, { color: t.danger }]}>키를 풀 수 없습니다. 다시 넣어 주세요.</Text> : null}
             <Button title="키 바꾸기" kind="plain" onPress={() => setEditing(true)} />
@@ -110,10 +127,42 @@ export default function AiKeyScreen() {
           <>
             <Text style={[s.h, { color: t.ink }]}>AI 회사</Text>
             {ORDER.map((p) => (
-              <Pressable key={p} accessibilityRole="radio" accessibilityState={{ selected: provider === p }} onPress={() => { setProvider(p); setModel(acc.key?.provider === p ? acc.key.model : ''); }} style={[s.radio, { borderColor: provider === p ? t.accent : t.line, backgroundColor: t.app }]}>
+              <Pressable key={p} accessibilityRole="radio" accessibilityState={{ selected: provider === p }} onPress={() => { setProvider(p); setModel(acc.key?.provider === p ? acc.key.model : ''); setFreeOpen(false); }} style={[s.radio, { borderColor: provider === p ? t.accent : t.line, backgroundColor: t.app }]}>
                 <Text style={{ color: t.ink, fontSize: 14 }}>{acc.providers[p].label}{p === 'anthropic' ? '  · 추천' : ''}</Text>
               </Pressable>
             ))}
+            {free && !isFree ? (
+              <Pressable
+                accessibilityRole="radio"
+                accessibilityState={{ selected: freeOpen, disabled: !free.available }}
+                accessibilityLabel="Gemini 무료 (기본 키)"
+                disabled={!free.available}
+                onPress={() => { setFreeOpen((v) => !v); setAgree(false); }}
+                style={[s.radio, { borderColor: freeOpen ? t.accent : t.line, backgroundColor: t.app, borderStyle: 'dashed', opacity: free.available ? 1 : 0.6 }]}
+              >
+                <Text style={{ color: t.ink, fontSize: 14 }}>Gemini 무료 (기본 키)  · 키 없이 · 무료</Text>
+                <Text style={[s.small, { color: t.ink3 }]}>{free.available ? '누르면 안내가 나옵니다' : '서버에 무료 키가 없습니다 (관리자가 NOTE_GEMINI_FREE_KEY를 넣어야 함)'}</Text>
+              </Pressable>
+            ) : null}
+            {freeOpen && free?.available ? (
+              <View style={[s.card, { borderColor: t.accent, backgroundColor: t.app }]} accessibilityLabel="Gemini 무료 기본 키 안내">
+                <View style={s.row}><AlertTriangle size={18} color={t.danger} /><Text style={[s.h, { color: t.ink, marginTop: 0, flex: 1 }]}>쓰기 전에 읽어 주세요</Text></View>
+                <Text style={[s.small, { color: t.ink3 }]}>모델 {free.model} · 계정마다 하루 {num(free.dailyLimit)}번까지</Text>
+                {FREE_NOTICE.map((x, i) => <Text key={i} style={[s.small, { color: i === 2 ? t.danger : t.ink2 }]}>• {x}</Text>)}
+                <View style={s.row}>
+                  <Text style={{ color: t.ink, flex: 1 }}>위 안내를 읽었고, 민감한 노트에는 쓰지 않겠습니다.</Text>
+                  <Switch value={agree} onValueChange={setAgree} accessibilityLabel="안내를 읽었고 동의합니다" />
+                </View>
+                {replacing ? <Text style={[s.small, { color: t.danger }]}>지금 저장된 내 키는 지워집니다.</Text> : null}
+                {replacing ? <ReauthFields acc={acc} value={re} onChange={setRe} /> : null}
+                <Button title="동의하고 쓰기" busy={busy} disabled={!agree} onPress={() => void run(async () => {
+                  await aiApi.useFree({ agree: true, ...(replacing ? re : {}) });
+                  setFreeOpen(false);
+                  setEditing(false);
+                  toast('Gemini 무료(기본 키)를 씁니다.');
+                })} />
+              </View>
+            ) : null}
             {provider === 'custom' ? <Field label="AI 서버 주소 (…/v1)" autoCapitalize="none" autoCorrect={false} value={baseUrl} onChangeText={setBaseUrl} placeholder="https://openrouter.ai/api/v1" /> : null}
             <Field label={`API 키${acc.key?.provider === provider ? ' (비우면 그대로)' : ''}`} secureTextEntry autoCapitalize="none" autoCorrect={false} value={key} onChangeText={setKey} placeholder={provider === 'anthropic' ? 'sk-ant-…' : ''} />
             {spec.console ? <Text style={[s.link, { color: t.accent }]} onPress={() => void Linking.openURL(spec.console)}>키 만들기 ({spec.console.replace('https://', '').split('/')[0]})</Text> : null}
@@ -126,12 +175,12 @@ export default function AiKeyScreen() {
               setEditing(false);
               toast('키를 저장했습니다.');
             })} />
-            {acc.key ? <Button title="키 지우기" kind="plain" disabled={busy} onPress={() => void run(async () => { await aiApi.deleteKey(re); setEditing(false); toast('키를 지웠습니다.'); })} /> : null}
+            {acc.key && !isFree ? <Button title="키 지우기" kind="plain" disabled={busy} onPress={() => void run(async () => { await aiApi.deleteKey(re); setEditing(false); toast('키를 지웠습니다.'); })} /> : null}
             {editing ? <Button title="취소" kind="plain" onPress={() => setEditing(false)} /> : null}
           </>
         ) : null}
 
-        {acc.key ? (
+        {acc.key && !isFree ? (
           <>
             <Text style={[s.h, { color: t.ink }]}>한도·멈춤 (0은 제한 없음)</Text>
             <View style={s.row}>
