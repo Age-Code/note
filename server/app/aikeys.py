@@ -453,5 +453,5 @@ def email_code(user: User = Depends(current_user), c: sqlite3.Connection = Depen
             " on conflict (user_id) do update set code_hash = excluded.code_hash, expires_at = excluded.expires_at, tries = 0",
             (user.id, hashlib.sha256(f"{user.id}:{code}".encode()).hexdigest(), now_ms() + CODE_TTL),
         )
-    mailer.send(s, user.email, "note: AI 설정 확인 코드", f"AI 설정을 바꾸려면 이 코드를 넣으세요: {code}\n\n10분 동안 쓸 수 있습니다. 요청하지 않았다면 비밀번호·로그인 기기를 확인하세요.")
+    mailer.send(s, user.email, "note: 본인 확인 코드", f"계정 설정(AI 키·한도, 2단계 인증 켜기)을 바꾸려면 이 코드를 넣으세요: {code}\n\n10분 동안 쓸 수 있습니다. 요청하지 않았다면 비밀번호·로그인 기기를 확인하세요.")
     return {"ok": True}

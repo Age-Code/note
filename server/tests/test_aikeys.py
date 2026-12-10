@@ -222,7 +222,7 @@ def test_reauth_required_and_mail_notice(make_client):
 def test_reauth_needs_2fa_code(make_client):
     c = own_client(make_client)
     t = signup(c)["token"]
-    secret = c.post("/api/auth/2fa/setup", headers=h(t)).json()["secret"]
+    secret = c.post("/api/auth/2fa/setup", json={"password": "secret123"}, headers=h(t)).json()["secret"]
     assert c.post("/api/auth/2fa/enable", json={"code": now_code(secret)}, headers=h(t)).status_code == 200
     r = save(c, t)
     assert r.status_code == 403 and "2단계" in r.json()["detail"]

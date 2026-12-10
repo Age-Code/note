@@ -1,12 +1,12 @@
 /**
  * 2단계 인증 (휴대폰) — 웹 설정 창과 같은 서버(server/app/twofa.py).
- * 켜기: 비밀 키를 받아 이 휴대폰의 인증 앱에 바로 넣거나(otpauth 주소 열기) 키를 직접 적은 뒤, 지금 코드로 확인한다.
+ * 켜기: 비밀번호(없는 계정은 메일 코드)로 본인 확인 → 비밀 키를 받아 이 휴대폰의 인증 앱에 바로 넣거나(otpauth 주소 열기) 키를 직접 적은 뒤, 지금 코드로 확인한다.
  * 켜지면 복구 코드 10개를 한 번만 보여 준다. 끄려면 지금 코드(또는 복구 코드)가 필요하다.
  */
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { ShieldCheck } from 'lucide-react-native';
-import { groupSecret, type TwoFactorStatus } from '@core/twofa';
+import { groupSecret, type TwoFactorReauth, type TwoFactorStatus } from '@core/twofa';
 import { authMessage, twoFactorApi } from '../lib/server';
 import { useTheme } from '../lib/theme';
 import { prompt, toast } from '../ui/dialogs';
@@ -19,6 +19,7 @@ export default function TwoFactorScreen() {
   const [error, setError] = useState<string | null>(null);
   const [setup, setSetup] = useState<{ secret: string; uri: string } | null>(null);
   const [code, setCode] = useState('');
+  const [re, setRe] = useState<TwoFactorReauth>({});
   const [codes, setCodes] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -36,7 +37,7 @@ export default function TwoFactorScreen() {
     }
   };
 
-  const start = () => run(async () => { setSetup(await twoFactorApi.setup()); setCode(''); });
+  const start = () => run(async () => { setSetup(await twoFactorApi.setup(re)); setRe({}); setCode(''); });
   const enable = () => run(async () => {
     const r = await twoFactorApi.enable(code.trim());
     setSetup(null);
@@ -88,7 +89,18 @@ export default function TwoFactorScreen() {
               <Button title="취소" kind="plain" onPress={() => setSetup(null)} />
             </>
           ) : (
-            <Button title="2단계 인증 켜기" busy={busy} onPress={() => void start()} />
+            <>
+              <Text style={[s.p, { color: t.ink3 }]}>본인 확인: 로그인이 남아 있는 다른 기기에서 남이 켜지 못하게 {status.hasPassword === false ? '메일로 받은 코드' : '비밀번호'}를 다시 묻습니다.</Text>
+              {status.hasPassword === false ? (
+                <>
+                  <Field label="메일로 받은 6자리 코드" value={re.emailCode ?? ''} onChangeText={(v) => setRe({ emailCode: v })} keyboardType="number-pad" maxLength={6} />
+                  <Button title="코드 받기" kind="plain" onPress={() => void twoFactorApi.emailCode().then(() => toast('계정 메일로 코드를 보냈습니다.'), (e) => toast(authMessage(e)))} />
+                </>
+              ) : (
+                <Field label="계정 비밀번호" value={re.password ?? ''} onChangeText={(v) => setRe({ password: v })} secureTextEntry autoComplete="current-password" textContentType="password" />
+              )}
+              <Button title="2단계 인증 켜기" busy={busy} disabled={!(re.password || re.emailCode?.trim())} onPress={() => void start()} />
+            </>
           )}
         </ScrollView>
       )}
