@@ -144,7 +144,7 @@ npm run desktop      # 데스크톱 앱 개발 실행 (Rust 필요, docs/desktop
 
 ## 웹 클리퍼
 
-크롬·엣지 확장으로 보고 있는 페이지를 노트로 저장합니다(본문만·전체 페이지·선택 영역·북마크·화면 캡처, Gmail에서 연 메일, 브라우저로 연 PDF 파일, 오른쪽 클릭 메뉴, 그림은 내 서버에 첨부로). `npm run clipper` 뒤 `clipper/dist`를 개발자 모드로 불러옵니다. 자세한 것은 `clipper/README.md`.
+크롬·엣지 확장으로 보고 있는 페이지를 노트로 저장합니다(본문만·전체 페이지·선택 영역·북마크·화면 캡처, Gmail에서 연 메일, 브라우저로 연 PDF 파일, 오른쪽 클릭 메뉴, 그림은 내 서버에 첨부로). **[note-clipper.zip 받기](https://github.com/Age-Code/note/releases/download/clipper-latest/note-clipper.zip)** (main에 머지될 때마다 GitHub Actions가 새로 올림) → 압축 풀기 → `chrome://extensions` 개발자 모드 → '압축해제된 확장 프로그램을 로드'. 웹 앱의 설정 › 연결된 앱에도 같은 단추와 순서가 있습니다. 자세한 것은 `clipper/README.md`.
 
 ## 다음 단계
 

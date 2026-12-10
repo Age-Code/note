@@ -1,6 +1,6 @@
 // 확장 빌드: clipper/dist 에 manifest·팝업·배경·content script를 만든다.
 // content script와 팝업은 한 파일(IIFE), 배경은 ES 모듈 서비스 워커. 공용 코드는 ../src/core 를 그대로 묶는다.
-// 사용: 저장소 루트에서 npm run clipper  →  크롬 확장 관리(chrome://extensions) → 개발자 모드 → '압축해제된 확장 프로그램을 로드' → clipper/dist
+// 받기: GitHub Releases clipper-latest/note-clipper.zip (.github/workflows/clipper.yml). 직접 빌드: 저장소 루트에서 npm run clipper  →  크롬 확장 관리(chrome://extensions) → 개발자 모드 → '압축해제된 확장 프로그램을 로드' → clipper/dist
 import { build } from 'vite';
 import { cp, mkdir, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';

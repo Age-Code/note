@@ -14,12 +14,32 @@
 
   <!-- 로그인 -->
   <form id="login" hidden>
-    <p class="muted">내 note 서버(라즈베리파이 등)에 로그인하면 이 브라우저에서 바로 저장합니다.</p>
-    <label>서버 주소<input id="server" placeholder="예: 192.168.0.10:8000 또는 https://note.example.com" autocomplete="url" required /></label>
+    <p class="muted">내 note 서버에 로그인하면 이 브라우저에서 바로 저장합니다.</p>
+    <label>서버 주소<input id="server" placeholder="예: https://note.example.com" autocomplete="url" required /></label>
+    <p id="serverHint" class="muted small" hidden></p>
+    <button type="button" class="google" id="googleBtn" hidden>Google로 로그인</button>
+    <p id="orLine" class="or muted small" hidden><span>또는 이메일로</span></p>
     <label>이메일<input id="email" type="email" autocomplete="username" required /></label>
     <label>비밀번호<input id="password" type="password" autocomplete="current-password" required /></label>
     <button class="primary" id="loginBtn" type="submit">로그인</button>
     <p id="loginErr" class="err" role="alert"></p>
+  </form>
+
+  <!-- Google 로그인 기다림 -->
+  <div id="googleWait" class="panel" hidden>
+    <p><b>새 탭에서 Google 로그인을 마치세요.</b></p>
+    <p class="muted">마지막 확인 화면의 코드가 아래와 같은지 보고 <b>확인</b>을 누르면, 이 아이콘을 다시 눌렀을 때 바로 쓸 수 있습니다.</p>
+    <p class="code" id="googleCode" aria-label="확인 코드"></p>
+    <button type="button" class="secondary" id="googleCancel">취소</button>
+  </div>
+
+  <!-- 2단계 인증 -->
+  <form id="twofa" hidden>
+    <p class="muted">2단계 인증이 켜진 계정입니다. 인증 앱의 6자리 코드(또는 백업 코드)를 넣으세요.</p>
+    <label>인증 코드<input id="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="20" required /></label>
+    <button class="primary" id="otpBtn" type="submit">확인</button>
+    <p id="otpErr" class="err" role="alert"></p>
+    <p class="foot muted small"><a href="#" id="otpBack">처음부터 다시</a></p>
   </form>
 
   <!-- 저장 -->
@@ -33,7 +53,7 @@
     <label><span>메모 <span class="muted small">(노트 맨 위에)</span></span><textarea id="comment" rows="2"></textarea></label>
     <button class="primary" id="saveBtn" type="submit">저장</button>
     <div id="result" role="status"></div>
-    <p class="foot muted small"><a href="#" id="logout">로그아웃</a> · 단축키 Alt+Shift+S · 오른쪽 클릭 메뉴로도 저장</p>
+    <p class="foot muted small"><a href="#" id="logout">로그아웃</a> · <span id="ver"></span> · 단축키 Alt+Shift+S · 오른쪽 클릭 메뉴로도 저장</p>
   </form>
 
   <p id="blocked" class="muted" hidden>이 페이지(브라우저 설정·확장 스토어 등)는 저장할 수 없습니다.</p>

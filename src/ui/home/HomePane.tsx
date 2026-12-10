@@ -30,6 +30,7 @@ import { taskCounts } from '../NoteList';
 import { TemplatePicker } from '../templates/TemplatePicker';
 import { Inspiration } from './Inspiration';
 import { Menu } from '../Menu';
+import { CLIPPER_ZIP_URL } from '../ClipperSection';
 
 export interface HomeActions {
   openNote(guid: string): void;
@@ -39,6 +40,8 @@ export interface HomeActions {
   newFromTemplate(): void;
   /** 기본 템플릿으로 바로 새 노트 */
   useTemplate(id: string): void;
+  /** 설정 › 연결된 앱 (웹 클리퍼 받기·설치 안내) */
+  openClipperHelp?(): void;
 }
 
 
@@ -759,7 +762,9 @@ function CapturedWidget({ widget, actions }: { widget: Widget; actions: HomeActi
       <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
         <CaptureArt />
         <p className="text-[14px] font-semibold text-ink">{CAPTURE_EMPTY[kind]}</p>
-        {kind === 'web' && <a href="https://github.com/Age-Code/note/tree/main/clipper" target="_blank" rel="noreferrer" className="h-8 rounded-lg border border-line px-3 text-[13px] font-semibold leading-8 text-ink hover:bg-surface">웹 클리퍼 받기</a>}
+        {kind === 'web' && (actions.openClipperHelp
+          ? <button onClick={actions.openClipperHelp} className="h-8 rounded-lg border border-line px-3 text-[13px] font-semibold leading-8 text-ink hover:bg-surface">웹 클리퍼 받기</button>
+          : <a href={CLIPPER_ZIP_URL} target="_blank" rel="noreferrer" className="h-8 rounded-lg border border-line px-3 text-[13px] font-semibold leading-8 text-ink hover:bg-surface">웹 클리퍼 받기</a>)}
       </div>
     );
   }
