@@ -9,11 +9,13 @@
 #   sudo crontab -e  →  0 4 * * * /home/gwang/note/deploy/note-backup.sh /home/gwang/note-backups >> /var/log/note-backup.log 2>&1
 {
 set -eu
+umask 077   # 백업(DB 사본·ai-secret.key)은 만든 사람만 읽게
 cd "$(dirname "$0")/.."
 
 dest=${1:-$HOME/note-backups}
 keep=${NOTE_BACKUP_KEEP:-7}
 mkdir -p "$dest/db" "$dest/files"
+chmod 700 "$dest"
 
 exec 9>>.note-update.lock
 # root(cron)로 처음 만들었으면 자동 업데이트(일반 계정)도 열 수 있게 주인을 저장소 주인으로
