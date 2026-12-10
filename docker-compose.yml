@@ -6,6 +6,7 @@
 # 이 파일은 고치지 말고, Pi마다 다른 값은 저장소 맨 위 .env 에 넣는다(git이 무시하는 파일):
 #   NOTE_BIND=0.0.0.0     집 안 다른 기기에서 http://Pi주소:8000 으로 열 때 (기본은 Pi 안에서만 = 터널 전용)
 #   NOTE_IMAGE_TAG=sha-abc1234   특정 버전으로 고정·되돌리기 (기본 latest)
+#   NOTE_DATA=/mnt/note-usb/data  데이터를 USB 같은 다른 디스크 폴더에 둘 때 (기본은 note-data 볼륨)
 services:
   note:
     image: ghcr.io/age-code/note:${NOTE_IMAGE_TAG:-latest}
@@ -16,7 +17,7 @@ services:
       - path: server/.env
         required: false
     volumes:
-      - note-data:/data
+      - ${NOTE_DATA:-note-data}:/data
 
 volumes:
   note-data:
