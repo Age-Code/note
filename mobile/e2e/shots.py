@@ -274,6 +274,8 @@ def s_event():
     tap('새 일정', timeout=10)
     shot('15-새일정')
     back()
+    if find('일정 이름') is not None:  # 첫 back은 키보드만 닫을 수 있음
+        back()
 
 
 def s_dark():
