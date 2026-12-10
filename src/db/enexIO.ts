@@ -19,6 +19,8 @@ export interface ImportResult {
   tasks: number;
   /** 한도(파일 하나 25 MB)를 넘어 건너뛴 첨부 수 */
   skippedFiles: number;
+  /** XML이 깨져 건너뛴 노트 수 */
+  skippedNotes: number;
 }
 
 const CONTROL = new RegExp('[\\u0000-\\u001f\\u007f\\u2028\\u2029]+', 'g');
@@ -123,9 +125,18 @@ export async function importEnexChunks(chunks: AsyncIterable<string> | Iterable<
     return tagGuid.get(key)!;
   };
 
-  const out: ImportResult = { notebookGuid: nb.guid, notebookName: nb.name, notes: 0, files: 0, tasks: 0, skippedFiles: 0 };
+  const out: ImportResult = { notebookGuid: nb.guid, notebookName: nb.name, notes: 0, files: 0, tasks: 0, skippedFiles: 0, skippedNotes: 0 };
   const one = async (xml: string) => {
-    for (const n of parseEnex(`<en-export>${xml}</en-export>`)) {
+    let parsed;
+    try {
+      parsed = parseEnex(`<en-export>${xml}</en-export>`);
+    } catch (e) {
+      // 노트 하나가 깨졌으면 그 노트만 건너뛰고 나머지는 계속 가져온다
+      if (!(e instanceof EnexError)) throw e;
+      out.skippedNotes++;
+      return;
+    }
+    for (const n of parsed) {
       for (const r of n.resources) {
         if (r.data.byteLength > LIMITS.RESOURCE_SIZE_MAX) { out.skippedFiles++; continue; } // 본문에는 '불러오지 못함'으로 보인다
         await storeFile(r.data.slice().buffer, r.mime, 0, d);
@@ -193,7 +204,7 @@ export async function importEnexFiles(files: File[], onStart: (name: string) => 
         ? await importEnexChunks(fileText(f), `${enexPartBase(f.name) || enexBaseName(f.name)}.enex`)
         : await importEnexFile(f, defaultDb, target);
       target = { guid: r.notebookGuid, name: r.notebookName };
-      sum = sum ? { ...sum, notes: sum.notes + r.notes, files: sum.files + r.files, tasks: sum.tasks + r.tasks, skippedFiles: sum.skippedFiles + r.skippedFiles } : r;
+      sum = sum ? { ...sum, notes: sum.notes + r.notes, files: sum.files + r.files, tasks: sum.tasks + r.tasks, skippedFiles: sum.skippedFiles + r.skippedFiles, skippedNotes: sum.skippedNotes + r.skippedNotes } : r;
     }
     if (sum) results.push(sum);
   }
@@ -204,7 +215,7 @@ export async function importEnexFiles(files: File[], onStart: (name: string) => 
 export function importMessage(r: ImportResult): string {
   const k = (n: number) => n.toLocaleString('ko-KR');
   const extra = [r.files && `첨부 ${k(r.files)}개`, r.tasks && `작업 ${k(r.tasks)}개`].filter(Boolean).join(', ');
-  const skipped = r.skippedFiles ? ` 25 MB가 넘는 첨부 ${k(r.skippedFiles)}개는 건너뛰었습니다.` : '';
+  const skipped = (r.skippedFiles ? ` 25 MB가 넘는 첨부 ${k(r.skippedFiles)}개는 건너뛰었습니다.` : '') + (r.skippedNotes ? ` 파일이 깨진 노트 ${k(r.skippedNotes)}개는 건너뛰었습니다.` : '');
   return `노트 ${k(r.notes)}개${extra ? `와 ${extra}` : ''}를 '${r.notebookName}' 노트북으로 가져왔습니다.${skipped}`;
 }
 

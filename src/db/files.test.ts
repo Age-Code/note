@@ -145,6 +145,11 @@ describe('ENEX 가져오기·내보내기 (저장소)', () => {
     expect(await db.notebooks.count()).toBe(before);
   });
 
+  it('깨진 노트 하나는 건너뛰고 나머지를 가져온다', async () => {
+    const r2 = await importEnex(enex.replace('<note><title>둘째</title>', '<note><title>깨짐</title><x y=></note><note><title>둘째</title>'), '깨짐2.enex', db);
+    expect(r2).toMatchObject({ notes: 2, skippedNotes: 1 });
+  });
+
   it('나눠 내보낸 파일 이름', () => {
     expect(enexPartBase('업무 (2).enex')).toBe('업무');
     expect(enexPartBase('업무_3.enex')).toBe('업무');
