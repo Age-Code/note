@@ -392,6 +392,24 @@ docker compose cp note:/data/files ./note-files-$(date +%F)
 
 되돌리기: 서버를 멈추고(`docker compose stop`) 백업 파일을 `/data/note.db` 로, 첨부 폴더를 `/data/files` 로 넣은 뒤 다시 켭니다.
 
+### 매일 자동 백업 스크립트
+
+`deploy/note-backup.sh` 가 DB 사본(최근 7개), 첨부, `ai-secret.key` 를 한 폴더에 모읍니다. 자동 업데이트와 같은 잠금을 써서 겹치지 않습니다.
+
+```bash
+sudo crontab -e
+# 맨 아래에 (경로는 저장소 위치에 맞게)
+0 4 * * * /home/gwang/note/deploy/note-backup.sh /home/gwang/note-backups >> /var/log/note-backup.log 2>&1
+```
+
+데이터를 USB에 두었다면 백업은 SD카드(위 폴더)에 쌓여 한쪽이 망가져도 남습니다.
+
+## 데이터를 USB 등 다른 디스크에 두기
+
+기본 데이터는 Docker 볼륨 `note-data`(SD카드)에 있습니다. 저장소 맨 위 `.env` 에 `NOTE_DATA=/mnt/note-usb/data` 처럼 폴더를 적으면 그 폴더를 `/data` 로 씁니다.
+폴더 주인은 컨테이너 계정(uid 10001)이어야 합니다. 디스크를 `/etc/fstab` 에 `nofail` 로 넣어 두면 USB가 빠져도 Pi는 부팅되고, 서버는 쓸 수 없는 빈 폴더 때문에 뜨지 않습니다(SD에 새 데이터가 생기지 않음).
+옮기는 순서: 자동 업데이트 타이머 멈춤 → `docker compose stop note` → `sudo rsync -aHX /var/lib/docker/volumes/note_note-data/_data/ /mnt/note-usb/data/` → `.env` 에 `NOTE_DATA` → `./deploy/note-up.sh` → 타이머 다시 켬. 예전 볼륨은 며칠 확인한 뒤 `docker volume rm note_note-data` 로 지웁니다.
+
 ## 첨부 파일
 
 - 파일 하나는 25 MB까지(`NOTE_MAX_FILE_MB`), 계정마다 쓸 수 있는 용량은 기본 무제한입니다(`NOTE_USER_QUOTA_MB`로 제한).
