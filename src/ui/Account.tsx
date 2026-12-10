@@ -1,10 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { AlertCircle, Check, CloudOff, Lock, LockKeyhole, LogIn, LogOut, MailCheck, Megaphone, Monitor, Moon, RefreshCw, Settings, ShieldCheck, SunMedium } from 'lucide-react';
+import { AlertCircle, Check, CircleHelp, CloudOff, Info, Keyboard, LockKeyhole, LogIn, LogOut, MailCheck, Megaphone, Monitor, RefreshCw, Settings } from 'lucide-react';
 import type { SyncController, SyncStatus } from '../db/syncController';
 import { Menu, type MenuItem } from './Menu';
 import { isDesktop } from '../desktop/platform';
-import { TwoFactorDialog } from './TwoFactor';
-import { AppLockDialog, lockNow, useAppLock } from './AppLock';
+import { lockNow, useAppLock } from './AppLock';
 
 /** 사이드바 맨 아래 계정 영역에 넘기는 정보 */
 export type Account =
@@ -48,8 +47,10 @@ export function syncLabel(s: SyncStatus | null): { text: string; tone: 'ok' | 'b
 export interface AccountExtras {
   theme: 'dark' | 'light';
   toggleTheme(): void;
-  /** 환경설정 열기 (news: 새 소식 탭) */
-  onPrefs?(tab?: 'news' | 'sidebar'): void;
+  /** 환경설정 열기 (news: 새 소식 탭, security: 로그인 및 보안) */
+  onPrefs?(tab?: 'news' | 'sidebar' | 'security'): void;
+  /** 키보드 단축키 목록 열기 */
+  onShortcuts?(): void;
   /** 새 소식에 안 본 것이 있음 */
   newsDot?: boolean;
   /** 데스크톱: 설정 창 열기 */
@@ -63,17 +64,20 @@ export interface AccountExtras {
 export function AccountBar({ account, extras }: { account: Account; extras: AccountExtras }) {
   useTick();
   const status = useSyncStatus(account.kind === 'user' ? account.controller : null);
-  const [twoFactor, setTwoFactor] = useState(false);
-  const [lockDlg, setLockDlg] = useState(false);
   const lock = useAppLock();
 
+  /** Evernote 계정 메뉴: 계정 정보… · 설정 │ 도움말 › │ 로그아웃 — 테마·2단계 인증·앱 잠금은 설정 창에 있다 */
+  const help = (syncNow?: () => void): MenuItem => ({
+    label: '도움말', icon: <CircleHelp />, separatorBefore: true, onSelect: () => {},
+    sub: [
+      ...(extras.onPrefs ? [{ label: '새 소식', icon: <Megaphone />, onSelect: () => extras.onPrefs!('news') }] : []),
+      ...(extras.onShortcuts ? [{ label: '키보드 단축키', icon: <Keyboard />, onSelect: extras.onShortcuts }] : []),
+      ...(syncNow ? [{ label: '지금 동기화', icon: <RefreshCw />, onSelect: syncNow, separatorBefore: true }] : []),
+    ],
+  });
   const common: MenuItem[] = [
     ...(extras.onPrefs ? [{ label: '설정', icon: <Settings />, onSelect: () => extras.onPrefs!() }] : []),
-    { label: extras.theme === 'dark' ? '밝은 테마로' : '어두운 테마로', icon: extras.theme === 'dark' ? <SunMedium /> : <Moon />, onSelect: extras.toggleTheme },
     ...(extras.onSettings ? [{ label: '데스크톱 설정…', icon: <Monitor />, onSelect: extras.onSettings }] : []),
-  ];
-  const lockItems: MenuItem[] = [
-    { label: lock.config ? '앱 잠금 (켜짐)…' : '앱 잠금…', icon: <Lock />, onSelect: () => setLockDlg(true) },
     ...(lock.config ? [{ label: '지금 잠그기', icon: <LockKeyhole />, onSelect: lockNow }] : []),
   ];
 
@@ -99,11 +103,10 @@ export function AccountBar({ account, extras }: { account: Account; extras: Acco
       </span>
     );
     items = [
-      { label: '지금 동기화', icon: <RefreshCw />, onSelect: () => void account.controller.syncNow() },
+      ...(extras.onPrefs ? [{ label: '계정 정보…', icon: <Info />, onSelect: () => extras.onPrefs!('security') }] : []),
+      ...common,
       ...(account.emailConfirmed ? [] : [{ label: '확인 메일 다시 보내기', icon: <MailCheck />, onSelect: account.onResendConfirm }]),
-      ...common.map((it, i) => (i === 0 ? { ...it, separatorBefore: true } : it)),
-      { label: '2단계 인증…', icon: <ShieldCheck />, onSelect: () => setTwoFactor(true), separatorBefore: true },
-      ...lockItems,
+      help(() => void account.controller.syncNow()),
       { label: `로그아웃 ${account.email.split('@')[0]}`, icon: <LogOut />, separatorBefore: true, onSelect: account.onSignOut },
     ];
   } else {
@@ -113,8 +116,7 @@ export function AccountBar({ account, extras }: { account: Account; extras: Acco
     items = [
       ...(account.kind === 'guest' ? [{ label: '로그인하고 동기화', icon: <LogIn />, onSelect: account.onSignIn }] : []),
       ...common.map((it, i) => (i === 0 && account.kind === 'guest' ? { ...it, separatorBefore: true } : it)),
-      { ...lockItems[0], separatorBefore: true },
-      ...lockItems.slice(1),
+      help(),
     ];
   }
 
@@ -152,8 +154,6 @@ export function AccountBar({ account, extras }: { account: Account; extras: Acco
           </button>
         )}
       </div>
-      {twoFactor && account.kind === 'user' && <TwoFactorDialog email={account.email} onClose={() => setTwoFactor(false)} />}
-      {lockDlg && <AppLockDialog onClose={() => setLockDlg(false)} />}
     </div>
   );
 }

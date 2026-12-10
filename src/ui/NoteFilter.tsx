@@ -83,7 +83,7 @@ function FilterPanel({ anchor, onClose }: { anchor: HTMLElement | null; onClose(
     const r = anchor?.getBoundingClientRect();
     if (!r) return;
     const w = 320;
-    setPos({ top: Math.min(r.bottom + 6, window.innerHeight - 40), left: Math.min(Math.max(8, r.right - w), window.innerWidth - w - 8) });
+    setPos({ top: Math.min(r.bottom + 6, window.innerHeight - 40), left: Math.min(Math.max(8, r.left - 10), window.innerWidth - w - 8) });
   }, [anchor]);
   useEffect(() => {
     const down = (e: MouseEvent) => { if (!pop.current?.contains(e.target as Node) && !anchor?.contains(e.target as Node)) onClose(); };

@@ -5,14 +5,15 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Fragment, useMemo, useState } from 'react';
 import { EmptyNotesArt } from './EmptyArt';
-import { BookOpen, BookPlus, Tag as TagIcon, ChevronDown, ChevronRight, Eye, FileText, Filter, Hash, Layers, Search, Star, Users, X } from 'lucide-react';
+import { BookOpen, BookPlus, Tag as TagIcon, ChevronDown, ChevronRight, Eye, FileText, Filter, Hash, Layers, Search, SlidersHorizontal, Star, Users } from 'lucide-react';
 import { TAG_COLORS, type TagColor } from '../core/tagColors';
 import { db } from '../db/db';
 import { repo } from '../db/repo';
+import { getSession } from '../db/server';
 import type { Notebook, Tag } from '../core/types';
 import { Menu } from './Menu';
 import { useDialogs, useSafe } from './dialogs';
-import { TagColorPicker, tagIconStyle } from './tagStyle';
+import { NewTagDialog, TagColorPicker, tagIconStyle } from './tagStyle';
 import { relTime, type View } from './view';
 
 import type { NotebookShareHook } from './orgMenus';
@@ -20,25 +21,30 @@ import type { NotebookShareHook } from './orgMenus';
 type NbSort = 'name' | 'updated' | 'created' | 'count';
 const NB_SORT_LABEL: Record<NbSort, string> = { name: '이름', updated: '수정한 날짜', created: '만든 날짜', count: '노트 수' };
 
-const th = 'px-3 py-2.5 text-left text-[12px] font-semibold text-ink';
-const td = 'px-3 py-2 text-[13px]';
+const th = 'whitespace-nowrap px-3 py-2.5 text-left text-[12px] font-medium text-ink-menu';
+const td = 'h-12 px-3 py-2 text-[13px]';
 
-function PaneHeader({ icon, title, count, q, setQ, placeholder, onAdd, addLabel, children }: { icon: React.ReactNode; title: string; count: number; q: string; setQ(v: string): void; placeholder: string; onAdd(): void; addLabel: string; children?: React.ReactNode }) {
-  // Evernote 노트북·태그 화면: 위 줄 제목, 아래 줄 오른쪽에 '새 …'(테두리 알약) · 필터·정렬 · 찾기 칸
+function PaneHeader({ icon, title, count, q, setQ, placeholder, onAdd, addLabel, children, titleExtra, oneRow }: { icon: React.ReactNode; title: string; count: number; q: string; setQ(v: string): void; placeholder: string; onAdd(): void; addLabel: string; children?: React.ReactNode; /** 제목 바로 옆 (태그 화면의 표·묶음 전환) */ titleExtra?: React.ReactNode; /** 태그 화면: 제목과 단추를 한 줄에 */ oneRow?: boolean }) {
+  // Evernote 노트북 화면: 위 줄 제목, 아래 줄 오른쪽에 '새 …'(테두리 알약) · 필터 · 정렬 · 찾기 칸 / 태그 화면: 한 줄
+  const tools = (
+    <div className="flex flex-wrap items-center justify-end gap-3">
+      {!oneRow && <button onClick={onAdd} className="flex h-[34px] items-center gap-1.5 rounded-full border border-line px-3 text-[13px] font-medium text-ink hover:bg-surface"><span className="text-accent">{icon}</span> {addLabel}</button>}
+      {children}
+      <label className="flex h-10 w-[212px] items-center gap-2 rounded-lg border border-line px-3 text-ink-2 focus-within:border-accent">
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={placeholder} aria-label={placeholder} className="min-w-0 flex-1 bg-transparent text-[14px] text-ink outline-none placeholder:text-ink-3" />
+        <Search size={16} />
+      </label>
+      {oneRow && <button onClick={onAdd} className="flex h-[34px] items-center gap-1.5 rounded-full border border-line px-3 text-[13px] font-medium text-ink hover:bg-surface"><span className="text-accent">{icon}</span> {addLabel}</button>}
+    </div>
+  );
   return (
-    <header className="shrink-0 px-5 pb-2 pt-[22px]">
-      <div className="flex items-baseline gap-2">
-        <h1 className="text-[20px] font-semibold leading-7 text-ink">{title}</h1>
-        {count > 0 && <span className="text-[13px] text-ink-3">{count}</span>}
+    <header className={`shrink-0 px-6 ${oneRow ? 'flex flex-wrap items-center gap-3 pb-3 pt-4' : 'pb-4 pt-[22px]'}`}>
+      <div className={`flex items-baseline gap-2 ${oneRow ? 'flex-1' : ''}`}>
+        <h1 className="text-[22px] font-semibold leading-7 text-ink">{title}</h1>
+        <span className="text-[13px] text-ink-3">{count}</span>
+        {titleExtra && <div className="ml-4 self-center">{titleExtra}</div>}
       </div>
-      <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
-        <button onClick={onAdd} className="flex h-8 items-center gap-1.5 rounded-full border border-line px-3 text-[13px] font-medium text-ink hover:bg-surface"><span className="text-accent">{icon}</span> {addLabel}</button>
-        {children}
-        <label className="flex h-8 w-[220px] items-center gap-2 rounded-md border border-line px-2.5 text-ink-2 focus-within:border-accent">
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={placeholder} aria-label={placeholder} className="min-w-0 flex-1 bg-transparent text-[13px] text-ink outline-none placeholder:text-ink-3" />
-          <Search size={14} />
-        </label>
-      </div>
+      {oneRow ? tools : <div className="mt-2">{tools}</div>}
     </header>
   );
 }
@@ -47,6 +53,7 @@ export function NotebooksPane({ setView, notebookShare, onOpenNote }: { setView(
   const data = useLiveQuery(async () => ({ notebooks: await db.notebooks.toArray(), notes: await db.notes.filter((n) => n.active).toArray(), shortcuts: await repo.getShortcuts() }), []);
   const { prompt, confirm, toast } = useDialogs();
   const safe = useSafe();
+  const me = getSession()?.user.email.split('@')[0] ?? '나';
   const [q, setQ] = useState('');
   const [sort, setSort] = useState<NbSort>('name');
   const [closed, setClosed] = useState<Set<string>>(new Set());
@@ -89,7 +96,7 @@ export function NotebooksPane({ setView, notebookShare, onOpenNote }: { setView(
   const notesOf = (g: string) => (data?.notes ?? []).filter((n) => n.notebookGuid === g).sort((a, b) => b.updated - a.updated);
   const row = (nb: Notebook, depth: number) => (
     <Fragment key={nb.guid}>
-    <tr className="group border-b border-line/60 hover:bg-surface/60">
+    <tr className={`group border-b border-line/60 hover:bg-surface/60 ${nb.isDefault ? '!bg-accent/5' : ''}`}>
       <td className={td} style={{ paddingLeft: 6 + depth * 22 }}>
         <div className="flex min-w-0 items-center gap-1">
         <button onClick={() => toggleNb(nb.guid)} aria-expanded={openNb.has(nb.guid)} aria-label={openNb.has(nb.guid) ? `'${nb.name}' 노트 접기` : `'${nb.name}' 노트 펼치기`} className="shrink-0 rounded p-0.5 text-ink-2 hover:bg-surface">{openNb.has(nb.guid) ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</button>
@@ -102,7 +109,7 @@ export function NotebooksPane({ setView, notebookShare, onOpenNote }: { setView(
         </button>
         </div>
       </td>
-      <td className={`${td} text-ink-2`}>{stat(nb).count.toLocaleString('ko-KR')}</td>
+      <td className={`${td} truncate text-ink-menu`}>{me}</td>
       <td className={`${td} text-ink-2`}>{relTime(stat(nb).updated)}</td>
       <td className={`${td} text-ink-2`}>{notebookShare?.isShared(nb.guid) ? <span className="flex items-center gap-1"><Users size={13} /> 공유 중</span> : '나만'}</td>
       <td className="w-10 pr-2 text-right"><div className="opacity-60 group-hover:opacity-100 focus-within:opacity-100"><Menu items={menu(nb)} label={`'${nb.name}' 작업`} /></div></td>
@@ -114,7 +121,7 @@ export function NotebooksPane({ setView, notebookShare, onOpenNote }: { setView(
             <FileText size={14} className="shrink-0 text-ink-3" /><span className="truncate">{n.title || '제목 없음'}</span>
           </button>
         </td>
-        <td className={`${td} text-ink-3`}>–</td>
+        <td className={`${td} truncate text-ink-menu`}>{me}</td>
         <td className={`${td} text-ink-2`}>{relTime(n.updated)}</td>
         <td className={`${td} text-ink-2`}>나만</td>
         <td />
@@ -125,7 +132,7 @@ export function NotebooksPane({ setView, notebookShare, onOpenNote }: { setView(
   );
 
   const add = async () => {
-    const n = await prompt({ title: '새 노트북', label: '이름' });
+    const n = await prompt({ title: '새 노트북', desc: '노트북은 같은 주제의 노트를 묶을 때 좋아요. 나만 보거나 다른 사람과 공유할 수 있어요.', placeholder: '노트북 이름', confirmText: '만들기', required: true });
     if (!n) return;
     const nb = await safe(() => repo.createNotebook(n));
     if (nb) toast(`'${nb.name}' 노트북을 만들었습니다.`);
@@ -134,14 +141,14 @@ export function NotebooksPane({ setView, notebookShare, onOpenNote }: { setView(
   return (
     <div className="flex min-w-0 flex-1 flex-col bg-editor">
       <PaneHeader icon={<BookPlus size={15} />} title="노트북" count={data?.notebooks.length ?? 0} q={q} setQ={setQ} placeholder="노트북 찾기" onAdd={add} addLabel="새 노트북">
-        <Menu label="노트북 정렬" trigger={<span className="flex items-center gap-1 px-2 text-[12px]">정렬 · {NB_SORT_LABEL[sort]} <ChevronDown size={12} /></span>}
-          items={(Object.keys(NB_SORT_LABEL) as NbSort[]).map((k) => ({ label: (k === sort ? '✓ ' : '   ') + NB_SORT_LABEL[k], onSelect: () => setSort(k) }))} />
+        <Menu label={`노트북 정렬 (${NB_SORT_LABEL[sort]})`} header="정렬 기준" trigger={<span className="flex items-center px-0.5"><SlidersHorizontal size={18} /></span>}
+          items={(Object.keys(NB_SORT_LABEL) as NbSort[]).map((k) => ({ label: NB_SORT_LABEL[k], accent: k === sort, hint: k === sort ? '✓' : undefined, onSelect: () => setSort(k) }))} />
       </PaneHeader>
       <div className="flex-1 overflow-y-auto px-5 pb-5 pt-2">
         <div className={`${shown.length ? 'min-h-full' : ''} rounded-xl bg-app px-1.5 pb-1.5 ring-1 ring-line/60`}>
         <table className="w-full table-fixed [&_tbody_tr]:bg-editor">
-          <colgroup><col /><col className="w-[90px]" /><col className="w-[120px]" /><col className="w-[110px]" /><col className="w-10" /></colgroup>
-          <thead className="sticky top-0 z-[1] bg-app"><tr><th className={th}>이름</th><th className={th}>노트</th><th className={th}>수정</th><th className={th}>공유</th><th /></tr></thead>
+          <colgroup><col /><col className="w-[18%]" /><col className="w-[18%]" /><col className="w-[12%]" /><col className="w-10" /></colgroup>
+          <thead className="sticky top-0 z-[1] bg-app"><tr><th className={th}>제목{sort === 'name' && <span className="ml-1 text-ink-3">↑</span>}</th><th className={th}>만든 사람</th><th className={th}>수정</th><th className={th}>공유 대상</th><th /></tr></thead>
           <tbody>
             {stacks.map((st) => {
               const nbs = shown.filter((n) => n.stack === st).sort(cmp);
@@ -156,7 +163,7 @@ export function NotebooksPane({ setView, notebookShare, onOpenNote }: { setView(
                         <span className="text-[12px] text-ink-3">노트북 {nbs.length}</span>
                       </div>
                     </td>
-                    <td className={`${td} text-ink-2`}>{nbs.reduce((a, n) => a + stat(n).count, 0).toLocaleString('ko-KR')}</td>
+                    <td className={`${td} text-ink-3`}>노트 {nbs.reduce((a, n) => a + stat(n).count, 0).toLocaleString('ko-KR')}</td>
                     <td className={`${td} text-ink-2`}>{relTime(Math.max(0, ...nbs.map((n) => stat(n).updated)))}</td>
                     <td />
                     <td className="w-10 pr-2 text-right"><div className="opacity-60 group-hover:opacity-100 focus-within:opacity-100">
@@ -270,11 +277,10 @@ export function TagsPane({ setView }: { setView(v: View): void }) {
 
   return (
     <div className="flex min-w-0 flex-1 flex-col bg-editor">
-      <PaneHeader icon={<TagIcon size={15} />} title="태그" count={tags.length} q={q} setQ={setQ} placeholder="태그 찾기" addLabel="새 태그"
-        onAdd={() => setCreating(true)}>
-        <div className="flex rounded-full bg-surface p-0.5 text-[12px]" role="tablist" aria-label="보기">
+      <PaneHeader icon={<TagIcon size={15} />} title="태그" count={tags.length} q={q} setQ={setQ} placeholder="태그 찾기" addLabel="새 태그" oneRow
+        onAdd={() => setCreating(true)} titleExtra={<div className="flex rounded-full bg-surface p-0.5 text-[12px]" role="tablist" aria-label="보기">
           {(['table', 'groups'] as const).map((l) => <button key={l} role="tab" aria-selected={layout === l} onClick={() => setLayout(l)} className={`h-7 rounded-full px-3 ${layout === l ? 'bg-editor font-semibold text-ink shadow-sm' : 'text-ink-2'}`}>{l === 'groups' ? '묶음' : '표'}</button>)}
-        </div>
+        </div>}>
         <Menu label={tfCount ? `태그 필터 ${tfCount}개` : '태그 필터'} trigger={<span className="relative flex items-center px-1"><Filter size={16} />{tfCount > 0 && <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-on-primary">{tfCount}</span>}</span>}
           items={[
             { label: (tf.color === null ? '✓ ' : '   ') + '색: 없음', onSelect: () => setTf({ ...tf, color: tf.color === null ? undefined : null }) },
@@ -319,7 +325,7 @@ export function TagsPane({ setView }: { setView(v: View): void }) {
               </section>
             ))}
           </div>
-        ) : (
+        ) : match.size > 0 && (
           <div className="min-h-full rounded-xl bg-app px-1.5 pb-1.5 ring-1 ring-line/60">
           <table className="w-full table-fixed [&_tbody_tr]:bg-editor">
             <colgroup><col />{cols.notes && <col className="w-[90px]" />}{cols.sub && <col className="w-[90px]" />}{cols.used && <col className="w-[120px]" />}<col className="w-10" /></colgroup>
@@ -367,29 +373,3 @@ export function firstLetter(name: string): string {
   return '#';
 }
 
-/** 새 태그 — 이름 · 상위 태그 · 색 (Evernote 'Create tag' 창) */
-function NewTagDialog({ tags, onCreate, onClose }: { tags: Tag[]; onCreate(name: string, parent: string | null, color: TagColor | null): void; onClose(): void }) {
-  const [name, setName] = useState('');
-  const [parent, setParent] = useState<string>('');
-  const [color, setColor] = useState<TagColor | null>(null);
-  return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center sn-backdrop p-4 backdrop-blur-[2px]" role="dialog" aria-label="새 태그" onMouseDown={(e) => e.target === e.currentTarget && onClose()} onKeyDown={(e) => e.key === 'Escape' && onClose()}>
-      <form className="w-full max-w-[440px] rounded-2xl bg-app p-6 text-ink shadow-pop" onSubmit={(e) => { e.preventDefault(); if (name.trim()) onCreate(name.trim(), parent || null, color); }}>
-        <div className="mb-4 flex items-center"><h2 className="flex-1 text-[17px] font-semibold">새 태그</h2><button type="button" aria-label="닫기" onClick={onClose} className="rounded-md p-1 text-ink-2 hover:bg-surface"><X size={18} /></button></div>
-        <label className="mb-1 block text-[13px] text-ink-2" htmlFor="nt-name">태그 이름</label>
-        <input id="nt-name" autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="태그 이름" className="mb-4 h-9 w-full rounded-md border border-line bg-editor px-3 text-[14px] outline-none focus:border-accent" />
-        <label className="mb-1 block text-[13px] text-ink-2" htmlFor="nt-parent">상위 태그</label>
-        <select id="nt-parent" value={parent} onChange={(e) => setParent(e.target.value)} className="mb-4 h-9 w-full rounded-md border border-line bg-editor px-2 text-[14px] outline-none focus:border-accent">
-          <option value="">없음 (맨 위)</option>
-          {[...tags].sort((a, b) => a.name.localeCompare(b.name, 'ko')).map((t) => <option key={t.guid} value={t.guid}>{t.name}</option>)}
-        </select>
-        <div className="mb-1 text-[13px] text-ink-2">태그 색</div>
-        <TagColorPicker value={color} onPick={setColor} />
-        <div className="mt-6 flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="h-9 rounded-full border border-line px-4 text-[13px] font-medium hover:bg-surface">취소</button>
-          <button type="submit" disabled={!name.trim()} className="h-9 rounded-full bg-primary px-4 text-[13px] font-semibold text-on-primary disabled:opacity-40">만들기</button>
-        </div>
-      </form>
-    </div>
-  );
-}

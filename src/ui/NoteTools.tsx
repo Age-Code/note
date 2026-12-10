@@ -40,7 +40,7 @@ export function FindBar({ editor, canReplace, replace: wantReplace, onClose, toa
     return () => document.removeEventListener('keydown', onKey);
   });
   const btn = 'flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-2 hover:bg-surface hover:text-ink disabled:opacity-40';
-  const field = 'h-9 min-w-0 rounded-md border border-line bg-editor px-2.5 text-[14px] text-ink outline-none focus:border-accent';
+  const field = 'h-10 min-w-0 rounded-lg border border-line bg-editor px-2.5 text-[14px] text-ink outline-none focus:border-accent';
   const count = query ? `${s.matches.length ? s.index + 1 : 0}/${s.matches.length}` : '';
   const findInput = (cls: string) => (
     <input
@@ -62,11 +62,11 @@ export function FindBar({ editor, canReplace, replace: wantReplace, onClose, toa
   const closeBtn = <button className={btn} title="닫기 (Esc)" aria-label="찾기 닫기" onClick={close}><X size={15} /></button>;
   // Evernote: 평소엔 한 줄(찾기 칸 · 4/4 · ‹ › · ⋯ · ×), ⋯를 누르면 '노트에서 찾기 / 바꿀 글' 두 칸과 대소문자·바꾸기 단추가 있는 창으로 커짐
   return (
-    <div className={`absolute right-4 top-[60px] z-30 max-w-[calc(100%-32px)] rounded-xl border border-line/70 bg-app shadow-pop ${showReplace ? 'w-[300px] p-3' : 'p-1.5'}`} role="search" aria-label="노트 안 찾기"
+    <div className={`absolute right-6 top-[118px] z-30 max-w-[calc(100%-48px)] rounded-xl border border-line/70 bg-app shadow-pop ${showReplace ? 'w-[430px] p-4' : 'p-2'}`} role="search" aria-label="노트 안 찾기"
       onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } }}>
       {!showReplace ? (
         <div className="flex items-center gap-1">
-          {findInput('w-[145px] border-accent')}
+          {findInput('w-[200px] border-accent')}
           <span className="w-[46px] shrink-0 text-center text-[12px] tabular-nums text-ink-3" aria-live="polite">{count}</span>
           {nav}
           <button className={btn} title={canReplace ? `찾아 바꾸기 (${keyLabel('⌥⌘F', 'Ctrl+H')})` : '찾기 옵션'} aria-label="찾기 옵션" aria-expanded={false} onClick={() => setShowReplace(true)}><MoreHorizontal size={16} /></button>
@@ -145,7 +145,7 @@ export function NoteInfoDialog({ note, title: curTitle, notebook, tags, readOnly
   const [f, setF] = useState(init);
   const changed = f.title !== init.title || f.created !== init.created || f.author !== init.author || f.url !== init.url;
   const urlOk = !f.url.trim() || /^https?:\/\//i.test(f.url.trim());
-  const input = 'h-[33px] w-full rounded-md border border-line bg-editor px-2.5 text-[13px] font-semibold text-ink outline-none placeholder:font-normal placeholder:text-ink-3 focus:border-accent disabled:opacity-60';
+  const input = 'h-10 w-full rounded-lg border border-line bg-transparent px-3 text-[14px] font-semibold text-ink outline-none placeholder:font-normal placeholder:text-ink-3 focus:border-accent disabled:opacity-60';
   const save = async () => {
     if (!onSave || !changed || !urlOk) return;
     const p: NoteInfoPatch = {};
@@ -182,23 +182,23 @@ export function NoteInfoDialog({ note, title: curTitle, notebook, tags, readOnly
   if (a.editProtected) rows.push(['편집 보호', '켜짐']);
   return (
     <div className="fixed inset-0 z-[70] flex items-center justify-center sn-backdrop p-4 backdrop-blur-[2px]" role="dialog" aria-modal="true" aria-label="노트 정보" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <form ref={formRef} className="w-full max-w-[522px] rounded-xl border border-line/70 bg-app px-5 pb-5 pt-4 text-ink shadow-pop" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+      <form ref={formRef} className="w-full max-w-[640px] rounded-2xl border border-line bg-app px-6 pb-6 pt-4 text-ink shadow-modal" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <div className="mb-3 flex items-center gap-2">
-          <h2 className="min-w-0 flex-1 truncate text-[15px] font-semibold">노트 정보</h2>
+          <h2 className="min-w-0 flex-1 truncate text-[16px] font-semibold">노트 정보</h2>
           <button type="button" aria-label="닫기" onClick={onClose} className="rounded-md p-1 text-ink-2 hover:bg-surface"><X size={18} /></button>
         </div>
-        <dl className="grid grid-cols-[120px_1fr] items-center gap-x-4 gap-y-[7px] text-[14px]">
+        <dl className="grid grid-cols-[137px_410px] items-center gap-x-4 gap-y-3 text-[14px]">
           {rows.map(([k, v]) => (
             <div key={k} className="contents">
               <dt className="text-right text-ink-2">{k}</dt>
-              <dd className="flex min-h-[33px] min-w-0 items-center font-semibold text-ink">{v}</dd>
+              <dd className="flex min-h-10 min-w-0 items-center font-semibold text-ink">{v}</dd>
             </div>
           ))}
         </dl>
-        {onHistory && <button type="button" onClick={() => { onClose(); onHistory(); }} className="mt-4 pl-[136px] text-[14px] font-medium text-link hover:underline">노트 기록 보기</button>}
+        {onHistory && <button type="button" onClick={() => { onClose(); onHistory(); }} className="mt-4 pl-[153px] text-[16px] font-medium text-link hover:underline">노트 기록 보기</button>}
         <div className="mt-8 flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="h-[34px] min-w-[78px] rounded-lg border border-line px-4 text-[13px] font-semibold hover:bg-surface">{ro ? '닫기' : '취소'}</button>
-          {!ro && <button type="submit" disabled={!changed || !urlOk} className="h-[34px] min-w-[78px] rounded-lg bg-primary px-4 text-[13px] font-semibold text-on-primary disabled:bg-surface disabled:text-ink-3">저장</button>}
+          <button type="button" onClick={onClose} className="h-10 min-w-24 rounded-lg border border-line px-4 text-[14px] font-semibold hover:bg-surface">{ro ? '닫기' : '취소'}</button>
+          {!ro && <button type="submit" disabled={!changed || !urlOk} className="h-10 min-w-24 rounded-lg bg-primary px-4 text-[14px] font-semibold text-on-primary disabled:bg-surface disabled:text-ink-3">저장</button>}
         </div>
       </form>
     </div>

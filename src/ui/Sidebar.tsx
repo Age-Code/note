@@ -5,7 +5,7 @@ import { canRecord } from './ai/Recorder';
 import { useAppSettings } from './Settings';
 import type { SidebarItem } from '../core/settings';
 import type { NoteIntent } from './noteIntent';
-import { Book, Boxes, BookOpen, Image as ImageIcon, Mic, PenLine, Sparkles, Sun, Tag, CalendarDays, CalendarPlus, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CirclePlus, FilePlus2, FileText, Hash, House, Layers, LayoutTemplate, ListPlus, MoreHorizontal, PanelLeftOpen, CircleX, CircleEllipsis, AudioLines, SlidersHorizontal, Trash2, Paperclip, Plus, Search, Star, Users, X } from 'lucide-react';
+import { Book, Boxes, BookOpen, Image as ImageIcon, Mic, PenLine, Sparkles, Sun, Tag, CalendarDays, CalendarPlus, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CirclePlus, FilePlus2, FileText, Hash, House, Layers, LayoutTemplate, ListPlus, MoreHorizontal, CircleX, CircleEllipsis, AudioLines, SlidersHorizontal, Trash2, Paperclip, Plus, Search, Star, Users, X } from 'lucide-react';
 import { importEnex } from '../db/enexIO';
 import { db } from '../db/db';
 import { repo } from '../db/repo';
@@ -268,7 +268,7 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
 
           {spaces && show('spaces') && (
             <div className="mt-2.5 flex flex-col gap-px">
-              <Group title="스페이스" icon={<Boxes size={16} />} onAdd={spaces.create} addLabel="새 스페이스">
+              <Group title="스페이스" icon={<Boxes size={16} />} onAdd={spaces.create} addLabel="새 스페이스" defaultOpen={false}>
                 {spaces.list.map((s) => <NavItem key={s.id} depth={1} label={s.name} active={isActive({ type: 'space', id: s.id })} onClick={() => setView({ type: 'space', id: s.id })} />)}
               </Group>
             </div>
@@ -306,18 +306,33 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
   );
 });
 
-/** 접힌 사이드바: 펼치기 · 새 노트 · 검색 */
-export function SidebarRail({ onExpand, onNewNote, onSearch, setView }: { onExpand(): void; onNewNote(): void; onSearch(): void; setView(v: View): void }) {
+/**
+ * 접힌 사이드바 (Evernote: 폭 72 — 검색 원 · 새 노트 원 · 메뉴 아이콘들 · 아래 펼치기 손잡이).
+ * 1000px 이하 창에서는 저절로 이 모양이 된다.
+ */
+export function SidebarRail({ onExpand, onNewNote, onSearch, setView, view }: { onExpand(): void; onNewNote(): void; onSearch(): void; setView(v: View): void; view?: View }) {
+  const items: [string, ReactNode, View][][] = [
+    [['홈', <House size={20} />, { type: 'home' }], ['노트', <FileText size={20} />, { type: 'all' }], ['작업', <CheckCircle2 size={20} />, { type: 'tasks' }], ['파일', <Paperclip size={20} />, { type: 'files' }], ['캘린더', <CalendarDays size={20} />, { type: 'calendar' }], ['템플릿', <LayoutTemplate size={20} />, { type: 'templates' }]],
+    [['노트북', <BookOpen size={20} />, { type: 'notebooks' }], ['태그', <Hash size={20} />, { type: 'tags' }], ['나와 공유됨', <Users size={20} />, { type: 'shared' }]],
+    [['휴지통', <Trash2 size={20} />, { type: 'trash' }]],
+  ];
+  const on = (v: View) => !!view && (view.type === v.type || (v.type === 'all' && (view.type === 'notebook' || view.type === 'tag' || view.type === 'stack')));
   return (
-    <aside className="flex w-14 shrink-0 flex-col items-center gap-2 pt-4">
-      <img src="/logo.svg" alt="note" className="mb-2 h-6 w-6" />
-      <button onClick={onExpand} title={`사이드바 펼치기 (${keyLabel('⌥⌘S', 'Ctrl+Alt+S')})`} aria-label="사이드바 펼치기" className="flex h-9 w-9 items-center justify-center rounded-lg text-ink-2 hover:bg-surface"><PanelLeftOpen size={17} /></button>
-      <button onClick={onSearch} title="검색" aria-label="검색" className="flex h-9 w-9 items-center justify-center rounded-lg text-ink-2 hover:bg-surface"><Search size={17} /></button>
-      <button onClick={onNewNote} title="새 노트" aria-label="새 노트" className="flex h-9 w-9 items-center justify-center rounded-full bg-primary text-on-primary"><Plus size={18} strokeWidth={2.5} /></button>
-      <button onClick={() => setView({ type: 'home' })} title="홈" aria-label="홈" className="mt-2 flex h-9 w-9 items-center justify-center rounded-lg text-ink-2 hover:bg-surface"><House size={17} /></button>
-      <button onClick={() => setView({ type: 'all' })} title="노트" aria-label="노트" className="flex h-9 w-9 items-center justify-center rounded-lg text-ink-2 hover:bg-surface"><FileText size={17} /></button>
-      <button onClick={() => setView({ type: 'tasks' })} title="작업" aria-label="작업" className="flex h-9 w-9 items-center justify-center rounded-lg text-ink-2 hover:bg-surface"><CheckCircle2 size={17} /></button>
-      <button onClick={() => setView({ type: 'calendar' })} title="캘린더" aria-label="캘린더" className="flex h-9 w-9 items-center justify-center rounded-lg text-ink-2 hover:bg-surface"><CalendarDays size={17} /></button>
+    <aside className="relative flex w-[72px] shrink-0 flex-col items-center pt-6" aria-label="사이드바">
+      <button onClick={onSearch} title={`검색 (${keyLabel('⌘K', 'Ctrl+K')})`} aria-label="검색" className="flex h-10 w-10 items-center justify-center rounded-full bg-surface text-ink-2 hover:text-ink"><Search size={18} /></button>
+      <button onClick={onNewNote} title="새 노트" aria-label="새 노트" className="mt-5 flex h-10 w-10 items-center justify-center rounded-full bg-primary text-on-primary hover:brightness-105"><FilePlus2 size={18} /></button>
+      <nav className="mt-5 flex min-h-0 flex-1 flex-col items-center gap-px overflow-y-auto" aria-label="메뉴">
+        {items.map((g, gi) => (
+          <div key={gi} className={`flex flex-col gap-px ${gi ? 'mt-3' : ''}`}>
+            {g.map(([label, icon, v]) => (
+              <button key={label} onClick={() => setView(v)} title={label} aria-label={label} aria-current={on(v) ? 'page' : undefined}
+                className={`flex h-[30px] w-[52px] items-center justify-center rounded-md text-ink-2 hover:bg-surface hover:text-ink [&>svg]:h-5 [&>svg]:w-5 ${on(v) ? 'bg-surface text-ink' : ''}`}>{icon}</button>
+            ))}
+          </div>
+        ))}
+      </nav>
+      <button onClick={onExpand} title={`사이드바 펼치기 (${keyLabel('⌥⌘S', 'Ctrl+Alt+S')})`} aria-label="사이드바 펼치기"
+        className="mb-3 mt-2 flex h-[30px] w-5 items-center justify-center self-end rounded-md bg-surface text-ink-2 hover:text-ink"><ChevronRight size={14} /></button>
     </aside>
   );
 }

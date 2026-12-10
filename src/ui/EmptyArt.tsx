@@ -26,3 +26,27 @@ export function EmptyNotesArt({ className }: { className?: string }) {
     </svg>
   );
 }
+
+/** '나와 공유됨' 빈 화면 그림: 둥근 바탕 위 구름과 위 화살표, 코랄 노트·청록 노트북 (자체 그림) */
+export function EmptySharedArt({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 200 160" className={className} aria-hidden="true" fill="none">
+      <circle cx="100" cy="80" r="72" fill="var(--surface)" />
+      {/* 구름 */}
+      <path d="M62 108a24 24 0 0 1 4-47.6A32 32 0 0 1 126 56a22 22 0 0 1 12 42.6V108Z" fill="var(--editor)" stroke="var(--ink)" strokeWidth="4" strokeLinejoin="round" />
+      <path d="M100 104V72m-13 13 13-13 13 13" stroke="var(--ink)" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
+      {/* 코랄 노트 */}
+      <g transform="rotate(-10 56 52)">
+        <rect x="38" y="34" width="38" height="34" rx="6" fill="#F2673F" />
+        <rect x="45" y="43" width="22" height="3.5" rx="1.75" fill="#fff" opacity=".9" />
+        <rect x="45" y="51" width="16" height="3.5" rx="1.75" fill="#fff" opacity=".7" />
+      </g>
+      {/* 청록 노트북 */}
+      <g transform="rotate(8 146 112)">
+        <rect x="126" y="94" width="42" height="34" rx="5" fill="#2FA4B8" />
+        <rect x="126" y="94" width="8" height="34" rx="3" fill="#1F7F90" />
+        <rect x="140" y="104" width="20" height="3.5" rx="1.75" fill="#fff" opacity=".85" />
+      </g>
+    </svg>
+  );
+}

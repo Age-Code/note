@@ -2,6 +2,7 @@
  * '나와 공유됨' 화면과 링크로 연 노트 페이지.
  * 공유된 노트는 이 기기에 저장하지 않고 서버에서 바로 읽고 쓴다(온라인 전용).
  */
+import { EmptySharedArt } from './EmptyArt';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BookOpen, ChevronDown, ChevronRight, Loader2, LogOut, Plus, RotateCw, Share2, Users } from 'lucide-react';
 import { canEdit, PERSON_LABEL, type LinkPermission, type Role, type ShareApi, type SharedListItem, type SharedNotebookItem, type SharedNotebookView, type SharedNoteView } from '../core/sharing';
@@ -95,11 +96,30 @@ export function SharedPane({ api, myEmail, emailConfirmed = true, initial }: { a
   const empty = items && items.length === 0 && nbs.length === 0;
   const isSel = (owner: string, guid: string) => owner === selected?.owner && guid === selected?.guid;
 
+  // Evernote: 공유받은 것이 없으면 판 전체 가운데에 그림과 안내만
+  if (empty && !error && !initial) return (
+    <section className="relative flex min-w-0 flex-1 flex-col" aria-label="나와 공유된 노트">
+      <div className="flex items-center px-6 pt-5">
+        <h1 className="flex-1 text-[22px] font-semibold leading-7 text-ink">나와 공유됨</h1>
+        <button onClick={() => load()} title="새로 고침" aria-label="새로 고침" className="rounded-full p-1.5 text-ink-2 hover:bg-surface"><RotateCw size={15} /></button>
+      </div>
+      <div className="flex flex-1 flex-col items-center justify-center px-6 pb-24 text-center">
+        <EmptySharedArt className="h-[160px] w-[200px]" />
+        <p className="mt-6 text-[14px] font-semibold text-ink">아직 공유된 것이 없어요</p>
+        <p className="mt-1 max-w-[440px] text-[14px] leading-5 text-ink-2">
+          {emailConfirmed
+            ? '다른 사람이 나에게 공유한 노트와 노트북이 여기에 보입니다.'
+            : `${myEmail} 이메일을 확인해야 공유받은 노트가 보입니다. 받은 편지함의 확인 메일을 열어 주세요(계정 메뉴에서 다시 보낼 수 있습니다).`}
+        </p>
+      </div>
+    </section>
+  );
+
   return (
     <>
       <section className="flex w-[340px] shrink-0 flex-col border-r border-line max-lg:w-[280px]" aria-label="나와 공유된 노트">
         <div className="flex items-center px-5 pb-3 pt-5">
-          <h1 className="flex-1 text-[20px] font-semibold text-ink">나와 공유됨</h1>
+          <h1 className="flex-1 text-[22px] font-semibold text-ink">나와 공유됨</h1>
           <button onClick={() => load()} title="새로 고침" aria-label="새로 고침" className="rounded-full p-1.5 text-ink-2 hover:bg-surface"><RotateCw size={15} /></button>
         </div>
         <div className="flex-1 overflow-y-auto">

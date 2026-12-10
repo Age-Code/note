@@ -6,7 +6,7 @@ import type { Notebook, Shortcut, Tag } from '../core/types';
 import { useDialogs, useSafe } from './dialogs';
 import type { MenuItem } from './Menu';
 import { exportNotesToEnex } from '../db/enexIO';
-import { TagColorPicker } from './tagStyle';
+import { NewTagDialog, TagColorPicker } from './tagStyle';
 import type { View } from './view';
 
 export interface NotebookShareHook { isShared(guid: string): boolean; open(nb: Notebook): void }
@@ -26,12 +26,13 @@ export function useOrgMenus({ view, setView, notebookShare }: { view: View; setV
   const isActive = (v: View) => JSON.stringify(v) === JSON.stringify(view);
 
   const newNotebook = async () => {
-    const n = await prompt({ title: '새 노트북', label: '이름' });
+    const n = await prompt({ title: '새 노트북', desc: '노트북은 같은 주제의 노트를 묶을 때 좋아요. 나만 보거나 다른 사람과 공유할 수 있어요.', placeholder: '노트북 이름', confirmText: '만들기', required: true });
     if (!n) return;
     const nb = await safe(() => repo.createNotebook(n));
     if (nb) setView({ type: 'notebook', guid: nb.guid });
   };
-  const newTag = async () => { const n = await prompt({ title: '새 태그', label: '이름 (쉼표 불가)' }); if (n) safe(() => repo.createTag(n)); };
+  const [newTagOpen, setNewTagOpen] = useState(false);
+  const newTag = () => setNewTagOpen(true);
 
   const notebookMenu = (nb: Notebook): MenuItem[] => [
     { label: '이름 바꾸기', onSelect: async () => { const n = await prompt({ title: '노트북 이름 바꾸기', initial: nb.name }); if (n != null) safe(() => repo.renameNotebook(nb.guid, n)); } },
@@ -85,7 +86,11 @@ export function useOrgMenus({ view, setView, notebookShare }: { view: View; setV
     } },
   ];
 
-  const colorDialog = colorFor && (
+  const colorDialog = (colorFor || newTagOpen) && (<>{newTagOpen && <NewTagDialog tags={tags} onClose={() => setNewTagOpen(false)} onCreate={async (name, parent, color) => {
+    const t = await safe(() => repo.createTag(name, parent));
+    if (t && color) await safe(() => repo.setTagColor(t.guid, color));
+    if (t) setNewTagOpen(false);
+  }} />}{colorFor && (
     <div className="fixed inset-0 z-50 flex items-center justify-center sn-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setColorFor(null); }}
       onKeyDown={(e) => { if (e.key === 'Escape') setColorFor(null); }} role="dialog" aria-label={`'${colorFor.name}' 태그 색`}>
       <div className="w-[340px] rounded-xl bg-app p-4 shadow-xl">
@@ -94,7 +99,7 @@ export function useOrgMenus({ view, setView, notebookShare }: { view: View; setV
         <div className="mt-4 flex justify-end"><button type="button" autoFocus onClick={() => setColorFor(null)} className="h-8 rounded-md px-3 text-[13px] text-ink-2 hover:bg-surface">닫기</button></div>
       </div>
     </div>
-  );
+  )}</>);
 
   return { notebookMenu, tagMenu, colorDialog, newNotebook, newTag, shortcuts };
 }

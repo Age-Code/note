@@ -185,7 +185,7 @@ export function NoteList({ view, selected, onSelect, onOpenInNewTab, sort, setSo
       <header className="pb-3 pt-[22px]">
         <div className="flex items-baseline gap-2 px-1">
           <h1 className="truncate text-[22px] font-semibold leading-8 text-ink">{title}</h1>
-          {notes.length > 0 && <span className="text-[13px] text-ink-3" aria-label={`노트 ${notes.length}개`}>{notes.length}</span>}
+          <span className="text-[13px] text-ink-3" aria-label={`노트 ${notes.length}개`}>{notes.length}</span>
         </div>
         {view.type === 'search' && <p className="mt-1 truncate px-1 text-[12px] text-ink-2">{view.query}</p>}
         <div className="mt-3 flex items-center justify-end gap-1">
@@ -492,7 +492,7 @@ function SortViewPanel({ anchor, onClose, sort, setSort, mode, setMode, narrow, 
           const disabled = (mode === 'side' || mode === 'top') && !['date', 'created', 'tags', 'image', 'notebook'].includes(k);
           return (
             <button key={k} role="checkbox" aria-checked={show[k]} disabled={disabled} onClick={() => setListPrefs({ show: { ...show, [k]: !show[k] } })}
-              className={`h-7 rounded-md border px-2 text-[13px] font-medium disabled:opacity-40 ${show[k] ? 'border-line text-ink' : 'border-transparent text-ink-2 hover:text-ink'}`}>{l}</button>
+              className={`h-7 rounded-full border px-2.5 text-[12px] font-medium disabled:opacity-40 ${show[k] ? 'border-line text-ink' : 'border-transparent text-ink-2 hover:text-ink'}`}>{l}</button>
           );
         })}
       </div>

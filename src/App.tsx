@@ -60,6 +60,8 @@ import {
 
 type Theme = 'dark' | 'light';
 /** 노트 목록·에디터 대신 자기 화면을 그리는 보기 */
+/** 목록 칸은 바탕 위, 오른쪽 내용만 둥근 판 */
+const SPLIT = new Set<View['type']>(['files', 'templates']);
 const NOTELESS = new Set<View['type']>(['shared', 'tasks', 'calendar', 'home', 'templates', 'files', 'space', 'notebooks', 'tags']);
 const load = <T,>(k: string, d: T): T => {
   try {
@@ -269,7 +271,7 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
   const lay = useNoteLayout();
   const searchRef = useRef<HTMLInputElement>(null);
   const { notes } = useVisibleNotes(view, sort);
-  const { toast, prompt: ask } = useDialogs();
+  const { toast, promptForm: askForm } = useDialogs();
   const safeRun = useSafe();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [prefsOpen, setPrefsOpen] = useState<null | SettingsTab>(null);
@@ -278,6 +280,10 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
   // 휴대폰 웹·좁은 창: 사이드바는 서랍으로, 노트 목록과 편집기는 한 번에 하나만
   // 데스크톱 창은 휴대폰 화면으로 바뀌지 않는다 (Evernote처럼 좁아지면 사이드바만 아이콘 레일로)
   const narrow = useNarrow() && !isDesktop;
+  // Evernote: 창 폭 1000 이하에서는 사이드바가 저절로 아이콘 줄(72)로 접힌다. 펼치기를 누르면 그 창 크기 동안만 펼침
+  const autoRail = useMedia('(max-width: 1000px)') && !narrow && !isDesktop;
+  const [railOpen, setRailOpen] = useState(false);
+  useEffect(() => { if (!autoRail) setRailOpen(false); }, [autoRail]);
   const [drawer, setDrawer] = useState(false);
   useEffect(() => { if (!narrow) setDrawer(false); }, [narrow]);
 
@@ -442,6 +448,11 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
   // 검색: Evernote처럼 가운데 큰 검색 창 (⌘K / Ctrl+K, 사이드바 검색 칸)
   const [searchOpen, setSearchOpen] = useState(false);
   const [askText, setAskText] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    const on = (e: Event) => { const t = (e as CustomEvent<string>).detail; setAskText(t || undefined); setAssistantOpen(true); };
+    window.addEventListener('sn:ask', on);
+    return () => window.removeEventListener('sn:ask', on);
+  }, []);
   const focusSearch = () => setSearchOpen(true);
 
   // 탭 바꾸기: 검색창 글자도 그 탭의 검색어로
@@ -721,9 +732,10 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
 
   const createSpace = async () => {
     if (!user) return toast('스페이스는 서버에 로그인했을 때 만들 수 있습니다.');
-    const name = await ask({ title: '새 스페이스', label: '이름 (예: 우리 팀, 가족 여행)' });
-    if (!name) return;
-    try { const s = await spacesApi.create(name); await refreshSpaces(); setView({ type: 'space', id: s.id }); } catch (e) { toast(e instanceof Error ? e.message : String(e)); }
+    const r = await askForm({ title: '새 스페이스', desc: '스페이스는 노트와 노트북 모음을 함께 쓰는 사람들과 나누는 가장 쉬운 방법이에요. 초대한 사람은 내가 정한 권한으로 공유한 내용을 볼 수 있어요.', label: '이름', placeholder: '스페이스 이름 (예: 우리 팀, 가족 여행)', required: true, confirmText: '만들기', extra: { placeholder: '설명 (선택)…' } });
+    const name = r?.value.trim();
+    if (!r || !name) return;
+    try { const s = await spacesApi.create(name, r.extra.trim()); await refreshSpaces(); setView({ type: 'space', id: s.id }); } catch (e) { toast(e instanceof Error ? e.message : String(e)); }
   };
 
   const sidebar = (asDrawer: boolean) => (
@@ -741,9 +753,9 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
         if (t) { localStorage.setItem('sn.templates.sel', t.guid); setView({ type: 'templates' }); }
       }}
       onAiPrompt={() => { if (asDrawer) setDrawer(false); if (user) setAssistantOpen(true); else setPrefsOpen('ai'); }}
-      extras={{ theme, toggleTheme, onPrefs: (t) => setPrefsOpen(t ?? 'app'), newsDot: appSettings.seenWhatsNew !== LATEST_RELEASE, onSettings: isDesktop ? () => setSettingsOpen(true) : undefined }}
+      extras={{ theme, toggleTheme, onPrefs: (t) => setPrefsOpen(t ?? 'app'), onShortcuts: narrow ? undefined : () => setShortcutsOpen(true), newsDot: appSettings.seenWhatsNew !== LATEST_RELEASE, onSettings: isDesktop ? () => setSettingsOpen(true) : undefined }}
       account={account} query={query} setQuery={setQuery}
-      onCollapse={() => (asDrawer ? setDrawer(false) : setCollapsed(true))}
+      onCollapse={() => (asDrawer ? setDrawer(false) : autoRail ? setRailOpen(false) : setCollapsed(true))}
       notebookShare={notebookShare}
       spaces={user ? { list: spaces, create: async () => {
         if (asDrawer) setDrawer(false);
@@ -787,8 +799,8 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
             <button aria-label="메뉴 닫기" className="flex-1 sn-backdrop" onClick={() => setDrawer(false)} />
           </div>
         )
-      ) : lay.expanded ? null : collapsed ? (
-        <SidebarRail setView={setView} onExpand={() => setCollapsed(false)} onNewNote={newNote} onSearch={focusSearch} />
+      ) : lay.expanded ? null : collapsed || (autoRail && !railOpen) || (assistantOpen && !narrow) ? (
+        <SidebarRail view={view} setView={setView} onExpand={() => { if (assistantOpen && !narrow) setAssistantOpen(false); if (autoRail) setRailOpen(true); else setCollapsed(false); }} onNewNote={newNote} onSearch={focusSearch} />
       ) : (
         sidebar(false)
       )}
@@ -800,12 +812,12 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
           )}
           {(!narrow || selected) && (
             <div className={`flex min-h-0 min-w-0 flex-1 overflow-hidden bg-editor ${narrow ? '' : mode === 'top' ? 'mx-1.5 mb-1.5 mt-1 rounded-lg border border-line/70 shadow-pop' : 'my-1.5 ml-2 mr-1.5 rounded-lg border border-line/70 shadow-pop'}`}>
-              {selected ? <NoteEditor guid={selected} focusTitle={selected === freshGuid} onClosed={() => setSelected(null)} share={share} desktop={isDesktop ? { openInNewTab: openNoteInNewTab, openInWindow: openSelectedInWindow } : undefined} /> : <Empty onNewNote={newNote} />}
+              {selected ? <NoteEditor guid={selected} focusTitle={selected === freshGuid} onClosed={() => setSelected(null)} share={share} desktop={isDesktop ? { openInNewTab: openNoteInNewTab, openInWindow: openSelectedInWindow } : undefined} /> : view.type === 'trash' ? null : <Empty onNewNote={newNote} />}
             </div>
           )}
         </main>
       ) : (
-      <main className={`flex min-w-0 flex-1 overflow-hidden bg-panel ${narrow ? '' : 'my-1.5 ml-2.5 mr-1.5 rounded-lg border border-line/70 shadow-pop'}`}>
+      <main className={`flex min-w-0 flex-1 overflow-hidden ${SPLIT.has(view.type) && !narrow ? '' : `bg-panel ${narrow ? '' : 'my-1.5 ml-2.5 mr-1.5 rounded-lg border border-line/70 shadow-pop'}`}`}>
           {view.type === 'space' && user ? (
             <SpacePane key={view.id} api={spacesApi} shareApi={shareApi} id={view.id} me={user.userId} myEmail={user.email} onOpenMine={openNote}
               onChanged={() => void refreshSpaces()} onGone={() => setView({ type: 'home' })} beforeAddNotebook={() => user.controller.syncNow().then(() => undefined)} />
@@ -827,7 +839,7 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
           ) : view.type === 'home' ? (
             <HomePane actions={{ openNote, setView, newNote: () => void newNote(), openDaily: () => void openDaily(), newFromTemplate: () => setPicker(true), useTemplate: (id) => void newFromTemplate(id) }} />
           ) : view.type === 'files' ? (
-            <FilesPane onOpenNote={openNote} />
+            <FilesPane onOpenNote={openNote} onAddFile={() => void newNote().then((n) => setNoteIntent(n.guid, 'file'))} />
           ) : view.type === 'notebooks' ? (
             <NotebooksPane setView={setView} notebookShare={notebookShare} onOpenNote={openNote} />
           ) : view.type === 'tags' ? (
@@ -889,6 +901,19 @@ function PlannerBridge({ target }: { target: { current: PlannerCtx | null } }) {
 }
 
 /** 휴대폰 웹·좁은 창(768px 미만) */
+function useMedia(q: string) {
+  const [on, setOn] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.(q).matches);
+  useEffect(() => {
+    const m = window.matchMedia?.(q);
+    if (!m) return;
+    const f = () => setOn(m.matches);
+    f();
+    m.addEventListener('change', f);
+    return () => m.removeEventListener('change', f);
+  }, [q]);
+  return on;
+}
+
 function useNarrow() {
   const q = '(max-width: 767px)';
   const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.(q).matches);

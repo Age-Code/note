@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { EditorContent, useEditor, type Editor as TEditor } from '@tiptap/react';
-import { Bold, CheckSquare, Heading, Italic, LayoutTemplate, List, ListOrdered, Paperclip, Plus, Quote, Redo2, Table as TableIcon, Undo2 } from 'lucide-react';
+import { Bold, CheckSquare, FilePlus2, Heading, Italic, LayoutTemplate, List, ListOrdered, Paperclip, Quote, Redo2, Table as TableIcon, Undo2 } from 'lucide-react';
 import { db } from '../../db/db';
 import { repo } from '../../db/repo';
 import type { NoteTemplate } from '../../core/types';
@@ -34,12 +34,16 @@ export function TemplatesPane({ onUse }: { onUse(id: string): void }) {
 
   return (
     <>
-      <section className="flex w-[300px] shrink-0 flex-col border-r border-line max-md:w-[240px]">
-        <div className="flex items-center gap-2 px-5 pb-2 pt-5">
-          <h1 className="flex-1 text-[22px] font-semibold text-ink">템플릿</h1>
-          <button onClick={create} title="새 템플릿" aria-label="새 템플릿" className="flex h-8 w-8 items-center justify-center rounded-full bg-primary text-on-primary"><Plus size={16} strokeWidth={2.5} /></button>
+      {/* Evernote 템플릿 화면: 노트 목록처럼 바탕 위 목록 칸(제목·개수 · 아이콘 줄) + 오른쪽 편집기 판 */}
+      <section className="ml-2 flex w-[348px] shrink-0 flex-col max-md:w-[240px]">
+        <div className="flex items-baseline gap-2 px-4 pt-4">
+          <h1 className="text-[22px] font-semibold leading-7 text-ink">템플릿</h1>
+          <span className="text-[13px] text-ink-3">{items.length}</span>
         </div>
-        <p className="px-5 pb-2 text-[12px] text-ink-3">내 템플릿 {mineCount}개 · 기본 {items.length - mineCount}개</p>
+        <div className="flex h-11 items-center gap-3 px-4">
+          <span className="flex-1 truncate text-[12px] text-ink-3">내 템플릿 {mineCount}개 · 기본 {items.length - mineCount}개</span>
+          <button onClick={create} title="새 템플릿" aria-label="새 템플릿" className="flex h-7 w-7 items-center justify-center rounded-md text-ink-2 hover:bg-surface hover:text-ink"><FilePlus2 size={18} /></button>
+        </div>
         <div className="flex-1 overflow-y-auto px-3 pb-4">
           {groups.map((g) => (
             <div key={g}>
@@ -59,15 +63,19 @@ export function TemplatesPane({ onUse }: { onUse(id: string): void }) {
           )}
         </div>
       </section>
-      <div className="flex min-w-0 flex-1 flex-col bg-editor">
+      <div className="my-1.5 ml-2 mr-1.5 flex min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-line/70 bg-editor shadow-pop">
         {!picked ? null : isBuiltin(picked.id) ? (
           <>
-            <header className="flex h-[52px] shrink-0 items-center gap-2 border-b border-line px-4">
+            <header className="flex h-[62px] shrink-0 items-center gap-2 px-4">
               <LayoutTemplate size={15} className="text-ink-2" />
-              <span className="flex-1 truncate text-[13px] text-ink-2">기본 템플릿 · {picked.name}</span>
-              <button onClick={async () => { const t = await safe(() => repo.copyBuiltinTemplate(picked.id)); if (t) setSel(t.guid); }} className="h-8 rounded-full border border-line px-3.5 text-[13px] font-medium text-ink hover:bg-surface">복사해서 고치기</button>
-              <button onClick={() => onUse(picked.id)} className="h-8 rounded-full bg-primary px-3.5 text-[13px] font-semibold text-on-primary">이 템플릿으로 새 노트</button>
+              <span className="flex-1 truncate text-[13px] text-ink-2">템플릿<span className="mx-1.5">›</span>{picked.name}</span>
             </header>
+            {/* Evernote 템플릿 띠: 노란 바탕 · 안내 · [템플릿 사용] */}
+            <div className="flex h-12 shrink-0 items-center gap-2 bg-[#775700] px-3 text-[14px] font-semibold text-[#ffe499]">
+              <span className="min-w-0 flex-1 truncate">‘{picked.name}’ 기본 템플릿을 보는 중</span>
+              <button onClick={async () => { const t = await safe(() => repo.copyBuiltinTemplate(picked.id)); if (t) setSel(t.guid); }} className="h-[30px] shrink-0 rounded-lg border border-[#bb8600] px-3 text-[12px] font-semibold text-[#ffe499] hover:bg-black/10">복사해서 고치기</button>
+              <button onClick={() => onUse(picked.id)} className="h-[30px] shrink-0 rounded-lg border border-[#bb8600] px-3 text-[12px] font-semibold text-[#ffe499] hover:bg-black/10">이 템플릿 사용</button>
+            </div>
             <TemplatePreview key={picked.id} title={picked.title} content={picked.content} />
           </>
         ) : (
@@ -134,16 +142,19 @@ function TemplateEditor({ tpl, onUse, onDeleted }: { tpl: NoteTemplate; onUse(id
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex h-[52px] shrink-0 items-center gap-2 border-b border-line px-4">
+      <header className="flex h-[62px] shrink-0 items-center gap-2 px-4">
         <LayoutTemplate size={15} className="text-ink-2" />
         <span className="flex-1 truncate text-[13px] text-ink-2">내 템플릿 · {saving ? '저장 중…' : `${relTime(tpl.updated)} 수정`}</span>
-        <button onClick={async () => { await flush(); onUse(tpl.guid); }} className="h-8 rounded-full bg-primary px-3.5 text-[13px] font-semibold text-on-primary">이 템플릿으로 새 노트</button>
         <Menu items={[{ label: '템플릿 삭제', danger: true, onSelect: remove }]} />
       </header>
+      <div className="flex h-12 shrink-0 items-center gap-2 bg-[#775700] px-3 text-[14px] font-semibold text-[#ffe499]">
+        <span className="min-w-0 flex-1 truncate">‘{name || '제목 없음'}’ 템플릿을 고치는 중</span>
+        <button onClick={async () => { await flush(); onUse(tpl.guid); }} className="h-[30px] shrink-0 rounded-lg border border-[#bb8600] px-3 text-[12px] font-semibold text-[#ffe499] hover:bg-black/10">이 템플릿 사용</button>
+      </div>
       {editor && <Toolbar editor={editor} attach={() => pickFiles((fs) => void insertFiles(editor, fs, myFiles, (m) => toast(m)))} />}
       {editor?.isActive('table') && <TableBar editor={editor} />}
       <div className="flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-[840px] px-[86px] pb-24 pt-5 max-lg:px-8">
+        <div className="mx-auto max-w-[900px] px-[86px] pb-24 pt-5 max-lg:px-8">
           <label className="mb-3 block">
             <span className="mb-1 block text-[12px] font-medium text-ink-2">템플릿 이름</span>
             <input value={name} onChange={(e) => { setName(e.target.value); schedule({ name: e.target.value }); }} onBlur={() => { if (!name.trim()) setName(tpl.name); }} aria-label="템플릿 이름" className="h-9 w-full max-w-[420px] rounded-lg border border-line bg-panel px-3 text-[14px] text-ink outline-none focus:border-accent" />

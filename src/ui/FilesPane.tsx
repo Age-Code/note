@@ -4,7 +4,7 @@
  */
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowDownWideNarrow, ArrowUpNarrowWide, File as FileIcon, FileText, Image as ImageIcon, Music, Search } from 'lucide-react';
+import { ArrowDownWideNarrow, ArrowUpNarrowWide, Download, File as FileIcon, FilePlus2, FileText, Image as ImageIcon, Music, Search } from 'lucide-react';
 import { Menu } from './Menu';
 import { EmptyNotesArt } from './EmptyArt';
 import { db } from '../db/db';
@@ -33,7 +33,7 @@ interface Item {
   updated: number;
 }
 
-export function FilesPane({ onOpenNote }: { onOpenNote(guid: string): void }) {
+export function FilesPane({ onOpenNote, onAddFile }: { onOpenNote(guid: string): void; /** 파일 추가: 새 노트에 파일을 넣는다 (Evernote 'Add file') */ onAddFile?(): void }) {
   const notes = useLiveQuery(() => db.notes.filter((n) => n.active && !!n.resources?.length).toArray(), []);
   const [kind, setKind] = useState<Kind>('all');
   const [q, setQ] = useState('');
@@ -74,8 +74,8 @@ export function FilesPane({ onOpenNote }: { onOpenNote(guid: string): void }) {
       <section aria-label="파일 목록" className="ml-2 flex w-[348px] shrink-0 flex-col max-md:w-full">
         <header className="pb-2 pt-5">
           <div className="flex items-baseline gap-2 px-1">
-            <h1 className="text-[20px] font-semibold leading-8 text-ink">파일</h1>
-            {all.length > 0 && <span className="text-[13px] text-ink-3">{all.length}</span>}
+            <h1 className="text-[22px] font-semibold leading-7 text-ink">파일</h1>
+            <span className="text-[13px] text-ink-3">{all.length}</span>
             {all.length > 0 && <span className="ml-auto text-[12px] text-ink-3">전체 크기: {fmtTotal(all.reduce((a, i) => a + (i.r.size ?? 0), 0))}</span>}
           </div>
           <div className="mt-2 flex items-center gap-1">
@@ -85,6 +85,7 @@ export function FilesPane({ onOpenNote }: { onOpenNote(guid: string): void }) {
                   className={`h-8 shrink-0 rounded-full px-3 text-[13px] font-medium ${kind === k.id ? 'text-ink ring-1 ring-line' : 'text-ink-2 hover:text-ink'}`}>{k.label}</button>
               ))}
             </div>
+            {onAddFile && <button onClick={onAddFile} title="파일 추가" aria-label="파일 추가" className="flex h-7 w-7 items-center justify-center rounded-md text-ink-2 hover:bg-surface hover:text-ink"><FilePlus2 size={17} /></button>}
             <div className="[&>div>button]:h-7 [&>div>button]:w-7">
               <Menu label={`정렬 (${SORT_LABEL[sort.key]})`} header="정렬 기준" trigger={sort.dir === 'asc' ? <ArrowUpNarrowWide size={16} /> : <ArrowDownWideNarrow size={16} />}
                 items={[
@@ -96,7 +97,7 @@ export function FilesPane({ onOpenNote }: { onOpenNote(guid: string): void }) {
                 ]} />
             </div>
           </div>
-          <label className="mt-2 flex h-9 items-center gap-2 rounded-md border border-line px-2.5 text-ink-2 focus-within:border-accent">
+          <label className="mt-3 flex h-10 items-center gap-2 rounded-lg border border-line px-3 text-ink-2 focus-within:border-accent">
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="파일 찾기…" aria-label="파일 찾기" className="min-w-0 flex-1 bg-transparent text-[14px] text-ink outline-none placeholder:text-ink-3" />
             <Search size={15} />
           </label>
@@ -111,7 +112,7 @@ export function FilesPane({ onOpenNote }: { onOpenNote(guid: string): void }) {
           ) : shown.map((i) => <FileRow key={`${i.noteGuid}|${i.r.hash}`} item={i} selected={current === i} showNote={sort.showNote} showSize={sort.showSize} onSelect={() => setSel(i)} onOpen={() => onOpenNote(i.noteGuid)} />)}
         </div>
       </section>
-      <div className="ml-2 flex min-w-0 flex-1 flex-col bg-editor max-md:hidden">
+      <div className="my-1.5 ml-2 mr-1.5 flex min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-line/70 bg-editor shadow-pop max-md:hidden">
         {current ? <FilePreview item={current} onOpenNote={() => onOpenNote(current.noteGuid)} />
           : <div className="flex flex-1 flex-col items-center justify-center text-center"><p className="text-[15px] font-semibold text-ink">미리보기 없음</p><p className="mt-1 text-[13px] text-ink-2">{all.length ? '다른 낱말로 찾아 보세요.' : '파일을 고르면 여기에 크게 보입니다.'}</p></div>}
       </div>
@@ -156,8 +157,14 @@ function FilePreview({ item, onOpenNote }: { item: Item; onOpenNote(): void }) {
   }, [item.r.hash, item.r.mime, k]);
   return (
     <aside className="flex min-h-0 flex-1 flex-col" aria-label="파일 미리보기">
-      <div className="flex h-[52px] items-center gap-2 border-b border-line px-5">
-        <span className="min-w-0 flex-1 truncate text-[14px] font-semibold text-ink">{item.r.fileName || '파일'}</span>
+      {/* Evernote 미리보기 머리: ⤓ 받기 │ 노트 경로 … [노트로 가기] */}
+      <div className="flex h-[62px] shrink-0 items-center gap-2 px-4">
+        <a href={url ?? undefined} download={item.r.fileName || '파일'} aria-label="파일 받기" title="파일 받기"
+          onClick={(e) => { if (!url) { e.preventDefault(); void myFiles.url(item.r.hash, item.r.mime).then((u) => { if (!u) return; const a = document.createElement('a'); a.href = u; a.download = item.r.fileName || '파일'; a.click(); }); } }}
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-2 hover:bg-surface hover:text-ink"><Download size={16} /></a>
+        <span className="h-4 w-px shrink-0 bg-line" />
+        <span className="min-w-0 flex-1 truncate text-[13px] text-ink-2">{item.noteTitle}<span className="mx-1.5">›</span>{item.r.fileName || '파일'}</span>
+        <button onClick={onOpenNote} className="h-[34px] shrink-0 rounded-lg bg-primary px-3 text-[12px] font-semibold text-on-primary hover:brightness-105">노트로 가기</button>
       </div>
       <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto bg-surface/40 p-4">
         {k === 'image' && url ? <img src={url} alt={item.r.fileName || ''} className="max-h-full max-w-full rounded-lg object-contain" />

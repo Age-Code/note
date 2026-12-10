@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { MoreHorizontal } from 'lucide-react';
+import { ChevronRight, MoreHorizontal } from 'lucide-react';
 
 export interface MenuItem {
   label: string;
@@ -14,6 +14,8 @@ export interface MenuItem {
   hint?: ReactNode;
   /** 강조색 글자 (Evernote 'Customize sidebar' 같은 이동 항목) */
   accent?: boolean;
+  /** 마우스를 올리면 오른쪽에 붙어 열리는 하위 메뉴 (Evernote 'Need help? ›') */
+  sub?: MenuItem[];
 }
 
 /**
@@ -25,15 +27,18 @@ export function Menu({ items, trigger, align = 'right', label = '더보기', up 
   const ref = useRef<HTMLDivElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<CSSProperties>({ position: 'fixed', visibility: 'hidden', top: 0, left: 0 });
+  const subRef = useRef<HTMLDivElement>(null);
+  const [sub, setSub] = useState<{ i: number; top: number; left: number } | null>(null);
+  useEffect(() => { if (!open) setSub(null); }, [open]);
   useEffect(() => {
     if (!open) return;
     const close = (e: MouseEvent) => {
       const t = e.target as Node;
-      if (!ref.current?.contains(t) && !popRef.current?.contains(t)) setOpen(false);
+      if (!ref.current?.contains(t) && !popRef.current?.contains(t) && !subRef.current?.contains(t)) setOpen(false);
     };
     const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
     // 화면이 움직이면 위치가 어긋나므로 닫는다 (팝업 안 스크롤은 제외)
-    const scroll = (e: Event) => !popRef.current?.contains(e.target as Node) && setOpen(false);
+    const scroll = (e: Event) => !popRef.current?.contains(e.target as Node) && !subRef.current?.contains(e.target as Node) && setOpen(false);
     const resize = () => setOpen(false);
     document.addEventListener('mousedown', close);
     document.addEventListener('keydown', esc);
@@ -93,14 +98,42 @@ export function Menu({ items, trigger, align = 'right', label = '더보기', up 
               {it.separatorBefore && <div className="-mx-2 my-1.5 border-t border-line/70" />}
               <button
                 role="menuitem"
+                aria-haspopup={it.sub ? 'menu' : undefined}
+                aria-expanded={it.sub ? sub?.i === i : undefined}
                 disabled={it.disabled}
+                onMouseEnter={(e) => {
+                  if (!it.sub) { setSub(null); return; }
+                  const r = e.currentTarget.getBoundingClientRect();
+                  setSub({ i, top: r.top - 8, left: r.right + 10 });
+                }}
                 onClick={(e) => {
                   e.stopPropagation();
+                  if (it.sub) { const r = e.currentTarget.getBoundingClientRect(); setSub(sub?.i === i ? null : { i, top: r.top - 8, left: r.right + 10 }); return; }
                   setOpen(false);
                   it.onSelect();
                 }}
                 className={`flex w-full items-center gap-2.5 rounded-md px-2 text-left text-[14px] font-medium hover:bg-surface disabled:opacity-40 ${it.icon ? 'h-10' : 'min-h-9 py-1.5'} ${it.danger ? 'text-danger' : it.accent ? 'text-accent' : 'text-ink-menu'}`}
               >
+                {it.icon && <span className="flex w-4 shrink-0 justify-center [&>svg]:h-4 [&>svg]:w-4">{it.icon}</span>}
+                <span className="min-w-0 flex-1 truncate">{it.label}</span>
+                {it.hint && <span className="shrink-0 text-[12px] text-ink-3">{it.hint}</span>}
+                {it.sub && <ChevronRight size={18} className="shrink-0 text-ink-2" />}
+              </button>
+            </div>
+          ))}
+        </div>,
+        document.body,
+      )}
+      {open && sub && items[sub.i]?.sub && createPortal(
+        <div ref={subRef} role="menu" aria-label={items[sub.i].label} onMouseDown={(e) => e.stopPropagation()}
+          style={{ position: 'fixed', top: Math.max(8, Math.min(sub.top, window.innerHeight - 8 - 48 * items[sub.i].sub!.length)), left: Math.min(sub.left, window.innerWidth - 240) }}
+          className="z-[1001] min-w-[220px] rounded-lg border border-line/70 bg-editor p-2 shadow-pop">
+          {items[sub.i].sub!.map((it, j) => (
+            <div key={j}>
+              {it.separatorBefore && <div className="-mx-2 my-1.5 border-t border-line/70" />}
+              <button role="menuitem" disabled={it.disabled}
+                onClick={(e) => { e.stopPropagation(); setOpen(false); it.onSelect(); }}
+                className={`flex h-10 w-full items-center gap-2.5 rounded-md px-2 text-left text-[14px] font-medium hover:bg-surface disabled:opacity-40 ${it.danger ? 'text-danger' : 'text-ink-menu'}`}>
                 {it.icon && <span className="flex w-4 shrink-0 justify-center [&>svg]:h-4 [&>svg]:w-4">{it.icon}</span>}
                 <span className="min-w-0 flex-1 truncate">{it.label}</span>
                 {it.hint && <span className="shrink-0 text-[12px] text-ink-3">{it.hint}</span>}
