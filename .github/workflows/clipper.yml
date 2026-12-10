@@ -1,0 +1,84 @@
+# 웹 클리퍼(크롬·엣지 확장) 빌드.
+# - PR: 빌드·테스트만 하고 zip을 Actions 산출물로 올린다(점검용).
+# - main에 머지되면: 같은 zip을 GitHub Releases의 'clipper-latest'에 덮어 올린다.
+#   받는 주소가 늘 같다 → https://github.com/Age-Code/note/releases/download/clipper-latest/note-clipper.zip
+#   (웹 앱 설정 › 연결된 앱 › 웹 클리퍼, clipper/README.md 가 이 주소를 가리킨다)
+# 스토어에 올린 것이 아니라서 받은 사람이 압축을 풀고 '압축해제된 확장 프로그램을 로드'로 설치한다.
+name: clipper
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['clipper/**', 'src/core/**', 'package.json', 'package-lock.json', '.github/workflows/clipper.yml']
+  pull_request:
+    paths: ['clipper/**', 'src/core/**', 'package.json', 'package-lock.json', '.github/workflows/clipper.yml']
+
+concurrency:
+  group: clipper-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx vitest run src/core/clip.test.ts src/core/googleLogin.test.ts
+      - run: npm run clipper
+      - name: zip 만들기 (압축을 풀면 바로 manifest.json이 보이게)
+        run: |
+          cd clipper/dist
+          zip -r -X ../../note-clipper.zip .
+          cd ../..
+          unzip -l note-clipper.zip
+          echo "VERSION=$(node -p "require('./clipper/manifest.json').version")" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: note-clipper
+          path: note-clipper.zip
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: note-clipper
+      - name: clipper-latest 릴리스에 올리기
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          VERSION=$(unzip -p note-clipper.zip manifest.json | node -p "JSON.parse(require('fs').readFileSync(0,'utf8')).version")
+          NOTES=$(cat <<TXT
+          note 웹 클리퍼 v${VERSION} (크롬·엣지). main의 ${GITHUB_SHA::7} 에서 자동으로 만든 최신판입니다.
+
+          **설치**
+          1. 아래 note-clipper.zip 을 받아 압축을 풉니다. 풀린 폴더는 지우지 말고 둘 곳에 두세요(지우면 확장도 사라집니다).
+          2. 주소창에 chrome://extensions (엣지는 edge://extensions) 를 엽니다.
+          3. 개발자 모드를 켭니다.
+          4. '압축해제된 확장 프로그램을 로드' → 풀린 폴더(manifest.json 이 보이는 폴더)를 고릅니다.
+          5. 퍼즐 아이콘에서 note 클리퍼를 고정하고, 내 note 웹 화면을 연 채로 아이콘을 누르면 서버 주소가 자동으로 채워집니다.
+
+          **업데이트**: 새 zip을 받아 같은 폴더에 덮어 풀고, 확장 프로그램 화면에서 note 클리퍼의 ↻(새로고침)를 누릅니다. 로그인은 그대로 남습니다.
+          TXT
+          )
+          if gh release view clipper-latest >/dev/null 2>&1; then
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/clipper-latest" -f sha="$GITHUB_SHA" -F force=true >/dev/null
+            gh release edit clipper-latest --title "note 웹 클리퍼 v${VERSION} (최신)" --notes "$NOTES" --latest=false
+          else
+            gh release create clipper-latest --target "$GITHUB_SHA" --title "note 웹 클리퍼 v${VERSION} (최신)" --notes "$NOTES" --latest=false
+          fi
+          gh release upload clipper-latest note-clipper.zip --clobber

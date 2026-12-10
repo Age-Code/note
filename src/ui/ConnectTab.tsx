@@ -7,6 +7,7 @@ import { Copy, KeyRound, Trash2 } from 'lucide-react';
 import type { ApiToken } from '../core/ai';
 import { aiApi, apiUrl, getSession, mailInApi } from '../db/server';
 import type { MailIn } from '../core/mailin';
+import { ClipperSection } from './ClipperSection';
 
 const when = (t: number | null) => (t ? new Date(t).toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' }) : '아직 안 씀');
 
@@ -23,7 +24,7 @@ export function ConnectTab() {
   const load = () => aiApi.tokens().then(setList, (e) => setError(e instanceof Error ? e.message : String(e)));
   useEffect(() => { if (signedIn) void load(); }, [signedIn]);
 
-  if (!signedIn) return <p className="text-[13px] text-ink-3">외부 AI 연결은 서버에 로그인했을 때 쓸 수 있습니다.</p>;
+  if (!signedIn) return <div className="text-[13px]"><ClipperSection /><p className="text-ink-3">메일로 노트 넣기와 외부 AI 연결은 서버에 로그인했을 때 쓸 수 있습니다.</p></div>;
 
   const copy = (v: string, what: string) => void navigator.clipboard?.writeText(v).then(() => setCopied(what), () => {});
   const config = made?.token ? JSON.stringify({ mcpServers: { note: { type: 'http', url, headers: { Authorization: `Bearer ${made.token}` } } } }, null, 2) : '';
@@ -31,6 +32,7 @@ export function ConnectTab() {
 
   return (
     <div className="text-[13px]">
+      <ClipperSection />
       <MailInSection />
       <h3 className="mb-1 mt-5 font-semibold text-ink-2">외부 AI 연결 (MCP)</h3>
       <p className="mb-3 leading-5 text-ink-3">

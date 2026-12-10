@@ -33,3 +33,11 @@ a { color: var(--link); }
 #result.bad { color: var(--danger); }
 .foot { text-align: center; }
 #blocked { padding: 16px 14px; }
+button.google, button.secondary { font: inherit; font-weight: 600; font-size: 13px; height: 36px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); cursor: pointer; }
+button.google:hover, button.secondary:hover { background: var(--panel); }
+button.google:disabled { opacity: 0.6; cursor: default; }
+.or { display: flex; align-items: center; gap: 8px; }
+.or::before, .or::after { content: ''; flex: 1; border-top: 1px solid var(--line); }
+.panel { display: flex; flex-direction: column; gap: 10px; padding: 14px; }
+.panel p { margin: 0; }
+.code { font: 700 26px/1.2 ui-monospace, Menlo, Consolas, monospace; letter-spacing: 0.2em; text-align: center; padding: 8px; border-radius: 8px; background: var(--panel); }

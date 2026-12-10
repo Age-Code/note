@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { AlertCircle, Check, CircleHelp, CloudOff, Info, Keyboard, LockKeyhole, LogIn, LogOut, MailCheck, Megaphone, Monitor, MonitorDown, RefreshCw, Settings, UserPlus } from 'lucide-react';
+import { AlertCircle, Check, CircleHelp, CloudOff, Info, Keyboard, LockKeyhole, LogIn, LogOut, MailCheck, Megaphone, Monitor, MonitorDown, RefreshCw, Scissors, Settings, UserPlus } from 'lucide-react';
 import type { SavedAccount } from '../db/accounts';
 import type { SyncController, SyncStatus } from '../db/syncController';
 import { Menu, type MenuItem } from './Menu';
@@ -55,7 +55,7 @@ export interface AccountExtras {
   theme: 'dark' | 'light';
   toggleTheme(): void;
   /** 환경설정 열기 (news: 새 소식 탭, security: 로그인 및 보안) */
-  onPrefs?(tab?: 'news' | 'sidebar' | 'security'): void;
+  onPrefs?(tab?: 'news' | 'sidebar' | 'security' | 'connect'): void;
   /** 키보드 단축키 목록 열기 */
   onShortcuts?(): void;
   /** 새 소식에 안 본 것이 있음 */
@@ -98,6 +98,7 @@ export function AccountBar({ account, extras }: { account: Account; extras: Acco
     sub: [
       ...(extras.onPrefs ? [{ label: '새 소식', icon: <Megaphone />, onSelect: () => extras.onPrefs!('news') }] : []),
       ...(extras.onShortcuts ? [{ label: '키보드 단축키', icon: <Keyboard />, onSelect: extras.onShortcuts }] : []),
+      ...(extras.onPrefs ? [{ label: '웹 클리퍼 받기', icon: <Scissors />, onSelect: () => extras.onPrefs!('connect') }] : []),
       ...(syncNow ? [{ label: '지금 동기화', icon: <RefreshCw />, onSelect: syncNow, separatorBefore: true }] : []),
     ],
   });

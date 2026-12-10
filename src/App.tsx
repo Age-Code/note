@@ -953,7 +953,7 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
           ) : view.type === 'calendar' ? (
             <CalendarPane />
           ) : view.type === 'home' ? (
-            <HomePane actions={{ openNote, setView, newNote: () => void newNote(), openDaily: () => void openDaily(), newFromTemplate: () => setPicker(true), useTemplate: (id) => void newFromTemplate(id) }} />
+            <HomePane actions={{ openNote, setView, newNote: () => void newNote(), openDaily: () => void openDaily(), newFromTemplate: () => setPicker(true), useTemplate: (id) => void newFromTemplate(id), openClipperHelp: () => setPrefsOpen('connect') }} />
           ) : view.type === 'files' ? (
             <FilesPane onOpenNote={openNote} onAddFile={() => void newNote().then((n) => setNoteIntent(n.guid, 'file'))} />
           ) : view.type === 'notebooks' ? (

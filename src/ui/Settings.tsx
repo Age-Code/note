@@ -162,7 +162,7 @@ const SEARCH_INDEX: [string, Tab][] = [
   ['캘린더 연결 구글 아웃룩 구독 ics', 'calendar'], ['사이드바 보일 항목 숨기기', 'sidebar'], ['2단계 인증 비밀번호 앱 잠금 보안 로그인', 'security'],
   ['기본 노트북', 'notebooks'], ['작업 기본 알림 리마인더', 'tasks'], ['ENEX 가져오기 파일', 'import'], ...(isDesktop ? [['폴더 동기화 연결 자동 가져오기', 'folders'] as [string, Tab]] : []),
   ['AI 기능 켜기 끄기 키', 'ai'], ['저장한 프롬프트', 'personal'], ['AI가 기억할 것 메모리', 'personal'],
-  ['단축키 키보드', 'keys'], ['MCP 토큰 외부 AI 연결', 'connect'], ['새 소식 업데이트', 'news'],
+  ['단축키 키보드', 'keys'], ['MCP 토큰 외부 AI 연결', 'connect'], ['웹 클리퍼 크롬 엣지 확장 설치', 'connect'], ['새 소식 업데이트', 'news'],
 ];
 
 /** 오른쪽 토글 스위치 (켜짐 = 강조색) */

@@ -1,5 +1,5 @@
 /**
- * 클리퍼 팝업: 로그인(서버 주소·이메일·비밀번호) → 제목, 저장 방식, 노트북, 태그, 메모 → 저장.
+ * 클리퍼 팝업: 로그인(서버 주소 + Google 또는 이메일·비밀번호, 2단계 인증) → 제목, 저장 방식, 노트북, 태그, 메모 → 저장.
  * 실제 저장은 배경 스크립트가 한다(팝업을 닫아도 끝까지 저장됨).
  * 시험용으로 popup.html?tab=<탭 id> 처럼 열면 그 탭을 저장 대상으로 쓴다.
  */
@@ -8,6 +8,7 @@ import { MODE_LABEL, isMailUrl, isPdfUrl, normalizeServerUrl, splitTags, type Cl
 import type { ClipRequest, ClipResult } from './save';
 import { api } from './save';
 import { loadSettings, saveSettings } from './settings';
+import { finishLogin, getLogin, probe, setLogin, verifyTwoFactor, type LoginState } from './login';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const BASE_MODES: ClipMode[] = ['article', 'page', 'selection', 'bookmark', 'screenshot'];
@@ -65,14 +66,13 @@ function fillTargets(t: ClipTargets, last: string | null) {
 
 async function showClip() {
   const s = await loadSettings();
-  $('login').hidden = true;
   $('who').textContent = s.email ?? '';
   tab = await targetTab();
   if (!tab?.id || !/^https?:/i.test(tab.url ?? '')) {
-    $('blocked').hidden = false;
+    only('blocked');
     return;
   }
-  $('clip').hidden = false;
+  only('clip');
   // 비워 두면 페이지에서 뽑은 제목(og:title 등)을 쓴다
   $<HTMLInputElement>('title').placeholder = tab.title ?? '';
 
@@ -103,16 +103,119 @@ async function showClip() {
   }
 }
 
+const PANELS = ['login', 'googleWait', 'twofa', 'clip', 'blocked'] as const;
+function only(id: (typeof PANELS)[number] | null) {
+  for (const p of PANELS) $(p).hidden = p !== id;
+}
+
 async function showLogin(msg = '') {
   const s = await loadSettings();
-  $('clip').hidden = true;
-  $('login').hidden = false;
+  only('login');
   $('who').textContent = '';
-  $<HTMLInputElement>('server').value = s.serverUrl;
+  const server = $<HTMLInputElement>('server');
+  server.value = s.serverUrl;
   $<HTMLInputElement>('email').value = s.email ?? '';
   $('loginErr').textContent = msg;
-  ($<HTMLInputElement>(s.serverUrl ? 'password' : 'server')).focus();
+  server.focus();
+  // 처음이면: 지금 보고 있는 탭이 note 서버(웹 화면)인지 보고 주소를 채운다
+  if (!s.serverUrl) {
+    const t = await targetTab();
+    const origin = /^https?:/i.test(t?.url ?? '') ? new URL(t!.url!).origin : '';
+    if (origin && (await probe(origin, 2500)) && !server.value) {
+      server.value = origin;
+      $('serverHint').textContent = '지금 연 note 페이지에서 서버 주소를 가져왔습니다.';
+      $('serverHint').hidden = false;
+    }
+  }
+  await checkServer();
+  if (server.value) ($<HTMLInputElement>(s.email ? 'password' : 'email')).focus();
 }
+
+/** 서버 주소가 note 서버면 Google 로그인 단추를 보인다 (서버에 Google 로그인이 켜져 있을 때만) */
+let checking = 0;
+async function checkServer() {
+  const n = ++checking;
+  const v = $<HTMLInputElement>('server').value.trim();
+  const h = v ? await probe(v, 4000) : null;
+  if (n !== checking) return;
+  $('googleBtn').hidden = $('orLine').hidden = !h?.google;
+}
+$('server').addEventListener('change', () => void checkServer());
+
+async function showLoginState(st: LoginState) {
+  if (st.kind === 'google') {
+    only('googleWait');
+    $('googleCode').textContent = st.code;
+    void chrome.runtime.sendMessage({ type: 'googleResume' }).catch(() => undefined);
+  } else if (st.kind === 'twofa') {
+    only('twofa');
+    $<HTMLInputElement>('otp').value = '';
+    $('otpErr').textContent = '';
+    $('otp').focus();
+  } else {
+    await setLogin(null);
+    await showLogin(st.message);
+  }
+}
+
+/** 처음 열 때·로그인 상태가 바뀔 때: 로그인 됨 → 저장 화면, 진행 중 → 그 단계, 아니면 로그인 */
+async function route() {
+  const s = await loadSettings();
+  if (s.token && s.serverUrl) return showClip();
+  const st = await getLogin();
+  return st ? showLoginState(st) : showLogin();
+}
+
+$('googleBtn').addEventListener('click', async () => {
+  const serverUrl = normalizeServerUrl($<HTMLInputElement>('server').value);
+  const btn = $<HTMLButtonElement>('googleBtn');
+  btn.disabled = true;
+  $('loginErr').textContent = '';
+  try {
+    if (!(await probe(serverUrl))) throw new Error('note 서버를 찾지 못했습니다. 주소를 확인하세요.');
+    const r = (await chrome.runtime.sendMessage({ type: 'googleStart', serverUrl })) as { ok: boolean; error?: string };
+    if (!r?.ok) throw new Error(r?.error ?? 'Google 로그인을 시작하지 못했습니다.');
+    await route();
+  } catch (err) {
+    $('loginErr').textContent = err instanceof Error ? err.message : String(err);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$('googleCancel').addEventListener('click', async () => {
+  await setLogin(null);
+  await showLogin();
+});
+
+$('twofa').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const st = await getLogin();
+  if (st?.kind !== 'twofa') return route();
+  const btn = $<HTMLButtonElement>('otpBtn');
+  btn.disabled = true;
+  $('otpErr').textContent = '';
+  try {
+    await verifyTwoFactor(st, $<HTMLInputElement>('otp').value);
+    await route();
+  } catch (err) {
+    if (!(await getLogin())) return showLogin(err instanceof Error ? err.message : String(err));
+    $('otpErr').textContent = err instanceof Error ? err.message : String(err);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$('otpBack').addEventListener('click', async (e) => {
+  e.preventDefault();
+  await setLogin(null);
+  await showLogin();
+});
+
+// 배경에서 Google 로그인이 끝나면(팝업을 탭으로 열어 둔 경우 등) 바로 넘어간다
+chrome.storage.onChanged.addListener((ch, area) => {
+  if (!$('googleWait').hidden && ((area === 'session' && 'login' in ch) || (area === 'local' && 'token' in ch))) void route();
+});
 
 function showResult(ok: boolean, html: string) {
   const r = $('result');
@@ -129,11 +232,11 @@ $('login').addEventListener('submit', async (e) => {
   btn.disabled = true;
   $('loginErr').textContent = '';
   try {
-    const health = await fetch(`${serverUrl}/api/health`, { signal: AbortSignal.timeout(6000) }).then((r) => r.json()).catch(() => null);
-    if (health?.app !== 'note') throw new Error('note 서버를 찾지 못했습니다. 주소와 포트를 확인하세요.');
-    const r = (await createHttp({ baseUrl: serverUrl })('POST', '/api/auth/login', { email, password: $<HTMLInputElement>('password').value })) as { token: string; user: { email: string } };
-    await saveSettings({ serverUrl, token: r.token, email: r.user.email });
-    await showClip();
+    if (!(await probe(serverUrl))) throw new Error('note 서버를 찾지 못했습니다. 주소와 포트를 확인하세요.');
+    const r = await createHttp({ baseUrl: serverUrl })('POST', '/api/auth/login', { email, password: $<HTMLInputElement>('password').value });
+    await finishLogin(serverUrl, r);
+    $<HTMLInputElement>('password').value = '';
+    await route();
   } catch (err) {
     $('loginErr').textContent = err instanceof Error ? err.message : String(err);
   } finally {
@@ -177,4 +280,5 @@ $('clip').addEventListener('submit', async (e) => {
   showResult(true, `✓ <b>${esc(r.title ?? '')}</b> 저장${esc(imgs)}${fb}<br><a href="${esc(r.openUrl ?? '#')}" target="_blank" rel="noopener">웹에서 열기</a>`);
 });
 
-void loadSettings().then((s) => (s.token && s.serverUrl ? showClip() : showLogin()));
+$('ver').textContent = `v${chrome.runtime.getManifest().version}`;
+void route();
