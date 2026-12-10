@@ -4,14 +4,14 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, AppState, Linking, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
-import { RefreshCw, Unplug } from 'lucide-react-native';
+import { Plus, RefreshCw, Unplug } from 'lucide-react-native';
+import { ProviderLogo } from './ProviderLogo';
 import { PROVIDER_LABEL, syncedAgo, type CalProvider, type CalSyncState } from '@core/calsync';
 import { localTimeZone } from '@core/ical';
 import { authMessage, sync } from '../lib/server';
 import { calSyncApi } from '../lib/share';
 import { useTheme } from '../lib/theme';
 import { confirm, toast } from './dialogs';
-import { Button } from './form';
 
 export function CalendarSyncSection() {
   const t = useTheme();
@@ -99,7 +99,13 @@ export function CalendarSyncSection() {
         </View>
       ))}
       {enabled.length ? (
-        enabled.map((p) => <Button key={p} title={`${PROVIDER_LABEL[p]} 연결`} kind="plain" busy={busy === p} disabled={!!busy} onPress={() => void connect(p)} />)
+        enabled.map((p) => (
+          <Pressable key={p} accessibilityRole="button" accessibilityLabel={`${PROVIDER_LABEL[p]} 연결`} disabled={!!busy} onPress={() => void connect(p)} style={[s.connect, { borderColor: t.line, opacity: busy && busy !== p ? 0.5 : 1 }]}>
+            {busy === p ? <ActivityIndicator color={t.accent} /> : <ProviderLogo provider={p} />}
+            <Text style={{ color: t.ink, fontSize: 15, fontWeight: '600', flex: 1 }}>{PROVIDER_LABEL[p]}</Text>
+            <Plus size={18} color={t.ink2} />
+          </Pressable>
+        ))
       ) : (
         <Text style={{ color: t.ink3, fontSize: 12, lineHeight: 18 }}>
           서버에 구글·아웃룩 연결 키가 아직 없습니다. 서버 설정(docs/raspberry-pi.md '캘린더 연결')을 마치면 여기서 연결할 수 있습니다. 그 전에는 아래 구독 주소를 쓰세요.
@@ -114,4 +120,5 @@ const s = StyleSheet.create({
   p: { fontSize: 14, lineHeight: 21 },
   card: { borderWidth: 1, borderRadius: 12, padding: 12, gap: 8 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  connect: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, minHeight: 44 },
 });

@@ -10,7 +10,7 @@ import { db } from '../../db/db';
 import { repo } from '../../db/repo';
 import type { Priority, Task } from '../../core/types';
 import { dueBucket, dueLabel, PRIORITY_LABEL, startOfDay } from '../../core/tasks';
-import { DEFAULT_TASK_SORT, DUE_FILTER_LABEL, EMPTY_TASK_FILTER, TASK_SORT_LABEL, matchTask, sortTasks, taskFilterCount, type DueFilter, type TaskFilter, type TaskSort, type TaskSortKey, type TaskTab } from '../../core/taskView';
+import { DEFAULT_TASK_SORT, DUE_FILTER_LABEL, EMPTY_TASK_FILTER, TASK_SORT_LABEL, matchTask, sortTasks, taskFilterCount, type DueFilter, type TaskFilter, type TaskSort, type TaskSortKey, type TaskTab, spaceGroups } from '../../core/taskView';
 import { assigneeLabel } from '../../core/assign';
 import { useSafe } from '../dialogs';
 import { Menu } from '../Menu';
@@ -23,6 +23,7 @@ type Tab = TaskTab;
 const TABS: { id: Tab; label: string }[] = [
   { id: 'mine', label: '내 작업' },
   { id: 'notebooks', label: '노트북' },
+  { id: 'spaces', label: '스페이스' },
   { id: 'notes', label: '노트' },
   { id: 'today', label: '오늘' },
 ];
@@ -42,7 +43,10 @@ export interface AssignedHook {
 
 const load = <T,>(k: string, d: T): T => { try { return { ...d, ...JSON.parse(localStorage.getItem(k) ?? '{}') }; } catch { return d; } };
 
-export function TasksPane({ assigned }: { assigned?: AssignedHook }) {
+/** 스페이스 탭: 내 노트북이 든 스페이스 (로그인했을 때 서버에서) */
+export type SpacesHook = () => Promise<{ name: string; notebookGuids: string[] }[]>;
+
+export function TasksPane({ assigned, spaces }: { assigned?: AssignedHook; spaces?: SpacesHook }) {
   const [tab, setTab] = useState<Tab>(() => {
     const raw = localStorage.getItem('sn.tasks.tab') ?? 'mine';
     const t = (OLD_TAB[raw] ?? raw) as Tab;
@@ -61,6 +65,14 @@ export function TasksPane({ assigned }: { assigned?: AssignedHook }) {
   const notifyState = isDesktop || typeof Notification === 'undefined' ? 'granted' : Notification.permission;
 
   const pick = (t: Tab) => { setTab(t); localStorage.setItem('sn.tasks.tab', t); };
+  // 스페이스 탭을 열 때 한 번 불러온다 (오프라인·서버 없음이면 모두 '스페이스 없음')
+  const [spaceOf, setSpaceOf] = useState<Map<string, string>>(new Map());
+  useEffect(() => {
+    if (tab !== 'spaces' || !spaces) return;
+    let live = true;
+    spaces().then((l) => live && setSpaceOf(spaceGroups(l)), () => undefined);
+    return () => { live = false; };
+  }, [tab, spaces]);
 
   const { groups, total } = useMemo(() => {
     if (!data) return { groups: [] as { key: string; label: string; tasks: Task[] }[], total: 0 };
@@ -79,10 +91,11 @@ export function TasksPane({ assigned }: { assigned?: AssignedHook }) {
       for (const k of keys) out.push({ key: k || 'none', label: k ? labelOf(k) : emptyLabel, tasks: by.get(k)! });
     };
     if (tab === 'notes') groupBy((t) => t.noteGuid ?? '', (k) => noteMap.get(k)?.title || '제목 없음', '노트 없는 작업');
+    else if (tab === 'spaces') groupBy((t) => (t.noteGuid ? spaceOf.get(noteMap.get(t.noteGuid)?.notebookGuid ?? '') ?? '' : ''), (k) => k, '스페이스 없음');
     else if (tab === 'notebooks') groupBy((t) => (t.noteGuid ? noteMap.get(t.noteGuid)?.notebookGuid ?? '' : ''), (k) => nbMap.get(k)?.name ?? '노트북 없음', '노트 없는 작업');
     else out.push({ key: 'all', label: '', tasks: list });
     return { groups: out, total: list.length };
-  }, [data, tab, filter, sort, q, assigned]);
+  }, [data, tab, filter, sort, q, assigned, spaceOf]);
 
   const noteTitle = (g: string | null) => (g ? (data?.notes.find((n) => n.guid === g)?.title ?? '') : undefined);
 
@@ -163,7 +176,7 @@ export function TasksPane({ assigned }: { assigned?: AssignedHook }) {
                   {g.label && (
                     <button onClick={() => setClosed((c) => { const n = new Set(c); if (n.has(g.key)) n.delete(g.key); else n.add(g.key); return n; })}
                       className="flex w-full items-center gap-1.5 border-b border-line/60 px-1.5 py-2 text-left text-[13px] font-semibold text-ink">
-                      {closed.has(g.key) ? <ChevronRight size={14} /> : <ChevronDown size={14} />} {g.label} <span className="font-normal text-ink-3">{g.tasks.length}</span>
+                      {closed.has(g.key) ? <ChevronRight size={14} /> : <ChevronDown size={14} />} <span className={tab === 'spaces' && g.key === 'none' ? 'italic' : ''}>{g.label}</span> <span className="font-normal text-ink-3">{g.tasks.length}</span>
                     </button>
                   )}
                   {!closed.has(g.key) && g.tasks.map((t) => <TaskTableRow key={t.guid} task={t} noteTitle={noteTitle(t.noteGuid)} />)}

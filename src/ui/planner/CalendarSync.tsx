@@ -4,6 +4,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2, RefreshCw, Unplug } from 'lucide-react';
+import { ProviderLogo } from './ProviderLogo';
 import { PROVIDER_LABEL, syncedAgo, type CalProvider, type CalSyncState } from '../../core/calsync';
 import { localTimeZone } from '../../core/ical';
 import { calSyncApi } from '../../db/server';
@@ -90,7 +91,7 @@ export function CalendarSync({ btn }: { btn: string }) {
                 <li key={a.id} className="rounded-xl border border-line px-3 py-2.5" aria-label={`${a.label} ${a.email}`}>
                   <div className="flex items-center gap-2">
                     <div className="min-w-0 flex-1">
-                      <div className="truncate text-[14px] font-medium text-ink">{a.label} · {a.email || '계정'}</div>
+                      <div className="flex items-center gap-1.5 truncate text-[14px] font-medium text-ink">{a.provider && <ProviderLogo provider={a.provider} />}{a.label} · {a.email || '계정'}</div>
                       <div className={`text-[12px] ${a.lastError ? 'text-danger' : 'text-ink-3'}`}>{a.lastError ?? syncedAgo(a.lastSync)}</div>
                     </div>
                     <button
@@ -140,7 +141,7 @@ export function CalendarSync({ btn }: { btn: string }) {
             <div className="mt-3 flex flex-wrap items-center gap-2">
               {enabled.map((p) => (
                 <button key={p} disabled={!!busy} onClick={() => void connect(p)} className={btn}>
-                  {busy === p ? <Loader2 size={14} className="animate-spin" /> : null}
+                  {busy === p ? <Loader2 size={14} className="animate-spin" /> : <ProviderLogo provider={p} />}
                   {PROVIDER_LABEL[p]} 연결
                 </button>
               ))}

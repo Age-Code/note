@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, Loader2, Menu as MenuIcon, Plus, Sparkles } from 'lucide-react';
 import { useAi } from './ui/ai/AiContext';
 import { Sidebar, SidebarRail, importEnexFiles } from './ui/Sidebar';
@@ -406,6 +406,12 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
   // 스페이스 목록 (사이드바)
   const [spaces, setSpaces] = useState<SpaceSummary[]>([]);
   const refreshSpaces = () => spacesApi.list().then(setSpaces, () => undefined);
+  /** 작업 › 스페이스 탭: 스페이스마다 든 내 노트북 */
+  const loadTaskSpaces = useCallback(async () => {
+    const list = await spacesApi.list();
+    const details = await Promise.all(list.map((s) => spacesApi.get(s.id).catch(() => null)));
+    return details.filter((d) => !!d).map((d) => ({ name: d!.name, notebookGuids: d!.notebooks.filter((n) => n.mine).map((n) => n.guid) }));
+  }, []);
   useEffect(() => {
     if (user) void refreshSpaces();
     else setSpaces([]);
@@ -935,7 +941,7 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
                 await assignApi.complete(t.owner, t.guid, done, done && t.repeat && p.due != null ? p.due : null);
               },
               openNote: (owner, guid) => setView({ type: 'shared', open: { owner, guid } }),
-            } : undefined} />
+            } : undefined} spaces={user ? loadTaskSpaces : undefined} />
           ) : view.type === 'calendar' ? (
             <CalendarPane />
           ) : view.type === 'home' ? (

@@ -31,3 +31,13 @@ describe('작업 보기', () => {
     expect(sortTasks(list, { key: 'created', dir: 'desc', completedLast: true }).map((t) => t.title)).toEqual(['나', '다', '가']);
   });
 });
+
+describe('스페이스 탭 묶음', () => {
+  it('노트북마다 이름순 첫 스페이스', async () => {
+    const { spaceGroups } = await import('./taskView');
+    const m = spaceGroups([{ name: '팀B', notebookGuids: ['n1'] }, { name: '팀A', notebookGuids: ['n1', 'n2'] }]);
+    expect(m.get('n1')).toBe('팀A');
+    expect(m.get('n2')).toBe('팀A');
+    expect(m.get('n3')).toBeUndefined();
+  });
+});

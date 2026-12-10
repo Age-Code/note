@@ -5,7 +5,8 @@
  */
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { CalendarPlus, CalendarSync, ChevronLeft, ChevronRight, CircleCheck, Plus, SlidersHorizontal } from 'lucide-react';
+import { CalendarPlus, CalendarSync, ChevronLeft, ChevronRight, CircleCheck, Link2, Plus, SlidersHorizontal } from 'lucide-react';
+import { ProviderLogo } from './ProviderLogo';
 import { CalendarConnect } from './CalendarConnect';
 import { db } from '../../db/db';
 import type { CalEvent, Task } from '../../core/types';
@@ -129,8 +130,9 @@ export function CalendarPane() {
         </div>
         <div>
           <div className="mb-1 text-[12px] font-semibold text-ink-2">캘린더 연결</div>
-          {['구글', '아웃룩', '구독 주소·.ics'].map((n) => (
-            <button key={n} onClick={() => setConnect(true)} className="flex h-8 w-full items-center gap-2 rounded-md px-1.5 text-left text-[13px] font-medium text-ink hover:bg-surface">
+          {([['google', '구글'], ['microsoft', '아웃룩'], ['ics', '구독 주소·.ics']] as const).map(([id, n]) => (
+            <button key={id} onClick={() => setConnect(true)} aria-label={`${n} 캘린더 연결`} className="flex h-8 w-full items-center gap-2 rounded-md px-1.5 text-left text-[13px] font-medium text-ink hover:bg-surface">
+              {id === 'ics' ? <Link2 size={16} className="shrink-0 text-ink-2" /> : <ProviderLogo provider={id} />}
               <span className="flex-1">{n}</span><Plus size={14} className="text-ink-2" />
             </button>
           ))}
