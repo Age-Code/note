@@ -301,7 +301,7 @@ mark.sn-hit {
 }
 /* 열 고정: 표를 가로로 넘겨도 왼쪽 열이 남는다. 칸마다 최소 너비를 줘서 넘칠 수 있게 */
 .sn-prose table[data-freeze-cols] {
-  min-width: max(100%, calc(var(--sn-cols, 3) * 160px));
+  min-width: max(100%, calc(var(--sn-cols, 3) * 140px)) !important;
   overflow: visible;
 }
 .sn-prose .sn-frozen {
