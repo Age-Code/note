@@ -5,6 +5,7 @@ import type { CalEvent, Guid, Note, Notebook, NoteTemplate, Pref, SavedSearch, S
 import { DAILY_SOURCE, builtinById, dailySettings, dayStart, findDaily, instantiate, isBuiltin, makePref, templateFromNote, type DailySettings, type PrefKey, PREF_GUIDS } from '../core/templates';
 import { completionPatch, dateLabel, makeEvent, makeTask, normalizeEvent, normalizeTask, stripSync, timeLabel } from '../core/tasks';
 import { newGuid } from '../core/id';
+import { mergedContent, type MergeOptions } from '../core/merge';
 import { EMPTY_DOC, summarize } from '../core/content';
 import { assertUniqueName, normalizeNoteTitle, validateName, validateTagName, ValidationError } from '../core/validate';
 import { LIMITS } from '../core/limits';
@@ -215,6 +216,39 @@ export function createRepo(db: NoteDB = defaultDb) {
     const s = await db.searches.get(guid);
     await db.searches.delete(guid);
     if (s && s.usn > 0) await db.expunges.put({ id: `search:${guid}`, kind: 'search', guid });
+  }
+
+  /** 검색 저장 = 바로가기에 넣기 (Evernote 'Save search'는 저장한 검색을 바로가기에 둔다) */
+  async function saveSearchToShortcuts(name: string, query: string): Promise<SavedSearch> {
+    const s = await saveSearch(name, query);
+    const list = await getShortcuts();
+    if (list.length < LIMITS.SHORTCUTS_MAX) await db.meta.put({ key: 'shortcuts', value: [...list, { kind: 'search', id: s.guid }] });
+    return s;
+  }
+
+  /**
+   * 노트 합치기 (Evernote 'Merge notes'): 첫 노트에 나머지 본문을 차례로 붙인다.
+   * 태그는 모두 모으고, 나머지 노트의 작업은 첫 노트로 옮긴다. keepOriginals가 아니면 나머지는 휴지통으로.
+   * keepOriginals면 첫 노트도 그대로 두고 새 노트를 만든다.
+   */
+  async function mergeNotes(guids: Guid[], opts: MergeOptions = {}): Promise<Note | undefined> {
+    const notes = (await db.notes.bulkGet(guids)).filter((n): n is Note => !!n && n.active);
+    if (notes.length < 2) return notes[0];
+    const { content, tagGuids } = mergedContent(notes, opts);
+    const s = summarize(content);
+    if (s.contentLength > LIMITS.NOTE_CONTENT_MAX) throw new ValidationError('합친 노트가 너무 깁니다.');
+    const first = notes[0];
+    if (opts.keepOriginals) {
+      return createNote(first.notebookGuid, { title: first.title, content, tagGuids, attributes: { ...first.attributes, pinned: undefined } });
+    }
+    await db.transaction('rw', [db.notes, db.tasks], async () => {
+      await db.notes.update(first.guid, { content, ...s, tagGuids, updated: now(), dirty: true });
+      for (const n of notes.slice(1)) {
+        for (const t of await db.tasks.where('noteGuid').equals(n.guid).toArray()) await db.tasks.update(t.guid, { noteGuid: first.guid, updated: now(), dirty: true });
+        await db.notes.update(n.guid, { active: false, deleted: now(), dirty: true });
+      }
+    });
+    return db.notes.get(first.guid);
   }
 
   async function getShortcuts(): Promise<Shortcut[]> {
@@ -481,7 +515,7 @@ export function createRepo(db: NoteDB = defaultDb) {
     reconcileDefaults, ensureDefaultNotebook, createNotebook, renameNotebook, setNotebookStack, setDefaultNotebook, deleteNotebook,
     createNote, updateNoteContent, updateNoteTitle, updateNoteInfo, moveNote, duplicateNote, trashNote, restoreNote, expungeNote, emptyTrash,
     createTag, renameTag, setTagColor, setTagParent, deleteTag, addTagToNote, removeTagFromNote,
-    saveSearch, deleteSearch, getShortcuts, toggleShortcut,
+    saveSearch, saveSearchToShortcuts, mergeNotes, deleteSearch, getShortcuts, toggleShortcut,
   };
 }
 

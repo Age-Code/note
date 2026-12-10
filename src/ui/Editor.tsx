@@ -47,7 +47,8 @@ import type { AiAction } from '../core/ai';
 import { encryptSelection, insertMath, insertToggle, richExtensions, type NoteRef, type Person, type RichOptions } from './editorKit';
 import { noteLinkGuids } from '../core/content';
 import { personLabel } from '../core/comments';
-import { mentionApi } from '../db/server';
+import { commentApi, mentionApi } from '../db/server';
+import { ReactionButton, useQuoteReactions } from './reactions';
 import { Link2, Lock, PanelTop } from 'lucide-react';
 import { printNote } from './printNote';
 import { NOTE_CMD } from '../desktop/menu';
@@ -232,6 +233,13 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
   const me = getSession()?.user.id ?? null;
   const [comments, setComments] = useState<null | { text: string | null; key: number }>(null);
   const cm = useComments(me, note.guid, !!me && note.usn > 0, { mine: true, live: !!comments || !!share?.isShared(note.guid) });
+  // 이모지 반응 (본문 글에) — 댓글과 같은 서버 목록
+  const react = async (emoji: string, quote: string | null) => {
+    if (!me) return;
+    if (note.usn === 0) { toast('이 노트가 서버에 올라간 뒤에 반응을 달 수 있습니다. 동기화를 기다려 주세요.'); return; }
+    if (!quote) { toast('반응을 달 글을 먼저 골라 주세요.'); return; }
+    try { await commentApi.react(me, note.guid, emoji, { quote }); await cm.reload(); } catch (e) { toast(e instanceof Error ? e.message : String(e)); }
+  };
   const aiRef = useRef({ enabled: false, open: openAi });
   aiRef.current = { enabled: ai.on.edit && !readOnly, open: openAi };
   const [recording, setRecording] = useState(false);
@@ -375,6 +383,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
   });
   const editorRef = useRef<TEditor | null>(null);
   editorRef.current = editor;
+  useQuoteReactions(editor, cm.data?.reactions, (q, e) => void react(e, q));
   useEffect(() => { if (editor && editor.isEditable !== canEdit) editor.setEditable(canEdit); }, [editor, canEdit]);
   // 편집기 밖(새로 만들기 메뉴·목록 오른쪽 클릭)에서 고른 동작을 이 노트가 열리면 실행
   const intentRef = useRef<(k: NoteIntent) => void>(() => {});
@@ -840,7 +849,13 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
           <HeadingMenu editor={editor} onToggle={() => void insertToggle(editor)} />
           <TB label="링크" active={editor.isActive('link')} onClick={setLink}><LinkIcon size={15} /></TB>
           {editor.isActive('link') && <TB label="링크를 카드로" onClick={() => void cardFromLink()}><PanelTop size={15} /></TB>}
-          {me && (<><Sep /><TB label="댓글" onClick={() => { setAiPanel(null); setComments({ text: selectedQuote(editor), key: Date.now() }); }}><MessageSquarePlus size={15} /></TB></>)}
+          {me && (
+            <>
+              <Sep />
+              <TB label="댓글" onClick={() => { setAiPanel(null); setComments({ text: selectedQuote(editor), key: Date.now() }); }}><MessageSquarePlus size={15} /></TB>
+              <ReactionButton label="반응" capture={() => selectedQuote(editor)} onPick={(e, q) => void react(e, q)} />
+            </>
+          )}
           <Sep />
           <TB label="위 첨자" active={editor.isActive('superscript')} onClick={() => editor.chain().focus().toggleSuperscript().run()}><SupIcon size={15} /></TB>
           <TB label="아래 첨자" active={editor.isActive('subscript')} onClick={() => editor.chain().focus().toggleSubscript().run()}><SubIcon size={15} /></TB>

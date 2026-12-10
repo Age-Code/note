@@ -1,11 +1,12 @@
 /** 화면들이 같이 쓰는 조각: 머리줄, 아이콘 버튼, 노트 목록, 떠 있는 새 노트 버튼, 빈 화면, 로고 */
 import { tagColorHex } from '@core/tagColors';
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import Svg, { Path, Rect } from 'react-native-svg';
-import { Bell, CheckSquare, ChevronLeft, Image as ImageIcon, Paperclip, Plus, Star } from 'lucide-react-native';
+import { Bell, CheckCircle2, CheckSquare, ChevronLeft, Circle, Image as ImageIcon, Paperclip, Plus, Star } from 'lucide-react-native';
+import { MultiBar } from './MultiBar';
 import type { Note } from '@core/types';
 import { dateLabel } from '@core/tasks';
 import { useTheme } from '../lib/theme';
@@ -116,7 +117,7 @@ export function Fab({ onPress, bottom = 20 }: { onPress(): void; bottom?: number
 /** 태그 색 칩 배경 (반투명) */
 export const tagChipColor = (c: string | null | undefined) => { const h = tagColorHex(c); return h ? `${h}40` : undefined; };
 
-function NoteRow({ note, showNotebook, trash, onPress }: { note: Note; showNotebook?: boolean; trash?: boolean; onPress(): void }) {
+function NoteRow({ note, showNotebook, trash, onPress, onLongPress, checked }: { note: Note; showNotebook?: boolean; trash?: boolean; onPress(): void; onLongPress?(): void; checked?: boolean }) {
   const t = useTheme();
   const nb = showNotebook ? get('notebook', note.notebookGuid) : undefined;
   const tags = note.tagGuids.map((g) => get('tag', g)).filter((x) => !!x);
@@ -124,8 +125,10 @@ function NoteRow({ note, showNotebook, trash, onPress }: { note: Note; showNoteb
   const others = (note.resources ?? []).length - images;
   const snippet = note.contentText.replace(/\s+/g, ' ').trim();
   return (
-    <Pressable onPress={onPress} style={({ pressed }) => [s.row, { backgroundColor: pressed ? t.surface : t.panel, borderBottomColor: t.line }]} accessibilityRole="button">
+    <Pressable onPress={onPress} onLongPress={onLongPress} style={({ pressed }) => [s.row, { backgroundColor: pressed || checked ? t.surface : t.panel, borderBottomColor: t.line }]}
+      accessibilityRole={checked === undefined ? 'button' : 'checkbox'} accessibilityState={checked === undefined ? undefined : { checked }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+        {checked !== undefined ? (checked ? <CheckCircle2 size={20} color={t.primary} /> : <Circle size={20} color={t.ink3} />) : null}
         <Text style={[s.rowTitle, { color: t.ink }]} numberOfLines={1}>{note.title || '제목 없음'}</Text>
         {isShortcut('note', note.guid) ? <Star size={14} color={t.primary} fill={t.primary} /> : null}
       </View>
@@ -178,18 +181,33 @@ export function NoteList({ notes, showNotebook, trash, header, empty, onPress, b
   bottomPad?: number;
 }) {
   const t = useTheme();
+  // 길게 누르면 여러 노트 고르기 (휴지통·고르기 동작을 따로 받는 목록은 빼고)
+  const [picked, setPicked] = useState<string[] | null>(null);
+  const canPick = !trash && !onPress;
+  const live = new Set(notes.map((n) => n.guid));
+  useEffect(() => { setPicked((p) => (p ? p.filter((g) => live.has(g)) : p)); }, [notes]);
+  const toggle = (g: string) => setPicked((p) => { const c = p ?? []; const next = c.includes(g) ? c.filter((x) => x !== g) : [...c, g]; return next.length ? next : null; });
   return (
-    <FlatList
-      data={notes}
-      keyExtractor={(n) => n.guid}
-      renderItem={({ item }) => <NoteRow note={item} showNotebook={showNotebook} trash={trash} onPress={() => (onPress ? onPress(item) : openNote(item.guid))} />}
-      ListHeaderComponent={header ? <>{header}</> : undefined}
-      ListEmptyComponent={empty ? <>{empty}</> : undefined}
-      contentContainerStyle={{ paddingBottom: bottomPad }}
-      style={{ backgroundColor: t.panel }}
-      keyboardShouldPersistTaps="handled"
-      keyboardDismissMode="on-drag"
-    />
+    <View style={{ flex: 1 }}>
+      <FlatList
+        data={notes}
+        keyExtractor={(n) => n.guid}
+        extraData={picked}
+        renderItem={({ item }) => (
+          <NoteRow note={item} showNotebook={showNotebook} trash={trash}
+            checked={picked ? picked.includes(item.guid) : undefined}
+            onLongPress={canPick ? () => toggle(item.guid) : undefined}
+            onPress={() => (picked ? toggle(item.guid) : onPress ? onPress(item) : openNote(item.guid))} />
+        )}
+        ListHeaderComponent={header ? <>{header}</> : undefined}
+        ListEmptyComponent={empty ? <>{empty}</> : undefined}
+        contentContainerStyle={{ paddingBottom: picked ? 140 : bottomPad }}
+        style={{ backgroundColor: t.panel }}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+      />
+      {picked && <MultiBar picked={picked} onDone={() => setPicked(null)} />}
+    </View>
   );
 }
 

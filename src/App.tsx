@@ -4,6 +4,8 @@ import { ArrowLeft, Loader2, Menu as MenuIcon, Plus, Sparkles } from 'lucide-rea
 import { useAi } from './ui/ai/AiContext';
 import { Sidebar, SidebarRail, importEnexFiles } from './ui/Sidebar';
 import { NoteList, useVisibleNotes } from './ui/NoteList';
+import { MultiNotesPane } from './ui/MultiNotesPane';
+import { useMultiSelect } from './ui/multiSelect';
 import { SearchDialog } from './ui/SearchDialog';
 import { useNoteLayout } from './ui/noteLayout';
 import { NotebooksPane, TagsPane } from './ui/OrgPanes';
@@ -263,6 +265,7 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
   const [tabs, setTabs] = useState<TabsState>(() => (isDesktop ? parseTabs(load('tabs', null)) : initialTabs(load<StartView>('startView', 'home'), load('lastView', null))));
   useEffect(() => { if (isDesktop) localStorage.setItem('sn.tabs', JSON.stringify(tabs)); }, [tabs]);
   const { view, selected } = activeTab(tabs);
+  const multi = useMultiSelect();
   // '마지막으로 본 화면'에서 시작할 때 쓰도록 지금 화면을 적어 둔다
   useEffect(() => { try { localStorage.setItem('sn.lastView', JSON.stringify(view)); } catch { /* 저장 못 해도 괜찮다 */ } }, [view]);
   const setViewRaw = (v: View) => setTabs((s) => updateActive(s, { view: v }));
@@ -819,7 +822,7 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
           )}
           {(!narrow || selected) && (
             <div className={`flex min-h-0 min-w-0 flex-1 overflow-hidden bg-editor ${narrow ? '' : mode === 'top' ? 'mx-1.5 mb-1.5 mt-1 rounded-lg border border-line/70 shadow-pop' : 'my-1.5 ml-2 mr-1.5 rounded-lg border border-line/70 shadow-pop'}`}>
-              {selected ? <NoteEditor guid={selected} focusTitle={selected === freshGuid} onClosed={() => setSelected(null)} share={share} desktop={isDesktop ? { openInNewTab: openNoteInNewTab, openInWindow: openSelectedInWindow } : undefined} /> : view.type === 'trash' ? null : <Empty onNewNote={newNote} />}
+              {multi.length > 1 && !narrow ? <MultiNotesPane guids={multi} onOpen={setSelected} /> : selected ? <NoteEditor guid={selected} focusTitle={selected === freshGuid} onClosed={() => setSelected(null)} share={share} desktop={isDesktop ? { openInNewTab: openNoteInNewTab, openInWindow: openSelectedInWindow } : undefined} /> : view.type === 'trash' ? null : <Empty onNewNote={newNote} />}
             </div>
           )}
         </main>

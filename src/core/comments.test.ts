@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findQuote, openCount, quoteOf, textBlock, threads, type NoteComment } from './comments';
+import { commentReactions, findQuote, openCount, quoteOf, quoteReactions, textBlock, threads, type NoteComment, type NoteReaction } from './comments';
 
 const c = (id: string, created: number, extra: Partial<NoteComment> = {}): NoteComment => ({
   id, parentId: null, authorEmail: 'a@x', mine: true, quote: null, body: id, created, updated: created, resolved: false, resolvedBy: null, ...extra,
@@ -30,5 +30,20 @@ describe('comments', () => {
     // 문단 둘에 걸친 글은 앞부분으로
     expect(findQuote([b1, b2], '제주 3박 일정 숙소 예약')).toEqual({ from: 10, to: 19 });
     expect(findQuote([b1, b2], '없는 글')).toBeNull();
+  });
+
+  it('groups reactions by place and emoji', () => {
+    const r = (id: string, emoji: string, at: { quote?: string; commentId?: string }, mine = false, created = 1): NoteReaction => ({
+      id, emoji, quote: at.quote ?? null, commentId: at.commentId ?? null, authorEmail: `${id}@x`, mine, created,
+    });
+    const list = [r('a', '👍', { quote: '제주' }, false, 1), r('b', '🎉', { quote: '제주' }, true, 2), r('c', '👍', { quote: '제주' }, true, 3), r('d', '❤️', { commentId: 'k' })];
+    const q = quoteReactions(list);
+    expect(q).toHaveLength(1);
+    expect(q[0].chips).toEqual([
+      { emoji: '👍', count: 2, mine: true, people: ['a@x', 'c@x'] },
+      { emoji: '🎉', count: 1, mine: true, people: ['b@x'] },
+    ]);
+    expect(commentReactions(list, 'k').map((c) => c.emoji)).toEqual(['❤️']);
+    expect(quoteReactions(undefined)).toEqual([]);
   });
 });

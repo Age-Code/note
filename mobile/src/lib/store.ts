@@ -10,6 +10,7 @@ import type { CalEvent, EntityKind, Guid, Note, Notebook, NoteTemplate, Pref, Sa
 import { DAILY_SOURCE, PREF_GUIDS, builtinById, dailySettings, dayStart, findDaily, instantiate, isBuiltin, makePref, type PrefKey } from '@core/templates';
 import { completionPatch, makeEvent, makeTask, normalizeEvent, normalizeTask, stripSync } from '@core/tasks';
 import { newGuid } from '@core/id';
+import { mergedContent, type MergeOptions } from '@core/merge';
 import { EMPTY_DOC, summarize } from '@core/content';
 import { assertUniqueName, normalizeNoteTitle, validateName, validateTagName, ValidationError } from '@core/validate';
 import { LIMITS } from '@core/limits';
@@ -397,8 +398,31 @@ export function saveSearch(name: string, query: string): SavedSearch {
   if (all('search').length >= LIMITS.USER_SAVED_SEARCHES_MAX) throw new ValidationError('저장된 검색은 100개까지입니다.');
   const s: SavedSearch = { guid: newGuid(), name: n, query: query.slice(0, LIMITS.SEARCH_QUERY_MAX), usn: 0, dirty: true };
   put('search', s);
+  // 저장한 검색은 바로가기에 둔다 (Evernote 'Save search', 웹 saveSearchToShortcuts와 같음)
+  const sc = getShortcuts();
+  if (sc.length < LIMITS.SHORTCUTS_MAX) setMeta('shortcuts', [...sc, { kind: 'search', id: s.guid }]);
   changed();
   return s;
+}
+
+/** 노트 합치기 (웹 repo.mergeNotes와 같음): 첫 노트에 차례로 붙이고 나머지는 휴지통, 작업은 첫 노트로 */
+export function mergeNotes(guids: Guid[], opts: MergeOptions = {}): Note | undefined {
+  const notes = guids.map((g) => get('note', g)).filter((n): n is Note => !!n && n.active);
+  if (notes.length < 2) return notes[0];
+  const { content, tagGuids } = mergedContent(notes, opts);
+  const sum = summarize(content);
+  if (sum.contentLength > LIMITS.NOTE_CONTENT_MAX) throw new ValidationError('합친 노트가 너무 깁니다.');
+  const first = notes[0];
+  if (opts.keepOriginals) return createNote(first.notebookGuid, { title: first.title, content, tagGuids, attributes: { ...first.attributes, pinned: undefined } });
+  kv.batch(() => {
+    patch('note', first.guid, { content, ...sum, tagGuids, updated: now(), dirty: true });
+    for (const n of notes.slice(1)) {
+      for (const t of all('task').filter((x) => x.noteGuid === n.guid)) patch('task', t.guid, { noteGuid: first.guid, updated: now(), dirty: true });
+      patch('note', n.guid, { active: false, deleted: now(), dirty: true });
+    }
+  });
+  changed();
+  return get('note', first.guid);
 }
 
 export function deleteSearch(guid: Guid) {

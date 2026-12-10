@@ -34,6 +34,32 @@ describe('로컬 저장소', () => {
     expect(await db.tags.count()).toBe(1);
   });
 
+  it('노트 합치기: 첫 노트에 차례로 붙이고 나머지는 휴지통, 작업·태그도 모은다', async () => {
+    const p = (t: string) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: t }] }] });
+    const a = await repo.createNote(undefined, { title: 'A', content: p('하나') });
+    const b = await repo.createNote(undefined, { title: 'B', content: p('둘') });
+    await repo.addTagToNote(b.guid, '여행');
+    const t = await repo.createTask({ title: '할 일', noteGuid: b.guid });
+    const m = await repo.mergeNotes([a.guid, b.guid], { titles: true });
+    expect(m!.guid).toBe(a.guid);
+    const types = (m!.content as { content: { type: string }[] }).content.map((x) => x.type);
+    expect(types).toEqual(['heading', 'paragraph', 'horizontalRule', 'heading', 'paragraph']);
+    expect(m!.contentText).toContain('둘');
+    expect(m!.tagGuids).toHaveLength(1);
+    expect((await db.notes.get(b.guid))!.active).toBe(false);
+    expect((await db.tasks.get(t.guid))!.noteGuid).toBe(a.guid);
+    // 원본 남기기: 새 노트
+    const c = await repo.createNote(undefined, { title: 'C', content: p('셋') });
+    const n = await repo.mergeNotes([a.guid, c.guid], { keepOriginals: true, dividers: false });
+    expect(n!.guid).not.toBe(a.guid);
+    expect((await db.notes.get(c.guid))!.active).toBe(true);
+  });
+
+  it('검색 저장은 바로가기에 들어간다', async () => {
+    const s = await repo.saveSearchToShortcuts('여행', 'tag:여행');
+    expect(await repo.getShortcuts()).toEqual([{ kind: 'search', id: s.guid }]);
+  });
+
   it('휴지통 → 복원 → 영구 삭제', async () => {
     const n = await repo.createNote();
     await repo.trashNote(n.guid);

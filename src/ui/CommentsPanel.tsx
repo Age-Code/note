@@ -7,7 +7,8 @@ import type { Editor } from '@tiptap/react';
 import { Check, MessageSquare, MoreHorizontal, RotateCcw, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ApiError } from '../core/api';
-import { findQuote, MAX_COMMENT, openCount, quoteOf, textBlock, threads, type CommentList, type CommentThread, type NoteComment, type TextBlock } from '../core/comments';
+import { commentReactions, findQuote, MAX_COMMENT, openCount, quoteOf, quoteReactions, textBlock, threads, type CommentList, type CommentThread, type NoteComment, type NoteReaction, type TextBlock } from '../core/comments';
+import { ReactionButton, ReactionChips } from './reactions';
 import { commentApi, openLive } from '../db/server';
 import { useDialogs } from './dialogs';
 import { Menu } from './Menu';
@@ -69,7 +70,7 @@ export function selectedQuote(editor: Editor): string | null {
   return sel && !sel.isCollapsed && editor.view.dom.contains(sel.anchorNode) ? quoteOf(sel.toString()) : null;
 }
 
-function blocksOf(editor: Editor): TextBlock[] {
+export function blocksOf(editor: Pick<Editor, 'state'>): TextBlock[] {
   const out: TextBlock[] = [];
   editor.state.doc.descendants((node, pos) => {
     if (!node.isTextblock) return true;
@@ -192,9 +193,23 @@ export function CommentsPanel({
             {data && list.length === 0 && (
               <div className="p-4 text-[13px] text-ink-3">{resolved.length ? '열린 대화가 없습니다.' : '아직 댓글이 없습니다.'}</div>
             )}
+            {data && quoteReactions(data.reactions).length > 0 && (
+              <div className="border-b border-line px-4 py-3" aria-label="글에 단 반응">
+                <div className="mb-1 text-[12px] font-medium text-ink-2">글에 단 반응</div>
+                {quoteReactions(data.reactions).map((g) => (
+                  <div key={g.quote} className="mb-2 last:mb-0">
+                    <button onClick={() => show(g.quote)} title="본문에서 보기" className="block w-full rounded-md border-l-2 border-line bg-surface px-2 py-1 text-left text-[12px] text-ink-2 hover:text-ink">
+                      <span className="line-clamp-1">{g.quote}</span>
+                    </button>
+                    <ReactionChips chips={g.chips} onToggle={(e) => void run(() => commentApi.react(owner, guid, e, { quote: g.quote }))} onAdd={(e) => void run(() => commentApi.react(owner, guid, e, { quote: g.quote }))} />
+                  </div>
+                ))}
+              </div>
+            )}
             {data && list.map((t) => (
               <Thread
                 key={t.top.id}
+                reactions={data.reactions ?? []}
                 t={t}
                 owner={owner}
                 guid={guid}
@@ -214,9 +229,10 @@ export function CommentsPanel({
 }
 
 function Thread({
-  t, owner, guid, canResolve, isOwner, busy, run, confirm, onQuote,
+  t, reactions, owner, guid, canResolve, isOwner, busy, run, confirm, onQuote,
 }: {
   t: CommentThread;
+  reactions: NoteReaction[];
   owner: string;
   guid: string;
   canResolve: boolean;
@@ -240,7 +256,7 @@ function Thread({
           <span className="line-clamp-2">{top.quote}</span>
         </button>
       )}
-      <Item c={top} owner={owner} guid={guid} isOwner={isOwner} run={run} confirm={confirm} first
+      <Item c={top} reactions={reactions} owner={owner} guid={guid} isOwner={isOwner} run={run} confirm={confirm} first
         extra={canResolve && (
           <button
             disabled={busy}
@@ -253,7 +269,7 @@ function Thread({
           </button>
         )}
       />
-      {t.replies.map((r) => <Item key={r.id} c={r} owner={owner} guid={guid} isOwner={isOwner} run={run} confirm={confirm} />)}
+      {t.replies.map((r) => <Item key={r.id} c={r} reactions={reactions} owner={owner} guid={guid} isOwner={isOwner} run={run} confirm={confirm} />)}
       {top.resolved && <div className="mt-1 text-[12px] text-ink-3">해결됨{top.resolvedBy ? ` · ${top.resolvedBy}` : ''}</div>}
       {reply === null ? (
         <button onClick={() => setReply('')} className="mt-1.5 text-[12px] font-medium text-ink-2 hover:text-primary">답글</button>
@@ -284,9 +300,10 @@ function Thread({
 }
 
 function Item({
-  c, owner, guid, isOwner, run, confirm, first, extra,
+  c, reactions, owner, guid, isOwner, run, confirm, first, extra,
 }: {
   c: NoteComment;
+  reactions: NoteReaction[];
   owner: string;
   guid: string;
   isOwner: boolean;
@@ -322,13 +339,17 @@ function Item({
           {relTime(c.created)}{c.updated > c.created + 1000 && !first ? ' · 고침' : ''}
         </span>
         <span className="flex-1" />
+        <span className="text-ink-2"><ReactionButton label="반응 추가" size={14} onPick={(e) => void run(() => commentApi.react(owner, guid, e, { commentId: c.id }))} /></span>
         {extra}
         {menu.length > 0 && (
           <Menu items={menu} label="댓글 메뉴" trigger={<MoreHorizontal size={14} />} />
         )}
       </div>
       {edit === null ? (
-        <div className="mt-0.5 whitespace-pre-wrap break-words text-[13px] leading-5 text-ink">{c.body}</div>
+        <>
+          <div className="mt-0.5 whitespace-pre-wrap break-words text-[13px] leading-5 text-ink">{c.body}</div>
+          <ReactionChips chips={commentReactions(reactions, c.id)} onToggle={(e) => void run(() => commentApi.react(owner, guid, e, { commentId: c.id }))} />
+        </>
       ) : (
         <div className="mt-1">
           <textarea

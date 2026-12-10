@@ -20,11 +20,54 @@ export interface NoteComment {
   resolvedBy: string | null;
 }
 
+/** 이모지 반응 — 본문 글(quote)이나 댓글(commentId)에 단다 (Evernote 떠 있는 툴바 'Reaction') */
+export interface NoteReaction {
+  id: string;
+  commentId: string | null;
+  quote: string | null;
+  emoji: string;
+  authorEmail: string;
+  mine: boolean;
+  created: number;
+}
+
 export interface CommentList {
   role: 'owner' | 'full' | 'modify' | 'read';
   canResolve: boolean;
   comments: NoteComment[];
+  /** 예전 서버는 없을 수 있다 */
+  reactions?: NoteReaction[];
 }
+
+/** 같은 곳에 단 같은 이모지를 묶은 것 (칩 하나) */
+export interface ReactionChip {
+  emoji: string;
+  count: number;
+  mine: boolean;
+  people: string[];
+}
+
+/** 한 곳(글 또는 댓글)의 반응을 이모지별로 묶는다. 먼저 달린 이모지가 앞 */
+export function reactionChips(list: NoteReaction[]): ReactionChip[] {
+  const by = new Map<string, ReactionChip>();
+  for (const r of [...list].sort((a, b) => a.created - b.created)) {
+    const c = by.get(r.emoji) ?? { emoji: r.emoji, count: 0, mine: false, people: [] };
+    c.count++;
+    c.mine ||= r.mine;
+    c.people.push(r.authorEmail);
+    by.set(r.emoji, c);
+  }
+  return [...by.values()];
+}
+
+/** 본문 글에 단 반응을 글(quote)별로 묶는다. 처음 반응이 달린 순서 */
+export function quoteReactions(list: NoteReaction[] = []): { quote: string; chips: ReactionChip[] }[] {
+  const by = new Map<string, NoteReaction[]>();
+  for (const r of list) if (!r.commentId && r.quote) by.set(r.quote, [...(by.get(r.quote) ?? []), r]);
+  return [...by.entries()].map(([quote, rs]) => ({ quote, chips: reactionChips(rs) }));
+}
+
+export const commentReactions = (list: NoteReaction[] = [], id: string) => reactionChips(list.filter((r) => r.commentId === id));
 
 export interface CommentThread {
   top: NoteComment;
@@ -53,6 +96,10 @@ export class CommentApi {
   }
   async remove(owner: string, guid: Guid, id: string): Promise<void> {
     await this.http('DELETE', `${this.base(owner, guid)}/${seg(id)}`);
+  }
+  /** 반응 켜고 끄기 (같은 이모지를 다시 누르면 지운다) */
+  async react(owner: string, guid: Guid, emoji: string, at: { quote: string } | { commentId: string }): Promise<{ on: boolean }> {
+    return (await this.http('POST', `/api/notes/${seg(owner)}/${seg(guid)}/reactions`, { emoji, ...at })) as { on: boolean };
   }
 }
 

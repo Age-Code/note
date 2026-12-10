@@ -172,7 +172,7 @@ function FilterPanel({ anchor, onClose }: { anchor: HTMLElement | null; onClose(
 export function NoteFilterBar() {
   const { filter } = useListPrefs();
   const org = useOrg();
-  const { prompt } = useDialogs();
+  const { prompt, toast } = useDialogs();
   const safe = useSafe();
   if (!filterCount(filter)) return null;
   const set = (p: Partial<NoteFilter>) => setListPrefs({ filter: { ...filter, ...p } });
@@ -195,7 +195,7 @@ export function NoteFilterBar() {
       ))}
       <button onClick={() => setListPrefs({ filter: EMPTY_FILTER })} className="ml-1 text-[12px] text-ink-2 hover:text-ink">지우기</button>
       {q && (
-        <button onClick={async () => { const n = await prompt({ title: '검색 저장', label: '이름', initial: chips.map((c) => c.text).join(', ') }); if (n) await safe(() => repo.saveSearch(n, q)); }}
+        <button onClick={async () => { const n = await prompt({ title: '검색 저장', label: '이름', initial: chips.map((c) => c.text).join(', ') }); if (n && (await safe(() => repo.saveSearchToShortcuts(n, q)))) toast(`'${n}' 검색을 바로가기에 저장했습니다`); }}
           className="ml-auto text-[12px] text-link hover:underline">검색으로 저장</button>
       )}
     </div>
