@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, Loader2, Menu as MenuIcon, Plus, Sparkles } from 'lucide-react';
 import { useAi } from './ui/ai/AiContext';
 import { Sidebar, SidebarRail, importEnexFiles } from './ui/Sidebar';
@@ -13,6 +13,7 @@ import Dexie from 'dexie';
 import { startFolderSync } from './desktop/folderSync';
 import { folderSyncDeps, folderSyncMessage } from './desktop/FolderSyncPane';
 import { DEFAULT_DB, activateAccount, addingAccount, beginAddAccount, cancelAddAccount, forgetAccount, listAccounts, otherAccounts, rememberAccount, settleLogin, type SavedAccount } from './db/accounts';
+import { LoadBoundary } from './ui/LoadBoundary';
 import { DialogProvider, useDialogs, useSafe } from './ui/dialogs';
 import { AuthScreen } from './ui/AuthScreen';
 import type { Account } from './ui/Account';
@@ -128,7 +129,7 @@ function PublicPage({ token }: { token: string }) {
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
-  return <Suspense fallback={<PaneLoading />}><PublicNotePage api={shareApi} token={token} /></Suspense>;
+  return <LoadBoundary fallback={<PaneLoading />}><PublicNotePage api={shareApi} token={token} /></LoadBoundary>;
 }
 
 /** 웹 클리퍼가 연 주소의 노트(?note=guid). 모듈을 읽을 때 한 번만 꺼낸다 */
@@ -926,13 +927,13 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
           )}
           {(!narrow || selected) && (
             <div className={`flex min-h-0 min-w-0 flex-1 overflow-hidden bg-editor ${narrow ? '' : mode === 'top' ? 'mx-1.5 mb-1.5 mt-1 rounded-lg border border-line/70 shadow-pop' : 'my-1.5 ml-2 mr-1.5 rounded-lg border border-line/70 shadow-pop'}`}>
-              {multi.length > 1 && !narrow ? <Suspense fallback={<PaneLoading />}><MultiNotesPane guids={multi} onOpen={setSelected} /></Suspense> : selected ? <NoteEditor guid={selected} focusTitle={selected === freshGuid} onClosed={() => setSelected(null)} share={share} desktop={isDesktop ? { openInNewTab: openNoteInNewTab, openInWindow: openSelectedInWindow } : undefined} /> : view.type === 'trash' ? null : <Empty onNewNote={newNote} />}
+              {multi.length > 1 && !narrow ? <LoadBoundary fallback={<PaneLoading />}><MultiNotesPane guids={multi} onOpen={setSelected} /></LoadBoundary> : selected ? <NoteEditor guid={selected} focusTitle={selected === freshGuid} onClosed={() => setSelected(null)} share={share} desktop={isDesktop ? { openInNewTab: openNoteInNewTab, openInWindow: openSelectedInWindow } : undefined} /> : view.type === 'trash' ? null : <Empty onNewNote={newNote} />}
             </div>
           )}
         </main>
       ) : (
       <main className={`flex min-w-0 flex-1 overflow-hidden ${SPLIT.has(view.type) && !narrow ? '' : `bg-panel ${narrow ? '' : 'my-1.5 ml-2.5 mr-1.5 rounded-lg border border-line/70 shadow-pop'}`}`}>
-        <Suspense fallback={<PaneLoading />}>
+        <LoadBoundary fallback={<PaneLoading />} reset={view.type}>
           {view.type === 'space' && user ? (
             <SpacePane key={view.id} api={spacesApi} shareApi={shareApi} id={view.id} me={user.userId} myEmail={user.email} onOpenMine={openNote}
               onChanged={() => void refreshSpaces()} onGone={() => setView({ type: 'home' })} beforeAddNotebook={() => user.controller.syncNow().then(() => undefined)} />
@@ -962,16 +963,16 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
           ) : view.type === 'templates' ? (
             <TemplatesPane onUse={(id) => void newFromTemplate(id)} />
           ) : null}
-        </Suspense>
+        </LoadBoundary>
       </main>
       )}
-      <Suspense fallback={null}>
+      <LoadBoundary fallback={null}>
       {shortcutsOpen && !narrow && <ShortcutsPanel onClose={() => setShortcutsOpen(false)} onCustomize={() => { setShortcutsOpen(false); setPrefsOpen('keys'); }} />}
       {assistantOpen && user && !narrow && <AssistantPanel docked key={askText ?? ''} initial={askText} noteGuid={selected} onOpenNote={openNote} onClose={() => { setAssistantOpen(false); setAskText(undefined); }} />}
-      </Suspense>
+      </LoadBoundary>
     </div>
       {org.colorDialog}
-      <Suspense fallback={null}>
+      <LoadBoundary fallback={null}>
       {prefsOpen && <SettingsDialog initial={prefsOpen} email={user?.email ?? null} appearance={{ theme, system: followSystem, setSystem: setFollowSystem, setTheme: (t) => { setFollowSystem(false); if (t !== theme) flipTheme(); } }} onClose={() => setPrefsOpen(null)} />}
       {assistantOpen && user && narrow && <AssistantPanel key={askText ?? ''} initial={askText} noteGuid={selected} onOpenNote={openNote} onClose={() => { setAssistantOpen(false); setAskText(undefined); }} />}
       {quickSwitch && <QuickSwitch onClose={() => setQuickSwitch(false)} openNote={openNote} setView={setView} />}
@@ -1009,7 +1010,7 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
       {shareNbFor && user && (
         <ShareDialog kind="notebook" api={shareApi} owner={user.userId} guid={shareNbFor.guid} title={shareNbFor.name} onClose={() => { setShareNbFor(null); void refreshSharedNbs(); }} />
       )}
-      </Suspense>
+      </LoadBoundary>
     </div>
     </PlannerProvider>
     </AiProvider>

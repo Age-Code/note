@@ -1,6 +1,7 @@
 /*
  * 웹 앱 서비스 워커 — 브라우저 '앱 설치'(PWA)와 오프라인 시작용.
- * 빌드 때 vite.config.ts(pwaServiceWorker)가 맨 아래 __NOTE_SW__ 자리에 이번 빌드의 판 번호·파일 목록을 넣어 dist/sw.js로 낸다.
+ * 빌드 때 vite.config.ts(pwaServiceWorker)가 맨 앞 __NOTE_SW__에 이번 빌드의 판 번호·파일 목록을 넣어 dist/sw.js로 낸다.
+ * 설치 때 모든 .js·.css를 미리 받아 오프라인에서 처음 여는 화면(캘린더·설정 등 따로 받는 묶음)도 열린다.
  *
  * 원칙
  *  - 노트 데이터는 원래대로 IndexedDB + 동기화가 맡는다. /api·/mcp 요청은 절대 건드리지 않는다(가로채지 않음).
@@ -16,8 +17,19 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     (async () => {
       const cache = await caches.open(SHELL);
-      // 하나라도 못 받으면 설치를 실패시키지 않고(서버가 잠깐 바쁠 수 있음) 받은 것만 둔다
-      await Promise.all(BUILD.precache.map((url) => cache.add(new Request(url, { cache: 'reload' })).catch(() => {})));
+      const queue = [...BUILD.precache];
+      const one = async (url) => {
+        // 해시 파일은 이름이 같으면 내용도 같다: 지난 판 캐시에 있으면 다시 받지 않고 옮겨 담는다
+        if (url.startsWith('/assets/')) {
+          const old = await caches.match(url);
+          if (old) return cache.put(url, old);
+        }
+        return cache.add(new Request(url, { cache: 'reload' }));
+      };
+      // Pi가 한꺼번에 몰리지 않게 6개씩. 하나라도 못 받으면 설치를 실패시키지 않고(서버가 잠깐 바쁠 수 있음) 받은 것만 둔다
+      await Promise.all(Array.from({ length: 6 }, async () => {
+        while (queue.length) await one(queue.shift()).catch(() => {});
+      }));
       await self.skipWaiting();
     })(),
   );

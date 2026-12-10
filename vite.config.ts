@@ -52,7 +52,8 @@ function precompress(): Plugin {
 
 /**
  * 브라우저 '앱 설치'(PWA)용 서비스 워커(src/pwa/sw.js)를 dist/sw.js로 낸다. 이번 빌드의 판 번호와
- * 첫 화면에 필요한 파일(오프라인 시작용 미리 받기)·전체 해시 파일 목록(옛 캐시 정리용)을 넣는다.
+ * 미리 받을 파일(모든 .js·.css — 오프라인에서 처음 여는 화면도 열리게)·전체 해시 파일 목록(옛 캐시 정리용)을 넣는다.
+ * 글꼴(KaTeX 등)처럼 드물게 쓰는 것은 쓸 때 받아 둔다.
  * 데스크톱 앱(Tauri)은 자기 창에서 파일을 바로 읽으므로 만들지 않는다 (src/pwa/register.ts도 데스크톱에선 등록하지 않음).
  */
 function pwaServiceWorker(): Plugin {
@@ -61,21 +62,11 @@ function pwaServiceWorker(): Plugin {
     apply: 'build',
     generateBundle(_opts, bundle) {
       if (process.env.TAURI_ENV_PLATFORM) return;
-      const entry = new Set<string>();
-      const visit = (name: string) => {
-        const c = bundle[name];
-        if (!c || entry.has(name)) return;
-        entry.add(name);
-        if (c.type !== 'chunk') return;
-        c.imports.forEach(visit);
-        c.viteMetadata?.importedCss.forEach((f) => entry.add(f));
-      };
-      for (const [name, c] of Object.entries(bundle)) if (c.type === 'chunk' && c.isEntry) visit(name);
       const assets = Object.keys(bundle).filter((f) => f.startsWith('assets/')).sort();
       const pub = ['/index.html', '/manifest.webmanifest', '/logo.svg', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/maskable-192.png', '/icons/maskable-512.png', '/icons/apple-touch-icon.png'];
       const template = readFileSync(fileURLToPath(new URL('./src/pwa/sw.js', import.meta.url)), 'utf8');
       const version = createHash('sha256').update(assets.join('\n')).update(template).digest('hex').slice(0, 12);
-      const build = { version, precache: [...pub, ...[...entry].filter((f) => f.startsWith('assets/')).sort().map((f) => `/${f}`)], assets: assets.map((f) => `/${f}`) };
+      const build = { version, precache: [...pub, ...assets.filter((f) => /\.(js|css)$/.test(f)).map((f) => `/${f}`)], assets: assets.map((f) => `/${f}`) };
       this.emitFile({ type: 'asset', fileName: 'sw.js', source: `self.__NOTE_SW__ = ${JSON.stringify(build)};\n${template}` });
     },
   };
