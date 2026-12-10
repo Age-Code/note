@@ -10,7 +10,7 @@ import { BookOpen, CalendarDays, CheckCircle2, CornerDownLeft, FileText, Hash, H
 import { db } from '../db/db';
 import { matchNote, parseQuery } from '../core/search';
 import type { View } from './view';
-import { keyLabel } from '../desktop/platform';
+import { isDesktop, keyLabel } from '../desktop/platform';
 import { noteWebUrl } from './noteLink';
 
 export interface SearchDialogActions {
@@ -129,8 +129,8 @@ export function SearchDialog({ initial = '', actions, onClose, shared, newTab }:
   };
   const firstHit = rows.findIndex((r) => r.key !== 'ask' && r.key !== 'new');
   return createPortal(
-    <div className="fixed inset-0 z-[75] flex justify-center bg-black/40 px-4 pt-[19vh]" role="dialog" aria-label={newTab ? '새 탭에서 열기' : '검색'} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="flex h-[660px] max-h-[76vh] w-full max-w-[900px] flex-col overflow-hidden rounded-xl bg-editor shadow-pop ring-1 ring-line">
+    <div className={`fixed inset-0 z-[75] flex justify-center px-4 ${isDesktop ? 'bg-black/40 pt-[19vh]' : 'bg-black/30 pt-[13vh] backdrop-blur-[3px]'}`} role="dialog" aria-label={newTab ? '새 탭에서 열기' : '검색'} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className={`flex max-h-[76vh] w-full flex-col ${isDesktop ? 'h-[660px] max-w-[900px]' : 'h-[540px] max-w-[735px]'} overflow-hidden rounded-xl bg-editor shadow-pop ring-1 ring-line`}>
         <form className="flex h-[46px] shrink-0 items-center gap-2.5 border-b border-line px-4" onSubmit={(e) => { e.preventDefault(); if (term) close(() => { rememberSearch(term); actions.search(term); }); }}>
           <Search size={14} className="text-ink-2" />
           <input ref={input} value={q} onChange={(e) => setQ(e.target.value)} placeholder={newTab ? '새 탭에서 열기…' : '검색하거나 질문하기…'} aria-label={newTab ? '새 탭에서 열기' : '검색어'}
