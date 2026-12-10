@@ -129,10 +129,10 @@ export function SearchDialog({ initial = '', actions, onClose, shared, newTab }:
   };
   const firstHit = rows.findIndex((r) => r.key !== 'ask' && r.key !== 'new');
   return createPortal(
-    <div className={`fixed inset-0 z-[75] flex justify-center px-4 ${isDesktop ? 'bg-black/40 pt-[19vh]' : 'bg-black/30 pt-[13vh] backdrop-blur-[3px]'}`} role="dialog" aria-label={newTab ? '새 탭에서 열기' : '검색'} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={`flex max-h-[76vh] w-full flex-col ${isDesktop ? 'h-[660px] max-w-[900px]' : 'h-[540px] max-w-[735px]'} overflow-hidden rounded-xl bg-editor shadow-pop ring-1 ring-line`}>
-        <form className="flex h-[46px] shrink-0 items-center gap-2.5 border-b border-line px-4" onSubmit={(e) => { e.preventDefault(); if (term) close(() => { rememberSearch(term); actions.search(term); }); }}>
-          <Search size={14} className="text-ink-2" />
+    <div className={`fixed inset-0 z-[75] flex justify-center bg-black/40 px-4 ${isDesktop ? 'pt-[19vh]' : 'pt-[min(133px,13vh)]'}`} role="dialog" aria-label={newTab ? '새 탭에서 열기' : '검색'} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="flex h-[660px] max-h-[82vh] w-full max-w-[900px] flex-col overflow-hidden rounded-xl border border-line bg-editor shadow-modal">
+        <form className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-4" onSubmit={(e) => { e.preventDefault(); if (term) close(() => { rememberSearch(term); actions.search(term); }); }}>
+          <Search size={20} className="text-ink-3" />
           <input ref={input} value={q} onChange={(e) => setQ(e.target.value)} placeholder={newTab ? '새 탭에서 열기…' : '검색하거나 질문하기…'} aria-label={newTab ? '새 탭에서 열기' : '검색어'}
             onKeyDown={(e) => {
               if (e.nativeEvent.isComposing) return;
@@ -143,13 +143,13 @@ export function SearchDialog({ initial = '', actions, onClose, shared, newTab }:
               else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.code === 'KeyL' && rows[idx]?.note) { e.preventDefault(); copyLink(rows[idx].note!); }
               else if (e.key === 'Enter' && (idx > 0 || !term) && rows[idx]) { e.preventDefault(); rows[idx].run(); }
             }}
-            className="min-w-0 flex-1 bg-transparent text-[14px] text-ink outline-none placeholder:text-ink-3" />
+            className="min-w-0 flex-1 bg-transparent text-[18px] text-ink outline-none placeholder:text-ink-3" />
           {q && <button type="button" onClick={() => setQ('')} aria-label="검색어 지우기" className="rounded p-1 text-ink-2 hover:bg-surface"><X size={16} /></button>}
         </form>
-        {!term && (
-          <div className="flex shrink-0 flex-wrap gap-0.5 bg-surface/50 px-3 py-1" aria-label="범위">
+        {!term && !newTab && (
+          <div className="flex shrink-0 flex-wrap gap-1 bg-app px-3 py-0.5" aria-label="범위">
             {SCOPES.filter((s) => shared || s.view.type !== 'shared').map((s) => (
-              <button key={s.label} type="button" onClick={() => close(() => actions.setView(s.view))} className="flex h-6 items-center gap-1 rounded px-1.5 text-[12px] font-medium text-ink-2 hover:bg-surface hover:text-ink [&_svg]:h-3 [&_svg]:w-3">{s.icon}{s.label}</button>
+              <button key={s.label} type="button" onClick={() => close(() => actions.setView(s.view))} className="flex h-7 items-center gap-1 rounded px-2 text-[12px] font-medium text-ink-2 hover:bg-surface hover:text-ink [&_svg]:h-4 [&_svg]:w-4">{s.icon}{s.label}</button>
             ))}
           </div>
         )}
@@ -158,12 +158,12 @@ export function SearchDialog({ initial = '', actions, onClose, shared, newTab }:
             {term && firstHit < 0 && <div className="px-2 pb-1 pt-3 text-[12px] font-semibold text-ink-2">맞는 노트가 없어요 · Enter로 본문까지 검색</div>}
             {rows.map((r, i) => (
               <div key={r.key}>
-                {r.group && r.group !== rows[i - 1]?.group && <div className={`px-2 pb-1 text-[12px] font-semibold text-ink-2 ${i === 0 ? 'pt-1' : 'pt-4'}`}>{r.group}</div>}
+                {r.group && r.group !== rows[i - 1]?.group && <div className={`px-3 pb-1 text-[11px] font-medium text-ink-2 ${i === 0 ? 'pt-2' : 'pt-4'}`}>{r.group}</div>}
                 <button role="option" aria-selected={i === idx} onMouseEnter={() => setIdx(i)} onClick={r.run}
-                  className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left ${i === idx ? 'bg-surface' : ''}`}>
-                  <span className="shrink-0 text-ink-2 [&_svg]:h-[14px] [&_svg]:w-[14px]">{r.icon}</span>
-                  <span className="min-w-0 truncate text-[14px] font-medium text-ink">{r.title}</span>
-                  {r.sub && <span className="flex shrink-0 items-center gap-1 truncate text-[12px] text-ink-3"><BookOpen size={12} />{r.sub}</span>}
+                  className={`flex h-10 w-full items-center gap-2 rounded px-2 text-left ${i === idx ? 'bg-surface' : ''}`}>
+                  <span className="shrink-0 text-ink-2 [&_svg]:h-4 [&_svg]:w-4">{r.icon}</span>
+                  <span className="min-w-0 truncate text-[14px] text-ink-menu">{r.title}</span>
+                  {r.sub && <span className="flex shrink-0 items-center gap-1 truncate text-[13px] text-ink-3"><BookOpen size={13} />{r.sub}</span>}
                   {r.hint && <span className="ml-auto shrink-0 text-ink-2">{r.hint}</span>}
                 </button>
               </div>
@@ -171,7 +171,7 @@ export function SearchDialog({ initial = '', actions, onClose, shared, newTab }:
             {!term && rows.length === 0 && <div className="px-3 py-6 text-[13px] text-ink-3">최근 7일 동안 고친 노트가 없어요.</div>}
           </div>
           {term && smartRef.current.length > 0 && (
-            <aside className="w-[214px] shrink-0 overflow-y-auto py-2 pr-3" aria-label="스마트 결과">
+            <aside className="w-[260px] shrink-0 overflow-y-auto py-2 pr-3" aria-label="스마트 결과">
               <div className="flex items-center gap-1.5 px-1 pb-2 pt-1 text-[13px] font-semibold text-ink"><Sparkles size={14} className="text-ink-2" /> 스마트 결과</div>
               <div className="flex flex-col gap-1.5">
                 {smartRef.current.map((n) => (
@@ -185,8 +185,8 @@ export function SearchDialog({ initial = '', actions, onClose, shared, newTab }:
             </aside>
           )}
         </div>
-        <div className="flex h-[34px] shrink-0 items-center gap-4 border-t border-line px-4 text-[11px] text-ink-3">
-          <span>↑↓ 선택</span><span>↵ 열기</span><span>{keyLabel('⌘L', 'Ctrl+L')} 링크 복사</span><span>{keyLabel('⌘↵', 'Ctrl+↵')} 새 창에서 열기</span><span className="ml-auto">Esc 닫기</span>
+        <div className="flex h-[41px] shrink-0 items-center gap-4 border-t border-line px-4 text-[11px] text-ink-3">
+          <span>↑↓ 선택</span><span>↵ 열기{newTab ? ' (새 탭)' : ''}</span><span>{keyLabel('⌘L', 'Ctrl+L')} 링크 복사</span><span>{keyLabel('⌘↵', 'Ctrl+↵')} 새 창에서 열기</span><span className="ml-auto">Esc 닫기</span>
         </div>
       </div>
     </div>,

@@ -18,7 +18,7 @@ type Mode = 'day' | 'week' | 'month' | 'agenda';
 const MODE_LABEL: Record<Mode, string> = { day: '일', week: '주', month: '월', agenda: '목록' };
 const AGENDA_DAYS = 30;
 const WEEK = ['월', '화', '수', '목', '금', '토', '일'];
-const HOUR_PX = 48;
+const HOUR_PX = 80;
 const DAY = 86_400_000;
 
 /** 그 주 월요일 0시 */
@@ -138,8 +138,8 @@ export function CalendarPane() {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-[48px] shrink-0 items-center gap-2 border-b border-line px-5">
-          <h2 className="flex-1 truncate text-[15px] font-semibold text-ink" aria-live="polite">{title}</h2>
+        <header className="flex h-[48px] shrink-0 items-center gap-2 px-5">
+          <h2 className="flex-1 truncate text-[12px] font-medium text-ink-2" aria-live="polite">{title}</h2>
           <button onClick={() => setCursor(startOfDay(Date.now()))} className="h-7 rounded-md px-2.5 text-[13px] font-medium text-ink hover:bg-surface">오늘</button>
           <button onClick={() => step(-1)} aria-label="이전" className="flex h-7 w-7 items-center justify-center rounded-md text-ink-2 hover:bg-surface"><ChevronLeft size={17} /></button>
           <button onClick={() => step(1)} aria-label="다음" className="flex h-7 w-7 items-center justify-center rounded-md text-ink-2 hover:bg-surface"><ChevronRight size={17} /></button>
@@ -192,7 +192,7 @@ function MiniMonth({ cursor, now, onPick, marks }: { cursor: number; now: number
           const sel = d === startOfDay(cursor);
           return (
             <button key={d} onClick={() => onPick(d)} aria-label={`${dt.getMonth() + 1}월 ${dt.getDate()}일`} aria-current={d === today ? 'date' : undefined}
-              className={`relative mx-auto flex h-7 w-7 items-center justify-center rounded-full text-[12px] ${sel ? 'bg-accent font-semibold text-white' : d === today ? 'font-semibold text-accent ring-1 ring-accent' : inMonth ? 'text-ink hover:bg-surface' : 'text-ink-3 hover:bg-surface'}`}>
+              className={`relative mx-auto flex h-6 w-6 items-center justify-center rounded-md text-[12px] ${sel ? 'bg-accent font-semibold text-white' : d === today ? 'font-semibold text-accent ring-1 ring-accent' : inMonth ? 'text-ink hover:bg-surface' : 'text-ink-3 hover:bg-surface'}`}>
               {dt.getDate()}
               {marks.has(d) && !sel && <span className="absolute bottom-0.5 h-1 w-1 rounded-full bg-ink-3" aria-hidden />}
             </button>
@@ -262,7 +262,7 @@ function MonthView({ days, cursor, now, items, onDay, onNew }: { days: number[];
           const dt = new Date(d);
           return (
             <div key={d} onClick={() => onNew(d)} className="min-h-0 cursor-pointer overflow-hidden border-b border-r border-line p-1 hover:bg-surface/30">
-              <button onClick={(e) => { e.stopPropagation(); onDay(d); }} className={`mb-0.5 flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-[12px] ${d === today ? 'bg-accent font-semibold text-white' : dt.getMonth() === month ? 'text-ink hover:bg-surface' : 'text-ink-3 hover:bg-surface'}`}>
+              <button onClick={(e) => { e.stopPropagation(); onDay(d); }} className={`mb-0.5 flex h-6 min-w-6 items-center justify-center rounded-md px-1 text-[12px] ${d === today ? 'bg-accent font-semibold text-white' : dt.getMonth() === month ? 'text-ink hover:bg-surface' : 'text-ink-3 hover:bg-surface'}`}>
                 {dt.getDate() === 1 ? `${dt.getMonth() + 1}월 1일` : dt.getDate()}
               </button>
               <div className="flex flex-col gap-px">
@@ -333,7 +333,7 @@ function TimeGrid({ days, now, items, onNew, onDay }: { days: number[]; now: num
         <div className="relative flex" style={{ height: 24 * HOUR_PX }}>
           <div className="w-14 shrink-0">
             {Array.from({ length: 24 }, (_, h) => (
-              <div key={h} className="relative text-right text-[10px] text-ink-3" style={{ height: HOUR_PX }}>
+              <div key={h} className="relative text-right text-[11px] text-ink-3" style={{ height: HOUR_PX }}>
                 {h > 0 && <span className="absolute -top-1.5 right-2">{h < 12 ? `오전 ${h}시` : h === 12 ? '오후 12시' : `오후 ${h - 12}시`}</span>}
               </div>
             ))}
@@ -359,7 +359,7 @@ function DayColumn({ day, now, items, onNew }: { day: number; now: number; items
         onNew(day + half * 30 * 60_000);
       }}
     >
-      {Array.from({ length: 24 }, (_, h) => <div key={h} className="border-b border-line/60" style={{ height: HOUR_PX }} />)}
+      {Array.from({ length: 24 }, (_, h) => <div key={h} className="border-b border-line/30" style={{ height: HOUR_PX }} />)}
       {clipped.map(({ it, start, end }, i) => {
         const [col, n] = cols[i];
         const top = (minutes(start) / 60) * HOUR_PX;

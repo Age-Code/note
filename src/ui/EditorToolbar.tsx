@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Editor } from '@tiptap/react';
 import type { ComponentType } from 'react';
-import { ChevronDown, ChevronRight, PlusCircle, AtSign, Calendar, CalendarDays, CalendarPlus, ChevronsDownUp, CircleCheck, Clock, Code, FilePlus2, FileSymlink, Hash, Heading1, Heading2, Heading3, Heading4, Image as ImageIcon, Link2, List, ListChecks, ListOrdered, ListTree, MessageSquareQuote, Mic, Minus, Paperclip, PenLine, Pilcrow, Quote, SeparatorHorizontal, Sigma, SquareArrowOutUpRight, SquareCode, SquareSigma, Table, Workflow, AlignLeft, AlignCenter, AlignRight, AlignJustify, IndentIncrease, IndentDecrease, Strikethrough, Superscript, Subscript, RemoveFormatting, Eraser, Lock } from 'lucide-react';
+import { ChevronDown, ChevronRight, PlusCircle, Search, AtSign, Calendar, CalendarDays, CalendarPlus, ChevronsDownUp, CircleCheck, Clock, Code, FilePlus2, FileSymlink, Hash, Heading1, Heading2, Heading3, Heading4, Image as ImageIcon, Link2, List, ListChecks, ListOrdered, ListTree, MessageSquareQuote, Mic, Minus, Paperclip, PenLine, Pilcrow, Quote, SeparatorHorizontal, Sigma, SquareArrowOutUpRight, SquareCode, SquareSigma, Table, Workflow, AlignLeft, AlignCenter, AlignRight, AlignJustify, IndentIncrease, IndentDecrease, Strikethrough, Superscript, Subscript, RemoveFormatting, Eraser, Lock } from 'lucide-react';
 import { SLASH_SECTIONS, filterSlash, type SlashItem } from './slash';
 import { DEFAULT_FONT_SIZE, FONTS, FONT_SIZES } from './formatKit';
 import { Popover, indent } from './NoteTools';
@@ -34,17 +34,18 @@ function InsertList({ onRun, hide }: { onRun(item: SlashItem): void; hide?: (id:
   useEffect(() => setIdx(0), [q]);
   return (
     <div className="w-[316px]">
-      <div className="p-2">
-        <input ref={input} value={q} onChange={(e) => setQ(e.target.value)} placeholder="넣을 것 찾기…" aria-label="넣을 것 찾기"
+      <div className="relative p-2">
+        <Search size={18} className="pointer-events-none absolute left-5 top-1/2 -translate-y-1/2 text-ink-2" aria-hidden />
+        <input ref={input} value={q} onChange={(e) => setQ(e.target.value)} placeholder="넣을 항목 찾기…" aria-label="넣을 것 찾기"
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing) return;
             if (e.key === 'ArrowDown') { e.preventDefault(); setIdx((i) => Math.min(list.length - 1, i + 1)); }
             else if (e.key === 'ArrowUp') { e.preventDefault(); setIdx((i) => Math.max(0, i - 1)); }
             else if (e.key === 'Enter' && list[idx]) { e.preventDefault(); onRun(list[idx]); }
           }}
-          className="h-8 w-full rounded-md border border-line bg-editor px-2 text-[13px] text-ink outline-none focus:border-accent" />
+          className="h-[42px] w-full rounded-lg border border-accent bg-editor pl-10 pr-3 text-[14px] text-ink outline-none placeholder:text-ink-3" />
       </div>
-      <div className="max-h-[min(500px,65vh)] overflow-y-auto px-1.5 pb-2" role="listbox" aria-label="넣기">
+      <div className="max-h-[min(560px,65vh)] overflow-y-auto px-1.5 pb-2" role="listbox" aria-label="넣기">
         {list.length === 0 && <div className="px-2.5 py-2 text-[13px] text-ink-3">맞는 항목이 없어요.</div>}
         {SLASH_SECTIONS.map((sec) => {
           const items = list.filter((i) => i.section === sec);
@@ -55,7 +56,7 @@ function InsertList({ onRun, hide }: { onRun(item: SlashItem): void; hide?: (id:
               {items.map((it) => (
                 <button key={it.id} role="option" aria-selected={list[idx] === it} onMouseDown={(e) => e.preventDefault()} onClick={() => onRun(it)}
                   onMouseEnter={() => setIdx(list.indexOf(it))}
-                  className={`${row} ${list[idx] === it ? 'bg-surface' : ''}`}>{(() => { const I = INSERT_ICONS[it.id]; return <span className="flex w-4 justify-center text-ink-2" aria-hidden>{I ? <I size={16} /> : null}</span>; })()}{it.label}</button>
+                  className={`${row} ${list[idx] === it ? 'bg-surface' : ''}`}>{(() => { const I = INSERT_ICONS[it.id]; return <span className="flex w-5 justify-center text-ink-2" aria-hidden>{I ? <I size={18} /> : null}</span>; })()}{it.label}</button>
               ))}
             </div>
           );
@@ -141,27 +142,40 @@ export function SizeMenu({ editor }: { editor: Editor }) {
   );
 }
 
-/** AI ▾ — 고른 글(없으면 노트 전체)을 AI 편집 창으로 */
+/** AI ▾ — Evernote 'AI Edit': 요약 › · 어조 바꾸기 › · 맞춤법 고치기 · 글쓰기 돕기 › · 자연스럽게 · 번역 › · 초안 ›
+ * 하위 메뉴는 항목 오른쪽에 붙어 열린다 (마우스를 올리거나 누르면). */
 export function AiMenu({ open }: { open(a?: AiAction): void }) {
   const groups: [string, [string, AiAction][]][] = [
-    ['요약', [['요약하기', 'summary'], ['글머리 목록으로', 'bullets'], ['할 일 뽑기', 'actions']]],
-    ['어조 바꾸기', [['격식 있게', 'formal'], ['짧게', 'shorter'], ['길게', 'longer'], ['다시 쓰기', 'rewrite']]],
+    ['요약', [['짧게 요약', 'summary'], ['글머리표로', 'bullets'], ['할 일 뽑기', 'actions'], ['회의록으로', 'meeting']]],
+    ['어조 바꾸기', [['격식 있게', 'formal'], ['더 짧게', 'shorter'], ['더 길게', 'longer']]],
     ['맞춤법 고치기', [['맞춤법 고치기', 'fix']]],
-    ['글쓰기 돕기', [['이어 쓰기', 'continue'], ['표로 만들기', 'table'], ['메일 초안', 'email'], ['직접 지시', 'custom']]],
+    ['글쓰기 돕기', [['이어 쓰기', 'continue'], ['제목 짓기', 'title'], ['표로 정리', 'table']]],
+    ['자연스럽게 다듬기', [['자연스럽게 다듬기', 'rewrite']]],
     ['번역', [['영어로', 'translate_en'], ['한국어로', 'translate_ko']]],
+    ['초안 쓰기', [['이메일', 'email']]],
   ];
   const [sub, setSub] = useState<number | null>(null);
   return (
-    <MenuPop label="AI" width={220} trigger={<span className="flex items-center gap-0.5 px-1.5 text-[13px] font-medium text-primary">AI <ChevronDown size={11} /></span>}>
-      {(close) => groups.map(([g, acts], i) => acts.length === 1
-        ? <Item key={g} onClick={() => { close(); open(acts[0][1]); }}>{g}</Item>
-        : (
-          <div key={g}>
-            <Item onClick={() => setSub(sub === i ? null : i)}><span className="flex-1">{g}</span><ChevronRight size={13} className={sub === i ? 'rotate-90' : ''} /></Item>
-            {sub === i && <div className="pl-3">{acts.map(([n, a]) => <Item key={a} onClick={() => { close(); open(a); }}>{n}</Item>)}</div>}
-          </div>
-        ))}
-    </MenuPop>
+    <Popover label="AI" trigger={<span className="flex items-center gap-0.5 px-1.5 text-[13px] font-medium text-primary">AI <ChevronDown size={11} /></span>}>
+      {(close) => (
+        <div className="w-[220px] p-1.5" role="menu" aria-label="AI" onMouseLeave={() => setSub(null)}>
+          {groups.map(([g, acts], i) => acts.length === 1
+            ? <div key={g} onMouseEnter={() => setSub(null)}><Item onClick={() => { close(); open(acts[0][1]); }}>{g}</Item></div>
+            : (
+              <div key={g} className="relative" onMouseEnter={() => setSub(i)}>
+                <Item active={sub === i} onClick={() => setSub(sub === i ? null : i)}><span className="flex-1">{g}</span><ChevronRight size={15} /></Item>
+                {sub === i && (
+                  <div role="menu" aria-label={g} className="absolute left-full top-[-6px] z-10 ml-2 w-[180px] rounded-xl border border-line/70 bg-editor p-1.5 shadow-pop">
+                    {acts.map(([n, a]) => <Item key={a} onClick={() => { close(); open(a); }}>{n}</Item>)}
+                  </div>
+                )}
+              </div>
+            ))}
+          <Line />
+          <div onMouseEnter={() => setSub(null)}><Item onClick={() => { close(); open('custom'); }}>직접 시키기…</Item></div>
+        </div>
+      )}
+    </Popover>
   );
 }
 

@@ -5,7 +5,7 @@ import { canRecord } from './ai/Recorder';
 import { useAppSettings } from './Settings';
 import type { SidebarItem } from '../core/settings';
 import type { NoteIntent } from './noteIntent';
-import { Book, Boxes, BookOpen, Image as ImageIcon, Mic, PenLine, Sparkles, Sun, Tag, CalendarDays, CalendarPlus, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CirclePlus, FilePlus2, FileText, Hash, House, Layers, LayoutTemplate, ListPlus, MoreHorizontal, PanelLeftOpen, CircleX, CircleEllipsis, AudioLines, SlidersHorizontal, Trash2, Paperclip, Plus, Search, Star, Users, X } from 'lucide-react';
+import { Book, Boxes, BookOpen, Image as ImageIcon, Mic, PenLine, Sparkles, Sun, Tag, CalendarDays, CalendarPlus, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CirclePlus, FilePlus2, FileText, Hash, House, Layers, LayoutTemplate, ListPlus, MoreHorizontal, CircleX, CircleEllipsis, AudioLines, SlidersHorizontal, Trash2, Paperclip, Plus, Search, Star, Users, X, PanelLeftOpen } from 'lucide-react';
 import { importEnex } from '../db/enexIO';
 import { db } from '../db/db';
 import { repo } from '../db/repo';
@@ -269,7 +269,7 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
 
           {spaces && show('spaces') && (
             <div className="mt-2.5 flex flex-col gap-px">
-              <Group title="스페이스" icon={<Boxes size={16} />} onAdd={spaces.create} addLabel="새 스페이스">
+              <Group title="스페이스" icon={<Boxes size={16} />} onAdd={spaces.create} addLabel="새 스페이스" defaultOpen={false}>
                 {spaces.list.map((s) => <NavItem key={s.id} depth={1} label={s.name} active={isActive({ type: 'space', id: s.id })} onClick={() => setView({ type: 'space', id: s.id })} />)}
               </Group>
             </div>
@@ -307,8 +307,41 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
   );
 });
 
-/** 접힌 사이드바: 펼치기 · 새 노트 · 검색 */
-export function SidebarRail({ onExpand, onNewNote, onSearch, setView, view, shared }: { onExpand(): void; onNewNote(): void; onSearch(): void; setView(v: View): void; view?: View; /** 로그인했을 때만 '나와 공유됨' */ shared?: boolean }) {
+/**
+ * 접힌 사이드바 (Evernote: 폭 72 — 검색 원 · 새 노트 원 · 메뉴 아이콘들 · 아래 펼치기 손잡이).
+ * 1000px 이하 창에서는 저절로 이 모양이 된다.
+ */
+export function SidebarRail(props: { onExpand(): void; onNewNote(): void; onSearch(): void; setView(v: View): void; view?: View; /** 로그인했을 때만 '나와 공유됨' */ shared?: boolean }) {
+  if (isDesktop) return <DesktopRail {...props} />;
+  const { onExpand, onNewNote, onSearch, setView, view, shared } = props;
+  const items: [string, ReactNode, View][][] = [
+    [['홈', <House size={20} />, { type: 'home' }], ['노트', <FileText size={20} />, { type: 'all' }], ['작업', <CheckCircle2 size={20} />, { type: 'tasks' }], ['파일', <Paperclip size={20} />, { type: 'files' }], ['캘린더', <CalendarDays size={20} />, { type: 'calendar' }], ['템플릿', <LayoutTemplate size={20} />, { type: 'templates' }]],
+    [['노트북', <BookOpen size={20} />, { type: 'notebooks' }], ['태그', <Hash size={20} />, { type: 'tags' }], ...(shared ? [['나와 공유됨', <Users size={20} />, { type: 'shared' }] as [string, ReactNode, View]] : [])],
+    [['휴지통', <Trash2 size={20} />, { type: 'trash' }]],
+  ];
+  const on = (v: View) => !!view && (view.type === v.type || (v.type === 'all' && (view.type === 'notebook' || view.type === 'tag' || view.type === 'stack')));
+  return (
+    <aside className="relative flex w-[72px] shrink-0 flex-col items-center pt-6" aria-label="사이드바">
+      <button onClick={onSearch} title={`검색 (${keyLabel('⌘K', 'Ctrl+K')})`} aria-label="검색" className="flex h-10 w-10 items-center justify-center rounded-full bg-surface text-ink-2 hover:text-ink"><Search size={18} /></button>
+      <button onClick={onNewNote} title="새 노트" aria-label="새 노트" className="mt-5 flex h-10 w-10 items-center justify-center rounded-full bg-primary text-on-primary hover:brightness-105"><FilePlus2 size={18} /></button>
+      <nav className="mt-5 flex min-h-0 flex-1 flex-col items-center gap-px overflow-y-auto" aria-label="메뉴">
+        {items.map((g, gi) => (
+          <div key={gi} className={`flex flex-col gap-px ${gi ? 'mt-3' : ''}`}>
+            {g.map(([label, icon, v]) => (
+              <button key={label} onClick={() => setView(v)} title={label} aria-label={label} aria-current={on(v) ? 'page' : undefined}
+                className={`flex h-[30px] w-[52px] items-center justify-center rounded-md text-ink-2 hover:bg-surface hover:text-ink [&>svg]:h-5 [&>svg]:w-5 ${on(v) ? 'bg-surface text-ink' : ''}`}>{icon}</button>
+            ))}
+          </div>
+        ))}
+      </nav>
+      <button onClick={onExpand} title={`사이드바 펼치기 (${keyLabel('⌥⌘S', 'Ctrl+Alt+S')})`} aria-label="사이드바 펼치기"
+        className="mb-3 mt-2 flex h-[30px] w-5 items-center justify-center self-end rounded-md bg-surface text-ink-2 hover:text-ink"><ChevronRight size={14} /></button>
+    </aside>
+  );
+}
+
+/** 데스크톱 접힌 사이드바(데스크톱 캡처 기준 56px): 펼치기 · 새 노트 · 검색 */
+function DesktopRail({ onExpand, onNewNote, onSearch, setView, view, shared }: { onExpand(): void; onNewNote(): void; onSearch(): void; setView(v: View): void; view?: View; /** 로그인했을 때만 '나와 공유됨' */ shared?: boolean }) {
   // Evernote 좁은 창 레일과 같은 구성: 검색·새 노트(둥근) → 홈~템플릿 → 노트북·태그·공유 → 맨 아래 펼치기
   const item = (label: string, icon: ReactNode, v: View) => (
     <button key={label} onClick={() => setView(v)} title={label} aria-label={label} aria-current={view?.type === v.type ? 'page' : undefined}

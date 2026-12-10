@@ -10,7 +10,7 @@ import { TableKit } from '@tiptap/extension-table';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  BookOpen, Bold, ChevronDown, ChevronRight, Code, Italic, Link as LinkIcon, Redo2, Share2, Strikethrough, Tag as TagIcon, Underline as UnderlineIcon, Undo2, Users, X,
+  Bold, ChevronDown, ChevronRight, Code, Italic, Link as LinkIcon, Redo2, Share2, Strikethrough, Tag as TagIcon, Underline as UnderlineIcon, Undo2, Users, X,
 } from 'lucide-react';
 import { db } from '../db/db';
 import { repo } from '../db/repo';
@@ -174,6 +174,15 @@ export interface DesktopHook {
   openInWindow?(guid: string): void;
 }
 
+const START_PROMPTS = [
+  { icon: '💬', label: 'AI 비서에게 묻기', text: '' },
+  { icon: '🤔', label: '계획 세우기', text: '다음 일을 위한 단계별 계획을 세워 줘: ' },
+  { icon: '🌐', label: '주제 조사', text: '이 주제를 조사해서 핵심을 정리해 줘: ' },
+  { icon: '📋', label: '회의 준비', text: '다가오는 회의를 준비할 안건과 질문을 정리해 줘: ' },
+  { icon: '☀️', label: '하루 브리핑', text: '오늘 할 일과 일정을 바탕으로 하루 브리핑을 써 줘.' },
+  { icon: '✨', label: '다른 AI 프롬프트', text: '' },
+];
+
 export function NoteEditor({ guid, focusTitle, onClosed, share, desktop }: { guid: string; focusTitle: boolean; onClosed(): void; share?: ShareHook; desktop?: DesktopHook }) {
   const note = useLiveQuery(() => db.notes.get(guid), [guid]);
   // useLiveQuery는 guid가 바뀐 직후 이전 노트를 잠깐 돌려준다 — 그 값으로 에디터를 만들면 내용이 섞인다.
@@ -333,7 +342,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
   };
 
   const editor = useEditor({
-    extensions: [...noteExtensions(({ editor: ed }) => (ed.isEmpty ? '내용을 입력하세요. / 로 요소 넣기 · [[ 로 노트 링크 · @ 로 사람 언급' : SLASH_HINT), { source: myFiles, onError: (m) => toast(m), ai: true }, rich), FindInNote],
+    extensions: [...noteExtensions(({ editor: ed }) => (ed.isEmpty ? '내용을 입력하거나, 파일을 끌어 놓거나, 템플릿으로 시작하세요' : SLASH_HINT), { source: myFiles, onError: (m) => toast(m), ai: true }, rich), FindInNote],
     content: note.content as object,
     shouldRerenderOnTransaction: true,
     editable: canEdit,
@@ -540,7 +549,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
   return (
     <div ref={rootRef} className="relative flex min-w-0 flex-1 flex-col" onKeyDownCapture={onFindKeys} onFocusCapture={() => setTbActive(true)} onPointerDownCapture={(e) => { if ((e.target as Element).closest('.ProseMirror, textarea')) setTbActive(true); }}>
       {/* 헤더: 경로 · 저장 상태 · ··· */}
-      <header className="@container flex h-[52px] shrink-0 items-center gap-2 px-4">
+      <header className="@container flex h-[62px] shrink-0 items-center gap-2 px-4">
         {/* 좁은 창(데스크톱 640~)에서는 경로를 줄여 공유 단추와 겹치지 않게: 제목 → 노트북 순으로 숨김 */}
         <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden text-[13px] text-ink-2">
           {!lay.expanded && <TB label={lay.listHidden ? '노트 목록 보이기' : '노트 목록 숨기기'} onClick={() => noteLayout.setListHidden(!lay.listHidden)}>{lay.listHidden ? <ChevronsRight size={16} /> : <ChevronsLeft size={16} />}</TB>}
@@ -553,7 +562,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
             <Menu
               label="노트북 바꾸기"
               align="left"
-              trigger={<span className="flex max-w-[260px] items-center gap-1 truncate px-1 text-[13px]"><BookOpen size={14} className="shrink-0" />{nb?.stack ? `${nb.stack} › ` : ''}{nb?.name ?? '노트북 없음'}<ChevronDown size={13} className="shrink-0" /></span>}
+              trigger={<span className="block max-w-[260px] truncate px-1 text-[13px]">{nb?.stack ? `${nb.stack} › ` : ''}{nb?.name ?? '노트북 없음'}</span>}
               items={notebooks.map((n) => ({ label: (n.guid === note.notebookGuid ? '✓ ' : '   ') + (n.stack ? `${n.stack} › ` : '') + n.name, onSelect: () => safe(() => repo.moveNote(note.guid, n.guid)) }))}
             />
           )}
@@ -579,15 +588,19 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
         ) : (
           <>
           <PeerAvatars peers={peers} />
-          <button onClick={() => setFind({ replace: false, key: Date.now() })} title={`노트에서 찾기 (${keyLabel('⌘F', 'Ctrl+F')})`} aria-label="노트에서 찾기" className="flex h-8 w-8 items-center justify-center rounded-full text-ink-2 hover:bg-surface hover:text-ink"><Search size={16} /></button>
+          {/* Evernote 공유 분할 단추: [공유][링크 복사] */}
           {share && (
-            <button
-              onClick={() => { flush(); share.open(note.guid); }}
-              title={share.isShared(note.guid) ? '공유 중 · 공유 설정' : '노트 공유'}
-              className="flex h-8 items-center gap-1.5 rounded-full bg-primary px-3.5 text-[13px] font-semibold text-on-primary"
-            >
-              {share.isShared(note.guid) ? <Users size={14} /> : <Share2 size={14} />} {share.isShared(note.guid) ? '공유 중' : '공유'}
-            </button>
+            <div className="flex h-[34px] items-stretch">
+              <button
+                onClick={() => { flush(); share.open(note.guid); }}
+                title={share.isShared(note.guid) ? '공유 중 · 공유 설정' : '노트 공유'}
+                className="flex items-center gap-1.5 rounded-l-lg bg-primary px-3 text-[12px] font-semibold text-on-primary hover:brightness-105"
+              >
+                {share.isShared(note.guid) && <Users size={14} />}{share.isShared(note.guid) ? '공유 중' : '공유'}
+              </button>
+              <button onClick={() => void copyLink()} title="링크 복사" aria-label="링크 복사"
+                className="flex w-[34px] items-center justify-center rounded-r-lg border-l border-black/25 bg-primary text-on-primary hover:brightness-105"><Link2 size={15} /></button>
+            </div>
           )}
           <NoteActionsButton
             trash={trash}
@@ -734,7 +747,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
       <div ref={hostRef} className="relative flex-1 overflow-y-auto">
         <div className="flex justify-center">
         <div
-          className={`min-w-0 flex-1 pb-24 pt-6 max-lg:px-8 ${settings.editor.fullWidth ? 'px-12' : 'max-w-[840px] px-[86px]'} ${settings.editor.strikeDone === false ? 'sn-nostrike' : ''}`}
+          className={`min-w-0 flex-1 pb-24 pt-6 max-lg:px-8 ${settings.editor.fullWidth ? 'px-12' : 'max-w-[900px] px-[86px]'} ${settings.editor.strikeDone === false ? 'sn-nostrike' : ''}`}
           style={{ ['--sn-font' as string]: settings.notes?.font ?? undefined, ['--sn-color' as string]: settings.notes?.color ?? undefined, ...headVars(settings.notes?.heads), ['--sn-size' as string]: settings.notes?.size && settings.notes.size !== 16 ? `${settings.notes.size}px` : undefined }}
         >
           <div className="mb-1 flex min-w-0 items-center gap-1.5 text-[13px] text-ink-2">
@@ -770,14 +783,26 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
             }}
             className="mb-2 w-full resize-none bg-transparent py-2 text-[30px] font-semibold leading-10 text-ink outline-none placeholder:text-ink-3"
           />
+          <NoteTasks noteGuid={note.guid} readOnly={readOnly} focusKey={taskFocus} />
+          <EditorContent editor={editor} className={!readOnly && !title.trim() && note.contentLength === 0 && !note.resources?.length ? 'sn-blank' : undefined} />
           {!readOnly && !title.trim() && note.contentLength === 0 && !note.resources?.length && (
-            <div className="mb-2 flex items-center gap-2 text-[13px] text-ink-3">
-              <span>빈 노트입니다.</span>
-              <button onClick={() => setTplPick('apply')} className="flex items-center gap-1 rounded-full border border-line px-2.5 py-0.5 text-ink-2 hover:bg-surface hover:text-ink"><LayoutTemplate size={13} /> 템플릿 사용</button>
+            <div className="mt-6 text-[13px]">
+              {settings.ai.assistant && getSession() && (
+                <>
+                  <div className="mb-2 text-[12px] font-medium text-ink-3">AI 프롬프트로 시작</div>
+                  <div className="mb-6 flex flex-wrap gap-2.5">
+                    {START_PROMPTS.map((p) => (
+                      <button key={p.label} onClick={() => window.dispatchEvent(new CustomEvent('sn:ask', { detail: p.text }))} className="flex h-8 items-center gap-1.5 rounded-full bg-surface px-3 font-medium text-ink-menu hover:brightness-110">
+                        <span aria-hidden>{p.icon}</span> {p.label}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+              <div className="mb-2 text-[12px] font-medium text-ink-3">템플릿으로 시작</div>
+              <button onClick={() => setTplPick('apply')} className="flex h-8 items-center gap-1.5 rounded-full bg-surface px-3 font-medium text-ink-menu hover:brightness-110"><LayoutTemplate size={14} /> 내 템플릿</button>
             </div>
           )}
-          <NoteTasks noteGuid={note.guid} readOnly={readOnly} focusKey={taskFocus} />
-          <EditorContent editor={editor} />
           <Backlinks guid={note.guid} onOpen={(g) => openNoteRef.current(g)} />
           {settings.ai.search && <RelatedNotes guid={note.guid} usn={note.usn} onOpen={(g) => openNoteRef.current(g)} />}
         </div>
