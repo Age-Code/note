@@ -67,6 +67,8 @@ def test_enable_login_disable(client):
 def test_reset_password_still_asks_code(client):
     c = client
     tok = signup(c)["token"]
+    # 이메일을 확인한 계정 (확인 전 계정을 메일로 되찾으면 남이 켜 둔 것일 수 있어 2단계 인증도 지운다 — test_security)
+    c.post("/api/auth/confirm", json={"token": last_link(c, "confirm")})
     secret = c.post("/api/auth/2fa/setup", headers=h(tok)).json()["secret"]
     c.post("/api/auth/2fa/enable", json={"code": now_code(secret)}, headers=h(tok))
     assert c.post("/api/auth/reset", json={"email": "t@example.com"}).status_code == 200

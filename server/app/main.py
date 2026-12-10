@@ -72,7 +72,9 @@ class SecurityHeaders:
 def create_app(settings: Settings | None = None) -> FastAPI:
     s = settings or load()
     db.init(s.database)
-    app = FastAPI(title="note server", docs_url="/api/docs", openapi_url="/api/openapi.json", redoc_url=None)
+    # API 문서 화면은 개발할 때만 (공개 서버(https)에서는 숨긴다: 바깥 CDN 스크립트를 쓰고 공격면만 넓힌다)
+    dev = not s.public_url.startswith("https://")
+    app = FastAPI(title="note server", docs_url="/api/docs" if dev else None, openapi_url="/api/openapi.json" if dev else None, redoc_url=None)
     app.state.settings = s
     app.add_middleware(SecurityHeaders, hsts=s.public_url.startswith("https://"))
 

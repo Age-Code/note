@@ -37,6 +37,8 @@ TICKET_TTL = 5 * 60_000
 TICKET_TRIES = 5
 ISSUER = "note"
 code_ip = RateLimiter(30, 15 * 60)
+# 로그인 2단계에서 틀린 횟수를 계정마다도 센다: 비밀번호를 아는 사람이 IP를 바꿔 가며 표를 새로 받아 코드를 맞히지 못하게
+code_user = RateLimiter(10, 15 * 60)
 
 
 # ───── TOTP ─────
@@ -212,12 +214,15 @@ def login_2fa(body: TicketIn, request: Request, c: sqlite3.Connection = Depends(
             if t is not None:
                 c.execute("delete from twofa_tickets where ticket_hash = ?", (t["ticket_hash"],))
             raise HTTPException(401, "로그인 시간이 지났거나 너무 많이 틀렸습니다. 처음부터 다시 로그인하세요.")
+        if s.rate_limit and code_user.blocked(t["user_id"]):
+            raise HTTPException(429, "2단계 인증 코드를 너무 많이 틀렸습니다. 15분 뒤 다시 시도하세요.")
         r = _row(c, t["user_id"])
         if r is None or r["enabled_at"] is None:
             ok = True  # 그 사이 2단계 인증을 껐음
         else:
             ok = _check_code(c, r, body.code)
         if not ok:
+            code_user.hit(t["user_id"])
             c.execute("update twofa_tickets set tries = tries + 1 where ticket_hash = ?", (t["ticket_hash"],))
             left = TICKET_TRIES - t["tries"] - 1
             raise_after = HTTPException(400, f"코드가 맞지 않습니다. {left}번 더 할 수 있습니다." if left > 0 else "너무 많이 틀렸습니다. 처음부터 다시 로그인하세요.")

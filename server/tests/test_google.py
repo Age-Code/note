@@ -151,3 +151,17 @@ def test_app_login_error_reaches_app(gclient, fake_google):
 
 def test_bad_app_param(gclient):
     assert gclient.get("/api/auth/google/start?app=xyz", follow_redirects=False).status_code == 422
+
+
+def test_links_unconfirmed_account_removes_backdoors(gclient, fake_google):
+    """남이 내 이메일로 먼저 가입해 만든 외부 연결 토큰·2단계 인증·공유는 Google로 되찾을 때 모두 끊긴다"""
+    from test_security import _left, _mcp_ok, _plant_backdoors
+
+    tok = gclient.post("/api/auth/signup", json={"email": "me@gmail.com", "password": "attacker1"}).json()["token"]
+    mcp, uid = _plant_backdoors(gclient, tok)
+    web_login(gclient, fake_google)
+    s = gclient.post("/api/auth/google/finish").json()
+    assert s.get("token") and not s.get("twoFactor")
+    assert not _mcp_ok(gclient, mcp)
+    left = _left(gclient, uid)
+    assert left["sessions"] == 1 and sum(left.values()) == 1, left

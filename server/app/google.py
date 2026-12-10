@@ -201,8 +201,11 @@ def resolve_user(c: sqlite3.Connection, s: Settings, claims: dict) -> str:
             raise LoginError("이 이메일의 note 계정은 이미 다른 Google 계정과 연결되어 있습니다.")
         if row["email_confirmed_at"] is None:
             # 이메일 확인 전 계정: 남이 먼저 내 이메일로 가입해 둔 것일 수 있어 비밀번호·로그인을 지운다
+            # (로그인뿐 아니라 그 사람이 만들어 둔 외부 연결 토큰·2단계 인증·공유도 모두 끊는다)
+            from .auth import revoke_unverified
+
             c.execute("update users set password_hash = ? where id = ?", (NO_PASSWORD, row["id"]))
-            c.execute("delete from sessions where user_id = ?", (row["id"],))
+            revoke_unverified(c, row["id"])
         c.execute(
             "update users set google_sub = ?, email_confirmed_at = coalesce(email_confirmed_at, ?) where id = ?",
             (sub, t, row["id"]),

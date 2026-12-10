@@ -33,6 +33,8 @@ MAX_TO = 5
 MAX_ATTACH = 10 * 1024 * 1024
 EMAIL_RE = re.compile(r"^[^@\s<>,;\"]+@[^@\s<>,;\"]+\.[^@\s<>,;\"]+$")
 send_limit = RateLimiter(20, 60 * 60)
+# 서버 전체 하루 한도: 가입이 열려 있어 여러 계정으로 보내도 서버의 메일 계정(Gmail 하루 500통)이 스팸으로 막히지 않게
+send_daily = RateLimiter(200, 24 * 60 * 60)
 
 CALLOUT = {"info": ("ℹ️", "#e8f3fb"), "tip": ("💡", "#eaf7ee"), "warn": ("⚠️", "#fdf4e3"), "danger": ("⛔", "#fdeaea")}
 SAFE_SCHEMES = ("http", "https", "mailto")
@@ -279,6 +281,10 @@ def send_note(owner: str, guid: str, body: SendIn, user: User = Depends(current_
     title = " ".join(str(d.get("title") or "제목 없음").split()) or "제목 없음"
     content = d.get("content")
     send_limit.check(user.id)
+    if send_daily.blocked("all"):
+        raise HTTPException(429, "오늘 이 서버에서 보낼 수 있는 메일을 다 썼습니다. 내일 다시 보내 주세요.")
+    for _ in to:
+        send_daily.hit("all")
 
     attachments: list[mailer.Attachment] = []
     inline_ok: set[str] = set()
