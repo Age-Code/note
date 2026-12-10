@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import re
 import sqlite3
 import threading
@@ -16,7 +17,7 @@ from typing import Any, Iterator
 
 log = logging.getLogger("note")
 
-SCHEMA_VERSION = 20
+SCHEMA_VERSION = 21
 ALL_KINDS = ("note", "notebook", "tag", "search", "task", "event", "template", "pref")
 
 SCHEMA = """
@@ -402,12 +403,66 @@ def connect(path: Path) -> sqlite3.Connection:
     return conn
 
 
+def _finite(v: Any, found: list[bool]) -> Any:
+    if isinstance(v, float) and not math.isfinite(v):
+        found[0] = True
+        return None
+    if isinstance(v, dict):
+        return {k: _finite(x, found) for k, x in v.items()}
+    if isinstance(v, list):
+        return [_finite(x, found) for x in v]
+    return v
+
+
+def fix_non_finite(conn: sqlite3.Connection) -> int:
+    """v21: 예전 판이 받아 둔 NaN·Infinity(JSON이 아님)를 null로 바꾼다. 그대로 두면 그 계정의 동기화 받기가
+    브라우저에서 깨진다. 고친 항목은 USN을 올려 기기들이 고친 판을 다시 받게 한다. 고친 개수를 돌려준다."""
+    fixed = 0
+    conn.execute("begin immediate")
+    try:
+        rows = conn.execute(
+            "select user_id, kind, guid, data from sync_entities where data like '%NaN%' or data like '%Infinity%'"
+        ).fetchall()
+        for user_id, kind, guid, data in rows:
+            found = [False]
+            clean = _finite(json.loads(data), found)
+            if not found[0]:
+                continue  # 글 속의 'NaN' 같은 낱말일 뿐
+            conn.execute("insert into sync_accounts (user_id) values (?) on conflict (user_id) do nothing", (user_id,))
+            usn = conn.execute(
+                "update sync_accounts set update_count = update_count + 1 where user_id = ? returning update_count", (user_id,)
+            ).fetchone()[0]
+            conn.execute(
+                "update sync_entities set data = ?, usn = ? where user_id = ? and kind = ? and guid = ?",
+                (dumps(clean), usn, user_id, kind, guid),
+            )
+            fixed += 1
+        for vid, data in conn.execute(
+            "select id, data from note_versions where data like '%NaN%' or data like '%Infinity%'"
+        ).fetchall():
+            found = [False]
+            clean = _finite(json.loads(data), found)
+            if found[0]:
+                conn.execute("update note_versions set data = ? where id = ?", (dumps(clean), vid))
+                fixed += 1
+        conn.execute("commit")
+    except BaseException:
+        conn.execute("rollback")
+        raise
+    if fixed:
+        log.warning("숫자가 아닌 값(NaN·Infinity)이 든 항목 %d개를 고쳤습니다.", fixed)
+    return fixed
+
+
 def init(path: Path) -> None:
     conn = connect(path)
     try:
         conn.execute("pragma journal_mode = wal")
+        old = conn.execute("pragma user_version").fetchone()[0]
         migrate(conn)
         conn.executescript(SCHEMA)
+        if 0 < old < 21:
+            fix_non_finite(conn)
         for sql in INDEXES:
             try:
                 conn.execute(sql)

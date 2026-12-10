@@ -23,9 +23,11 @@ export function readToken(): string | null {
   return cache;
 }
 
+/** 못 쓰면(잠금 해제 전 등) 던진다. 그때는 기억해 둔 값도 바꾸지 않는다. */
 export function writeToken(t: string | null): void {
+  if (SECURE) {
+    if (t) SecureStore.setItem(KEY, t, OPTS);
+    else void SecureStore.deleteItemAsync(KEY, OPTS);
+  }
   cache = t;
-  if (!SECURE) return;
-  if (t) SecureStore.setItem(KEY, t, OPTS);
-  else void SecureStore.deleteItemAsync(KEY, OPTS);
 }

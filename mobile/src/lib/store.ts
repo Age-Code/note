@@ -14,6 +14,7 @@ import { mergedContent, type MergeOptions } from '@core/merge';
 import { EMPTY_DOC, summarize } from '@core/content';
 import { assertUniqueName, normalizeNoteTitle, validateName, validateTagName, ValidationError } from '@core/validate';
 import { LIMITS } from '@core/limits';
+import { withNoteDefaults } from '@core/noteDefaults';
 import { collectResources, md5Bytes } from '@core/files';
 import { sameContent, type AnyEntity, type SyncStore } from '@core/sync';
 import { kv } from './kv';
@@ -566,7 +567,9 @@ export const syncStore: SyncStore = {
     return out;
   },
   async putClean(kind, entity) {
-    put(kind, { ...entity, dirty: false } as never);
+    // 칸이 빠진 노트(API·외부 도구로 만든 것)가 오면 휴대폰 화면 전체가 하얗게 멈췄다 — 웹과 같은 기본값을 채운다
+    const e = kind === 'note' ? withNoteDefaults(entity as Note) : entity;
+    put(kind, { ...e, dirty: false } as never);
     changed(false);
   },
   async markUploaded(kind, sent, usn) {

@@ -43,8 +43,12 @@ export function getSession(): Session | null {
   if (!s) return null;
   if (!SECURE) return s;
   if (s.token) {
-    writeToken(s.token);
-    store.setSetting('session', { ...s, token: '' });
+    try {
+      writeToken(s.token);
+      store.setSetting('session', { ...s, token: '' });
+    } catch {
+      /* 잠금 해제 전 등으로 못 썼으면 설정에 둔 채 다음에 다시 옮긴다 */
+    }
     return s;
   }
   const token = readToken();

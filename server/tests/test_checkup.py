@@ -88,3 +88,34 @@ def test_dumps_rejects_nan():
     import pytest
     with pytest.raises(ValueError):
         db.dumps({"a": math.nan})
+
+
+def test_old_nan_rows_fixed_on_upgrade(tmp_path):
+    """예전 판이 받아 둔 NaN·Infinity를 서버가 켜질 때 한 번 고친다(그 계정 동기화가 다시 되도록)."""
+    import json as _json
+    import sqlite3
+
+    from app import db as _db
+
+    p = tmp_path / "note.db"
+    _db.init(p)
+    con = sqlite3.connect(p)
+    con.execute("insert into users (id, email, password_hash, created_at) values ('u1', 'n@example.com', 'x', 0)")
+    con.execute("insert into sync_accounts (user_id, update_count) values ('u1', 5)")
+    bad = '{"guid":"g1","title":"NaN 이야기","width":NaN,"list":[1,Infinity,-Infinity],"active":true}'
+    word = '{"guid":"g2","title":"NaN Infinity 낱말만","active":true}'
+    con.execute("insert into sync_entities (user_id, kind, guid, usn, data) values ('u1', 'note', 'g1', 3, ?)", (bad,))
+    con.execute("insert into sync_entities (user_id, kind, guid, usn, data) values ('u1', 'note', 'g2', 4, ?)", (word,))
+    con.execute("pragma user_version = 20")
+    con.commit()
+    con.close()
+    _db.init(p)
+    con = sqlite3.connect(p)
+    d1, u1 = con.execute("select data, usn from sync_entities where guid = 'g1'").fetchone()
+    d2, u2 = con.execute("select data, usn from sync_entities where guid = 'g2'").fetchone()
+    assert _json.loads(d1, parse_constant=lambda x: (_ for _ in ()).throw(ValueError(x))) == {
+        "guid": "g1", "title": "NaN 이야기", "width": None, "list": [1, None, None], "active": True
+    }
+    assert u1 == 6 and con.execute("select update_count from sync_accounts where user_id = 'u1'").fetchone()[0] == 6
+    assert d2 == word and u2 == 4  # 글 속 낱말은 그대로
+    assert con.execute("pragma user_version").fetchone()[0] == _db.SCHEMA_VERSION
