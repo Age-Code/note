@@ -32,3 +32,43 @@ def test_endpoint(client, monkeypatch):
         raise linkpreview.Blocked("내부 주소는 미리 볼 수 없습니다.")
     monkeypatch.setattr(linkpreview, "fetch", bad)
     assert client.get("/api/link-preview", params={"url": "http://10.1.1.1/"}, headers=h(t)).status_code == 422
+
+
+def test_slow_page_is_cut_by_deadline(monkeypatch):
+    """한 바이트씩 흘려 보내는 페이지도 전체 시간 안에 끊는다 (2차 보안 점검)"""
+    import http.client
+    import socket
+    import threading
+    import time
+
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+    port = srv.getsockname()[1]
+    stop = threading.Event()
+
+    def serve():
+        conn, _ = srv.accept()
+        conn.recv(4096)
+        conn.sendall(b"HTTP/1.1 200 OK\r\ncontent-type: text/html\r\ncontent-length: 100000\r\n\r\n<html>")
+        while not stop.is_set():
+            try:
+                conn.sendall(b"x")
+            except OSError:
+                break
+            time.sleep(0.05)
+        conn.close()
+
+    threading.Thread(target=serve, daemon=True).start()
+    real = http.client.HTTPConnection
+    monkeypatch.setattr(linkpreview, "_public_ip", lambda host, p: "127.0.0.1")
+    monkeypatch.setattr(linkpreview.http.client, "HTTPConnection", lambda ip, p, timeout: real(ip, port, timeout=timeout))
+    monkeypatch.setattr(linkpreview, "DEADLINE", 1)
+    t0 = time.monotonic()
+    try:
+        with pytest.raises(linkpreview.Blocked):
+            linkpreview.fetch("http://slow.example.com/")
+    finally:
+        stop.set()
+        srv.close()
+    assert time.monotonic() - t0 < 3
