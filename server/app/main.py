@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import mimetypes
+import re
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
@@ -82,6 +83,87 @@ class SecurityHeaders:
             await send({"type": "http.response.body", "body": '{"detail":"서버 오류가 났습니다. 잠시 뒤 다시 시도하세요."}'.encode()})
 
 
+# 요청 본문 크기 상한. FastAPI는 JSON 본문을 끝까지 메모리에 읽은 뒤에야 검사하므로, 로그인 같은 작은 요청에
+# 수십 MB를 보내면 Pi(메모리 1GB)가 그만큼 쓰게 된다. 읽는 도중에 넘으면 바로 413으로 끊는다.
+BODY_MAX = 2 * 1024 * 1024
+# 노트 한 개(최대 12MB)를 통째로 올리는 길만 크게 (로그인 머리글이 있을 때. 편집 링크 저장은 토큰이 주소에 있다)
+BODY_MAX_NOTE = 2 * sync.MAX_ENTITY_BYTES
+_NOTE_PATHS = ("/api/sync/", "/api/notes/", "/mcp")
+# 첨부 올리기는 files.py가 흘려 읽으며 NOTE_MAX_FILE_MB로 따로 막는다
+_FILE_PUT = re.compile(r"^/api/(files|notes/[^/]+/[^/]+/files|public/[^/]+/files)/[^/]+$")
+TOO_LARGE_MSG = "요청이 너무 큽니다."
+
+
+class _TooLarge(HTTPException):
+    # HTTPException이라야 FastAPI가 본문 읽기 오류(400)로 바꾸지 않고 그대로 413으로 돌려준다
+    def __init__(self):
+        super().__init__(413, TOO_LARGE_MSG)
+
+
+class BodyLimit:
+    """본문 크기를 길마다 정한 상한까지만 읽게 한다 (Content-Length를 먼저 보고, 없거나 속이면 읽으며 센다)."""
+
+    def __init__(self, app):
+        self.app = app
+
+    @staticmethod
+    def limit_for(scope) -> int | None:
+        path, method = scope.get("path", ""), scope.get("method", "GET")
+        if method in ("GET", "HEAD", "OPTIONS"):
+            return BODY_MAX
+        if method == "PUT" and _FILE_PUT.match(path):
+            return None
+        if path.startswith("/api/public/"):
+            return BODY_MAX_NOTE
+        if path.startswith(_NOTE_PATHS) and any(k == b"authorization" for k, _ in scope.get("headers", ())):
+            return BODY_MAX_NOTE
+        return BODY_MAX
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        limit = self.limit_for(scope)
+        if limit is None:
+            return await self.app(scope, receive, send)
+        for k, v in scope.get("headers", ()):
+            if k == b"content-length":
+                try:
+                    declared = int(v)
+                except ValueError:
+                    declared = 0
+                if declared > limit:
+                    return await self._reject(send)
+        seen = 0
+        started = False
+
+        async def counted():
+            nonlocal seen
+            message = await receive()
+            if message["type"] == "http.request":
+                seen += len(message.get("body", b""))
+                if seen > limit:
+                    raise _TooLarge
+            return message
+
+        async def tracked(message):
+            nonlocal started
+            if message["type"] == "http.response.start":
+                started = True
+            await send(message)
+
+        try:
+            await self.app(scope, counted, tracked)
+        except _TooLarge:
+            if started:
+                raise
+            await self._reject(send)
+
+    @staticmethod
+    async def _reject(send):
+        await send({"type": "http.response.start", "status": 413, "headers": [(b"content-type", b"application/json"), (b"connection", b"close")]})
+        await send({"type": "http.response.body", "body": db.dumps({"detail": TOO_LARGE_MSG}).encode()})
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     s = settings or load()
     db.init(s.database)
@@ -91,6 +173,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = s
     app.state.pool = db.Pool(s.database)
     app.router.on_shutdown.append(app.state.pool.close)
+    app.add_middleware(BodyLimit)
     app.add_middleware(SecurityHeaders, hsts=s.public_url.startswith("https://"))
 
     if s.cors_origins:
