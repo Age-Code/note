@@ -1061,7 +1061,7 @@ function AiFab({ onAssistant, onPrefs, raised }: { onAssistant?: () => void; onP
   const ready = !!onAssistant && ai.on.assistant;
   // 꺼진 까닭에 맞춰 안내 (계정별 키: 키 없음 · 다시 넣어야 함 · 멈춤)
   const reason = ai.status?.reason;
-  const hint = reason === 'paused' ? 'AI를 멈춰 두었습니다 (환경설정에서 다시 켜기)' : reason === 'broken' ? 'AI 키를 다시 넣어 주세요 (환경설정)' : reason === 'no_key' ? 'AI 켜기: 환경설정에서 내 AI 키 넣기' : 'AI 기능 켜기 (환경설정)';
+  const hint = reason === 'paused' ? 'AI를 멈춰 두었습니다 (환경설정에서 다시 켜기)' : reason === 'broken' ? 'AI 키를 다시 넣어 주세요 (환경설정)' : reason === 'free_off' ? '서버의 Gemini 무료 키가 꺼졌습니다 (환경설정에서 내 키 넣기)' : reason === 'no_key' ? 'AI 켜기: 환경설정에서 내 AI 키 넣기 또는 Gemini 무료 고르기' : 'AI 기능 켜기 (환경설정)';
   return (
     <button
       onClick={ready ? onAssistant : onPrefs}

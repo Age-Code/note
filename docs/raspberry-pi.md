@@ -172,6 +172,23 @@ AI 기능(AI 편집·AI로 찾기·글자 인식·받아쓰기·AI 비서·정�
 | `NOTE_AI_URL_ALLOWLIST` | (비움) | 직접 주소로 허용할 내부 주소(쉼표로, 이름 또는 대역) |
 | `NOTE_AI_USER_RPM` | `20` | 계정마다 1분에 보낼 수 있는 AI 요청 수 |
 
+#### Gemini 무료 (기본 키, 선택)
+
+서버 주인이 Google Gemini **무료 등급** 키 하나를 넣어 두면, 환경설정 → AI의 키 선택지에 **Gemini 무료 (기본 키)** 가 생깁니다. 계정은 키를 넣지 않고, 경고·안내(무료라 한도가 작음, 보낸 글이 Google 제품 개선에 쓰일 수 있어 민감한 노트엔 부적합, 서버 운영자 키라는 점)에 동의해야 고를 수 있습니다. 키를 넣지 않으면 선택지는 회색으로 보이고 고를 수 없습니다.
+
+- 키는 서버 안에서만 쓰고 화면·응답·로그에 나가지 않습니다.
+- 이메일을 확인한 계정만, 계정마다 하루 `NOTE_GEMINI_FREE_USER_DAILY`번, 서버 전체 하루 `NOTE_GEMINI_FREE_DAILY`번, 서버 전체 1분 `NOTE_GEMINI_FREE_RPM`번까지(무료 등급 한도 아래로 줄 세움).
+- 받아쓰기·의미 검색·첨부 자동 글자 인식·PDF 인식은 무료 키로 돌리지 않습니다(노트 전체가 Google로 나가지 않게).
+- 키 만들기: [Google AI Studio](https://aistudio.google.com/apikey)에서 **결제를 연결하지 않은** 프로젝트로 키를 만듭니다(결제가 연결되면 유료 등급이 됩니다). 무료로 열린 모델·한도는 AI Studio의 Rate limit 화면에서 봅니다.
+
+| 이름 | 기본값 | 설명 |
+|---|---|---|
+| `NOTE_GEMINI_FREE_KEY` | (비움) | 무료 등급 Gemini 키. 넣으면 선택지가 켜짐 |
+| `NOTE_GEMINI_FREE_MODEL` | `gemini-3.1-flash-lite` | 쓸 모델 (무료 등급에 열린 것으로) |
+| `NOTE_GEMINI_FREE_USER_DAILY` | `30` | 계정마다 하루 요청 수 |
+| `NOTE_GEMINI_FREE_DAILY` | `500` | 서버 전체 하루 요청 수 (0은 제한 없음) |
+| `NOTE_GEMINI_FREE_RPM` | `8` | 서버 전체 1분 요청 수 (0은 제한 없음) |
+
 #### 서버 키 (선택)
 
 > **서버 키를 넣을 거라면, 남에게 빌려줄 생각이 아니면 `NOTE_AI_REQUIRE_USER_KEY=true`도 함께 넣으세요.** 그러지 않으면 이메일을 확인한 모든 계정이 서버 주인 요금으로 하루 `NOTE_AI_DAILY_LIMIT`(200)번까지 씁니다.

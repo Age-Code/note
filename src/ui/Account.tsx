@@ -162,6 +162,7 @@ export function AccountBar({ account, extras }: { account: Account; extras: Acco
                     type="button"
                     role="menuitem"
                     title={`${o.email}(으)로 전환${o.server ? ` · ${o.server}` : ''}`}
+                    aria-label={`${o.email.split('@')[0]} ${o.email}(으)로 전환`}
                     onClick={() => account.onSwitch?.(o)}
                     className="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left hover:bg-surface"
                   >

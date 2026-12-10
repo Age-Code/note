@@ -83,6 +83,18 @@ class Settings:
     ai_url_allowlist: str = field(default_factory=lambda: os.environ.get("NOTE_AI_URL_ALLOWLIST", "").strip())
     # 계정 하나가 1분에 보낼 수 있는 AI 요청 수 (자기 키·서버 키 모두)
     ai_user_rpm: int = field(default_factory=lambda: int(os.environ.get("NOTE_AI_USER_RPM", "20")))
+    # ───── Gemini 무료(기본 키): 서버 주인이 넣은 무료 등급 Gemini 키 하나를, 안내에 동의한 계정이 같이 쓴다 ─────
+    # Google AI Studio(https://aistudio.google.com/apikey)에서 결제를 연결하지 않은 프로젝트로 만든 키. 비우면 선택지가 꺼진다.
+    # 키는 서버 안에서만 쓰고 어떤 응답에도 나가지 않는다. 무료 등급은 입력이 Google 제품 개선에 쓰일 수 있다.
+    gemini_free_key: str = field(default_factory=lambda: os.environ.get("NOTE_GEMINI_FREE_KEY", "").strip())
+    # 무료 등급에서 쓸 모델 (AI Studio의 rate-limit 화면에서 무료로 열린 모델로 바꿀 수 있음)
+    gemini_free_model: str = field(default_factory=lambda: os.environ.get("NOTE_GEMINI_FREE_MODEL", "gemini-3.1-flash-lite").strip())
+    # 계정 하나가 하루에 쓸 수 있는 요청 수 (여럿이 나눠 쓰므로 작게)
+    gemini_free_user_daily: int = field(default_factory=lambda: int(os.environ.get("NOTE_GEMINI_FREE_USER_DAILY", "30")))
+    # 서버 전체가 하루에 쓸 수 있는 요청 수 (무료 등급 하루 한도보다 작게). 0이면 제한 없음
+    gemini_free_daily: int = field(default_factory=lambda: int(os.environ.get("NOTE_GEMINI_FREE_DAILY", "500")))
+    # 서버 전체가 1분에 보낼 수 있는 요청 수 (무료 등급 분당 한도보다 작게). 0이면 제한 없음
+    gemini_free_rpm: int = field(default_factory=lambda: int(os.environ.get("NOTE_GEMINI_FREE_RPM", "8")))
     # (코드 안에서만) 받아쓰기·임베딩 주소가 사용자가 넣은 것이면 True — 내부 주소 검사를 거쳐 나간다
     ai_user_net: bool = False
 

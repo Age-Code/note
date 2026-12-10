@@ -396,6 +396,58 @@ def user_provider(s: Settings, kind: str, model: str, base_url: str, api_key: st
     return p
 
 
+# ───────────────────────── Gemini 무료(기본 키) ─────────────────────────
+# 서버 주인이 NOTE_GEMINI_FREE_KEY에 넣은 무료 등급 키 하나를, 안내에 동의하고 고른 계정이 같이 쓴다.
+# 키는 서버 안에서만 쓰고 응답·로그에 나가지 않는다. 남용을 막으려 계정별·서버 전체 하루 한도와 서버 전체 분당 한도를 둔다.
+
+FREE = "gemini_free"
+FREE_LABEL = "Gemini 무료 (기본 키)"
+
+
+def free_available(s: Settings) -> bool:
+    return bool(s.gemini_free_key)
+
+
+def free_provider(s: Settings) -> Provider:
+    if s.ai_provider == "fake":
+        return FakeProvider(s.gemini_free_key, "gemini")
+    ident = "free\0" + hashlib.sha256("\0".join((s.gemini_free_model, s.gemini_free_key)).encode()).hexdigest()
+    with _plock:
+        p = _user_providers.get(ident)
+        if p is None:
+            p = OpenAICompatProvider("gemini", base_url=PROVIDERS["gemini"]["base"], api_key=s.gemini_free_key, model=s.gemini_free_model, allowlist=s.ai_url_allowlist)
+            _user_providers[ident] = p
+            while len(_user_providers) > 32:
+                _user_providers.popitem(last=False)
+        return p
+
+
+_free_hits: deque[float] = deque()
+_free_lock = threading.Lock()
+
+
+def _free_rate_check(s: Settings) -> None:
+    """서버 전체 분당 한도 (무료 등급 분당 한도를 넘으면 모두가 막히므로 미리 줄 세운다)"""
+    if not s.gemini_free_rpm:
+        return
+    t = time.monotonic()
+    with _free_lock:
+        while _free_hits and _free_hits[0] <= t - 60:
+            _free_hits.popleft()
+        if len(_free_hits) >= s.gemini_free_rpm:
+            raise HTTPException(429, "Gemini 무료 키를 지금 여러 사람이 쓰고 있습니다(서버 전체 1분 한도). 1분쯤 뒤 다시 시도하세요.")
+        _free_hits.append(t)
+
+
+def free_used_today(c: sqlite3.Connection, user_id: str | None = None) -> int:
+    """오늘 Gemini 무료 키로 보낸 요청 수 (user_id가 없으면 서버 전체)"""
+    if user_id is None:
+        row = c.execute("select count(*) as n from ai_calls where source = 'free' and at >= ?", (_day_start(),)).fetchone()
+    else:
+        row = c.execute("select count(*) as n from ai_calls where user_id = ? and source = 'free' and at >= ?", (user_id, _day_start())).fetchone()
+    return row["n"] if row else 0
+
+
 @dataclass
 class AiCfg:
     """이 계정이 지금 쓸 AI. source: user(자기 키) / server(서버 키) / ''(없음)"""
@@ -418,7 +470,16 @@ def resolve(c: sqlite3.Connection, s: Settings, user_id: str) -> AiCfg:
     paused = bool(prefs["paused"])
     stt: Settings | None = None
     embed: Settings | None = None
-    k = aikeys.load_key(c, s, user_id) if s.ai_user_keys else None
+    k = aikeys.load_key(c, s, user_id) if (s.ai_user_keys or free_available(s)) else None
+    if k is not None and k.get("provider") == FREE:
+        # Gemini 무료(기본 키). 서버 키가 빠졌으면 꺼짐(자기 키를 넣거나 운영자가 키를 다시 넣어야 함)
+        if not free_available(s):
+            return AiCfg(None, "", "", None, None, paused, prefs, "free_off")
+        # 받아쓰기·의미 검색은 무료 키로 돌리지 않는다(노트 전체가 Google로 나가지 않게). 서버 설정이 있으면 그것을.
+        allow = not s.ai_require_user_key
+        return AiCfg(free_provider(s), "free", s.gemini_free_model, s if (s.stt_url and allow) else None, s if (s.embed_url and allow) else None, paused, prefs)
+    if k is not None and not s.ai_user_keys:
+        k = None
     if k is not None and k.get("broken"):
         return AiCfg(None, "", "", None, None, paused, prefs, "broken")
     if k is not None:
@@ -482,6 +543,8 @@ def need(c: sqlite3.Connection, s: Settings, user_id: str, *, media: bool = Fals
     if cfg.provider is None:
         if cfg.reason == "broken":
             raise HTTPException(503, BROKEN_KEY)
+        if cfg.reason == "free_off":
+            raise HTTPException(503, "서버의 Gemini 무료 키가 꺼져 있습니다. 환경설정 → AI에서 자기 키를 넣거나 서버 관리자에게 알려 주세요.")
         if not s.ai_user_keys:
             raise HTTPException(503, "이 서버에는 AI가 설정되지 않았습니다. 서버에 ANTHROPIC_API_KEY를 넣으면 켜집니다.")
         raise HTTPException(503, NO_AI)
@@ -564,6 +627,15 @@ def spend(c: sqlite3.Connection, s: Settings, user_id: str, cfg: AiCfg, feature:
                 (user_id, day),
             )
             c.execute("delete from ai_usage where user_id = ? and day < ?", (user_id, day))
+        elif cfg.source == "free":
+            row = c.execute("select email_confirmed_at from users where id = ?", (user_id,)).fetchone()
+            if row is None or row["email_confirmed_at"] is None:
+                raise HTTPException(403, "이메일을 확인한 계정만 Gemini 무료 키를 쓸 수 있습니다. 확인 메일의 링크를 열어 주세요.")
+            if s.gemini_free_user_daily and free_used_today(c, user_id) >= s.gemini_free_user_daily:
+                raise HTTPException(429, f"오늘 Gemini 무료 키를 {s.gemini_free_user_daily}번 다 썼습니다. 내일 다시 쓰거나, 환경설정 → AI에서 자기 키를 넣으세요.")
+            if s.gemini_free_daily and free_used_today(c) >= s.gemini_free_daily:
+                raise HTTPException(429, "오늘 서버 전체의 Gemini 무료 사용량이 다 찼습니다. 내일 다시 쓰거나, 환경설정 → AI에서 자기 키를 넣으세요.")
+            _free_rate_check(s)
         elif cfg.source == "user":
             from . import aikeys
 
@@ -592,6 +664,8 @@ def replace_cfg(cfg: AiCfg, **kw) -> AiCfg:
 def reset_rate() -> None:
     with _rate_lock:
         _rate_hits.clear()
+    with _free_lock:
+        _free_hits.clear()
 
 
 # ───────────────────────── HTML 정리 ─────────────────────────
@@ -682,21 +756,22 @@ def status(user: User = Depends(current_user), c: sqlite3.Connection = Depends(c
     on = cfg.provider is not None and not cfg.paused
     own = cfg.source == "user"
     prefs = cfg.prefs
-    used = own_usage(c, user.id)["today"] if own else used_today(c, user.id)
+    free = cfg.source == "free"
+    used = own_usage(c, user.id)["today"] if own else free_used_today(c, user.id) if free else used_today(c, user.id)
     return {
         "enabled": on,
-        # user: 자기 키, server: 서버 키, null: 없음
+        # user: 자기 키, free: Gemini 무료(기본 키), server: 서버 키, null: 없음
         "source": cfg.source or None,
         "provider": cfg.provider.kind if cfg.provider is not None else None,
         "model": cfg.model or None,
         "paused": cfg.paused,
-        # 꺼진 까닭: no_key(키 없음) / broken(키를 다시 넣어야 함) / paused
+        # 꺼진 까닭: no_key(키 없음) / broken(키를 다시 넣어야 함) / free_off(서버의 무료 키가 빠짐) / paused
         "reason": "paused" if cfg.paused and cfg.provider is not None else (cfg.reason or None if cfg.provider is None else None),
         "userKeys": s.ai_user_keys,
         "transcribe": cfg.stt is not None and not cfg.paused,
         "pdf": cfg.provider.can_pdf if cfg.provider is not None else False,
-        "autoOcr": on and (bool(prefs["autoOcr"]) if own else s.ai_auto_ocr),
-        "dailyLimit": prefs["dailyRequests"] if own else s.ai_daily_limit,
+        "autoOcr": on and not free and (bool(prefs["autoOcr"]) if own else s.ai_auto_ocr),
+        "dailyLimit": prefs["dailyRequests"] if own else s.gemini_free_user_daily if free else s.ai_daily_limit,
         "usedToday": used,
     }
 
@@ -1110,6 +1185,8 @@ def after_upload(s: Settings, user_id: str, h: str, mime: str, actor_id: str | N
             if cfg.source == "server" and not s.ai_auto_ocr:
                 return
             if cfg.source == "user" and not cfg.prefs["autoOcr"]:
+                return
+            if cfg.source == "free":  # 무료 키는 같이 쓰는 적은 한도라 자동으로 쓰지 않는다
                 return
             if mime == "application/pdf" and not cfg.provider.can_pdf:
                 return

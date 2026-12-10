@@ -91,7 +91,8 @@ export function addMemory(list: string[] | undefined, fact: string): string[] {
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
-  ai: { edit: true, search: true, ocr: true, dictation: true, organize: true, assistant: true },
+  // 새 계정은 AI 기능이 모두 꺼진 채로 시작한다 (환경설정 → AI에서 켬)
+  ai: { edit: false, search: false, ocr: false, dictation: false, organize: false, assistant: false },
   editor: { inlineCalc: true, hashTags: true, emoji: true, floatToc: false, fullWidth: false, slash: true, mention: true, strikeDone: true, hideBubble: false },
   notes: { font: null, size: 16, highlight: 'both' },
   tasks: { autoReminders: false, reminders: [0] },

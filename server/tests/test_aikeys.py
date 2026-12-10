@@ -478,3 +478,108 @@ def test_pdf_page_cap():
     with pytest.raises(HTTPException) as e:
         ai.ocr_content(big, "application/pdf")
     assert e.value.status_code == 413
+
+
+# ───────────────────────── Gemini 무료(기본 키) ─────────────────────────
+
+FREE_KEY = "AIzaFREEserverKEY0000000000"
+
+
+def free_client(make_client, **kw):
+    return make_client(ai_provider="fake", ai_require_user_key=True, gemini_free_key=FREE_KEY, auto_confirm=True, **kw)
+
+
+def use_free(c, t, **kw):
+    return c.put("/api/ai/account/free", json={"agree": True, **kw}, headers=h(t))
+
+
+def test_free_off_without_server_key(make_client):
+    c = make_client(ai_provider="fake", ai_require_user_key=True, auto_confirm=True)
+    t = signup(c)["token"]
+    acc = c.get("/api/ai/account", headers=h(t)).json()
+    assert acc["free"]["available"] is False
+    r = use_free(c, t)
+    assert r.status_code == 503 and "NOTE_GEMINI_FREE_KEY" in r.text
+
+
+def test_free_needs_agreement_and_never_exposes_key(make_client):
+    c = free_client(make_client)
+    t = signup(c)["token"]
+    assert c.get("/api/ai/account", headers=h(t)).json()["free"]["available"] is True
+    assert use_free(c, t, agree=False).status_code == 422
+    assert c.get("/api/ai/status", headers=h(t)).json()["enabled"] is False
+    r = use_free(c, t)
+    assert r.status_code == 200, r.text
+    assert r.json()["key"]["provider"] == ai.FREE and r.json()["key"]["hint"] == ""
+    st = c.get("/api/ai/status", headers=h(t)).json()
+    assert st["enabled"] is True and st["source"] == "free" and st["autoOcr"] is False
+    r = c.post("/api/ai/edit", json={"action": "summary", "html": "<p>예산 회의</p>"}, headers=h(t))
+    assert r.status_code == 200, r.text
+    for url in ("/api/ai/account", "/api/ai/status", "/api/health", "/api/sync/changes?after=0"):
+        assert FREE_KEY not in c.get(url, headers=h(t)).text, url
+    row = db(c).execute("select * from ai_keys").fetchone()
+    assert row["key_enc"] == "" and FREE_KEY not in json.dumps(dict(row))
+    assert c.get("/api/ai/account", headers=h(t)).json()["recent"][0]["source"] == "free"
+    # 그만 쓰기는 확인 없이
+    assert c.post("/api/ai/account/key/delete", json={}, headers=h(t)).status_code == 200
+    assert c.get("/api/ai/status", headers=h(t)).json()["enabled"] is False
+
+
+def test_free_replacing_own_key_needs_reauth(make_client):
+    c = free_client(make_client)
+    t = signup(c)["token"]
+    assert save(c, t).status_code == 200
+    assert use_free(c, t).status_code == 403
+    assert db(c).execute("select provider from ai_keys").fetchone()["provider"] == "anthropic"
+    r = use_free(c, t, password="secret1")
+    assert r.status_code == 200, r.text
+    assert db(c).execute("select provider, key_enc from ai_keys").fetchone()["key_enc"] == ""
+    assert any("Gemini 무료" in m.get("body", "") + m.get("text", "") + json.dumps(m, ensure_ascii=False) for m in mails(c))
+    # 다시 자기 키로 (같은 확인 절차)
+    assert save(c, t).status_code == 200
+    assert c.get("/api/ai/status", headers=h(t)).json()["source"] == "user"
+
+
+def test_free_limits_per_user_and_server(make_client):
+    c = free_client(make_client, gemini_free_user_daily=2, gemini_free_daily=3, gemini_free_rpm=0)
+    a = signup(c, "a@example.com")["token"]
+    b = signup(c, "b@example.com")["token"]
+    for t in (a, b):
+        assert use_free(c, t).status_code == 200
+    edit = lambda t: c.post("/api/ai/edit", json={"action": "summary", "html": "<p>x</p>"}, headers=h(t))
+    assert edit(a).status_code == 200 and edit(a).status_code == 200
+    r = edit(a)
+    assert r.status_code == 429 and "2번" in r.text
+    assert edit(b).status_code == 200
+    r = edit(b)
+    assert r.status_code == 429 and "서버 전체" in r.text
+
+
+def test_free_server_rpm(make_client):
+    c = free_client(make_client, gemini_free_rpm=2)
+    ts = [signup(c, f"r{i}@example.com")["token"] for i in range(2)]
+    for t in ts:
+        use_free(c, t)
+    edit = lambda t: c.post("/api/ai/edit", json={"action": "summary", "html": "<p>x</p>"}, headers=h(t))
+    ai._free_hits.clear()
+    assert edit(ts[0]).status_code == 200 and edit(ts[1]).status_code == 200
+    r = edit(ts[0])
+    assert r.status_code == 429 and "1분" in r.text
+    ai._free_hits.clear()
+
+
+def test_free_needs_confirmed_email(make_client):
+    c = make_client(ai_provider="fake", ai_require_user_key=True, gemini_free_key=FREE_KEY)
+    t = signup(c)["token"]
+    assert use_free(c, t).status_code == 200
+    r = c.post("/api/ai/edit", json={"action": "summary", "html": "<p>x</p>"}, headers=h(t))
+    assert r.status_code == 403 and "이메일" in r.text
+
+
+def test_free_turns_off_when_server_key_removed(make_client):
+    c = free_client(make_client)
+    t = signup(c)["token"]
+    use_free(c, t)
+    object.__setattr__(c.app.state.settings, "gemini_free_key", "")
+    st = c.get("/api/ai/status", headers=h(t)).json()
+    assert st["enabled"] is False and st["reason"] == "free_off"

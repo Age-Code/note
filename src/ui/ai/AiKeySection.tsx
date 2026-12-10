@@ -4,8 +4,8 @@
  * 키는 서버에 암호화해 두고 화면으로는 앞뒤 몇 글자만 온다. 넣기·바꾸기·지우기와 한도 올리기는 비밀번호(+2단계 코드)를 다시 묻는다.
  */
 import { useEffect, useState } from 'react';
-import { ExternalLink, KeyRound, PauseCircle, PlayCircle, Trash2 } from 'lucide-react';
-import type { AiAccount, AiPrefs, AiProviderKind, Reauth } from '../../core/ai';
+import { AlertTriangle, ExternalLink, Gift, KeyRound, PauseCircle, PlayCircle, Trash2 } from 'lucide-react';
+import { AI_FREE, FREE_NOTICE, type AiAccount, type AiPrefs, type AiProviderKind, type Reauth } from '../../core/ai';
 import { aiApi, getSession } from '../../db/server';
 import { useAi } from './AiContext';
 
@@ -47,7 +47,84 @@ function raisesSpend(old: AiPrefs, n: AiPrefs): boolean {
   return (['dailyRequests', 'monthlyRequests', 'monthlyTokens'] as const).some((k) => (old[k] && !n[k]) || (old[k] && n[k] > old[k]));
 }
 
-export function AiKeySection() {
+/** Gemini 무료(기본 키)를 고를 때의 경고·안내 창. 동의해야 고를 수 있다. */
+function FreeNoticeDialog({ acc, onDone, onCancel }: { acc: AiAccount; onDone(): void; onCancel(): void }) {
+  const [agree, setAgree] = useState(false);
+  const [re, setRe] = useState<Reauth>({});
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  // 내 키를 지우고 바꾸는 경우만 본인 확인
+  const replacing = !!acc.key && acc.key.provider !== AI_FREE;
+  const free = acc.free!;
+  useEffect(() => {
+    // 환경설정 창보다 먼저 Esc를 받아 이 창만 닫는다
+    const onEsc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); onCancel(); } };
+    window.addEventListener('keydown', onEsc, true);
+    return () => window.removeEventListener('keydown', onEsc, true);
+  }, [onCancel]);
+  const submit = () => {
+    setBusy(true);
+    setErr(null);
+    aiApi.useFree({ agree: true, ...(replacing ? re : {}) }).then(onDone, (e) => { setErr(msg(e)); setBusy(false); });
+  };
+  return (
+    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/40 p-4" onMouseDown={(e) => e.target === e.currentTarget && onCancel()}>
+      <div role="dialog" aria-modal="true" aria-label="Gemini 무료 기본 키 안내" className="max-h-[90vh] w-full max-w-[520px] overflow-y-auto rounded-xl bg-app p-5 text-[13px] shadow-pop">
+        <h3 className="mb-1 flex items-center gap-2 text-[16px] font-semibold text-ink"><AlertTriangle size={18} className="text-amber-500" /> Gemini 무료 (기본 키) 쓰기 전에</h3>
+        <p className="mb-3 text-ink-3">모델 {free.model} · 계정마다 하루 {num(free.dailyLimit)}번까지</p>
+        <ul className="mb-3 grid gap-2">
+          {FREE_NOTICE.map((t, i) => (
+            <li key={i} className={`rounded-lg p-2.5 leading-5 ${i === 2 ? 'bg-danger/10 text-ink' : 'bg-panel text-ink-2'}`}>{t}</li>
+          ))}
+        </ul>
+        <label className="mb-2 flex cursor-pointer items-start gap-2">
+          <input type="checkbox" className="mt-0.5" checked={agree} onChange={(e) => setAgree(e.target.checked)} aria-label="안내를 읽었고 동의합니다" />
+          <span>위 안내를 읽었고, 민감한 노트에는 쓰지 않겠습니다.</span>
+        </label>
+        {replacing && (
+          <>
+            <p className="text-[12px] text-danger">지금 저장된 내 {acc.providers[acc.key!.provider as AiProviderKind]?.label ?? ''} 키는 지워집니다.</p>
+            <ReauthFields acc={acc} value={re} onChange={setRe} />
+          </>
+        )}
+        {err && <p role="alert" className="mt-2 text-danger">{err}</p>}
+        <div className="mt-3 flex justify-end gap-2">
+          <button type="button" onClick={onCancel} className="rounded-md border border-line px-3 py-1.5 text-[12px] hover:bg-surface">취소</button>
+          <button type="button" disabled={!agree || busy} onClick={submit} className="rounded-md bg-ink px-3 py-1.5 text-[12px] text-app disabled:opacity-40">{busy ? '고르는 중…' : '동의하고 쓰기'}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Gemini 무료(기본 키)를 쓰는 중 */
+function FreeCard({ acc, onEdit, onChanged }: { acc: AiAccount; onEdit(): void; onChanged(): void }) {
+  const free = acc.free;
+  const [notice, setNotice] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  return (
+    <div className="mb-3 rounded-lg border border-line p-3" aria-label="Gemini 무료 기본 키 사용 중">
+      <div className="flex items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5 font-semibold"><Gift size={14} className="text-accent" /> Gemini 무료 (기본 키)</div>
+          <div className="text-[12px] text-ink-3">
+            서버 운영자의 무료 키를 같이 씁니다 · 모델 {acc.key!.model} · 오늘 {num(free?.usedToday ?? 0)} / {num(free?.dailyLimit ?? 0)}번 · {when(acc.key!.savedAt)} 동의
+          </div>
+        </div>
+        <button onClick={onEdit} className="rounded-md border border-line px-2 py-1 text-[12px] hover:bg-surface">내 키로 바꾸기</button>
+        <button onClick={() => aiApi.deleteKey({}).then(onChanged, (e) => setErr(msg(e)))} className="rounded-md border border-line px-2 py-1 text-[12px] hover:bg-surface hover:text-danger">그만 쓰기</button>
+      </div>
+      {!free?.available && <p role="alert" className="mt-2 text-danger">서버에서 무료 키가 빠져 지금은 AI가 꺼져 있습니다. 내 키를 넣거나 서버 관리자에게 알려 주세요.</p>}
+      <p className="mt-2 text-[12px] leading-5 text-ink-3">
+        보낸 글이 Google 제품 개선에 쓰일 수 있으니 민감한 노트에는 쓰지 마세요. <button className="text-accent hover:underline" onClick={() => setNotice((v) => !v)}>안내 {notice ? '접기' : '다시 보기'}</button>
+      </p>
+      {notice && <ul className="mt-1 grid list-disc gap-1 pl-5 text-[12px] text-ink-3">{FREE_NOTICE.map((t, i) => <li key={i}>{t}</li>)}</ul>}
+      {err && <p role="alert" className="mt-1 text-danger">{err}</p>}
+    </div>
+  );
+}
+
+export function AiKeySection({ allOff, onTurnAllOn }: { allOff?: boolean; onTurnAllOn?(): void } = {}) {
   const { refresh } = useAi();
   const [acc, setAcc] = useState<AiAccount | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -62,6 +139,7 @@ export function AiKeySection() {
   if (!acc.userKeys) return <p className="mb-3 rounded-lg bg-panel p-3 text-[13px] text-ink-3">이 서버는 계정별 AI 키를 받지 않도록 설정돼 있습니다. {acc.serverAi ? '서버의 AI를 씁니다.' : 'AI는 꺼져 있습니다.'}</p>;
 
   const done = () => { setEditing(false); void load(); refresh(); };
+  const isFree = acc.key?.provider === AI_FREE;
 
   return (
     <section className="mb-4 text-[13px]" aria-label="내 AI 키">
@@ -70,14 +148,21 @@ export function AiKeySection() {
         AI 기능(다듬기·찾기·글자 인식·받아쓰기·비서)은 <b className="text-ink-2">이 계정에 넣은 키로, 그 키 주인의 요금으로</b> 동작합니다.
         다른 사람(공유 노트 편집자·스페이스 멤버 포함)은 이 키를 쓸 수 없습니다. 키는 서버에 암호화해 두고 다시 보여 주지 않습니다.
         {!acc.key && (acc.serverAi ? ' 키를 넣기 전까지는 서버의 AI를 하루 정해진 횟수만큼 빌려 씁니다.' : ' 키를 넣기 전까지 AI는 꺼져 있습니다.')}
+        {acc.free?.available && ' 키가 없으면 서버 운영자의 Gemini 무료(기본 키)를 안내에 동의하고 같이 쓸 수도 있습니다.'}
       </p>
       {error && <p role="alert" className="mb-2 text-danger">{error}</p>}
+      {acc.key && allOff && onTurnAllOn && (
+        <div className="mb-2 flex items-center gap-2 rounded-lg bg-accent/10 p-2.5 text-[12px] text-ink-2" role="status">
+          <span className="flex-1">아래 'AI 기능'이 모두 꺼져 있어 아직 AI 단추가 보이지 않습니다.</span>
+          <button onClick={onTurnAllOn} className="shrink-0 rounded-md bg-ink px-2 py-1 text-app">모든 기능 켜기</button>
+        </div>
+      )}
 
-      {acc.key && !editing && <KeyCard acc={acc} onEdit={() => setEditing(true)} onDeleted={done} />}
+      {acc.key && !editing && (isFree ? <FreeCard acc={acc} onEdit={() => setEditing(true)} onChanged={done} /> : <KeyCard acc={acc} onEdit={() => setEditing(true)} onDeleted={done} />)}
       {(!acc.key || editing) && <KeyForm acc={acc} onSaved={done} onCancel={acc.key ? () => setEditing(false) : undefined} />}
 
-      {acc.key && <LimitsForm acc={acc} onSaved={done} />}
-      {acc.key && <Usage acc={acc} />}
+      {acc.key && !isFree && <LimitsForm acc={acc} onSaved={done} />}
+      {acc.key && !isFree && <Usage acc={acc} />}
     </section>
   );
 }
@@ -92,7 +177,7 @@ function KeyCard({ acc, onEdit, onDeleted }: { acc: AiAccount; onEdit(): void; o
     <div className="mb-3 rounded-lg border border-line p-3">
       <div className="flex items-center gap-2">
         <div className="min-w-0 flex-1">
-          <div className="font-semibold">{acc.providers[k.provider]?.label ?? k.provider}</div>
+          <div className="font-semibold">{acc.providers[k.provider as AiProviderKind]?.label ?? k.provider}</div>
           <div className="text-[12px] text-ink-3">
             키 <code className="font-mono" aria-label="저장된 키 앞뒤">{k.hint || '(키 없음)'}</code> · 모델 {k.model}
             {k.baseUrl && <> · {k.baseUrl}</>} · {when(k.savedAt)} 저장
@@ -115,7 +200,11 @@ function KeyCard({ acc, onEdit, onDeleted }: { acc: AiAccount; onEdit(): void; o
 }
 
 function KeyForm({ acc, onSaved, onCancel }: { acc: AiAccount; onSaved(): void; onCancel?(): void }) {
-  const cur = acc.key;
+  // Gemini 무료를 쓰는 중이면 '내 키'는 아직 없는 것으로
+  const cur = acc.key && acc.key.provider !== AI_FREE ? { ...acc.key, provider: acc.key.provider as AiProviderKind } : null;
+  const [freeOpen, setFreeOpen] = useState(false);
+  const free = acc.free;
+  const freeNow = acc.key?.provider === AI_FREE;
   const [provider, setProvider] = useState<AiProviderKind>(cur?.provider ?? 'anthropic');
   const [key, setKey] = useState('');
   const [model, setModel] = useState(cur?.model ?? '');
@@ -151,7 +240,23 @@ function KeyForm({ acc, onSaved, onCancel }: { acc: AiAccount; onSaved(): void; 
             <span className="min-w-0 flex-1 truncate">{acc.providers[p].label}{p === 'anthropic' && <span className="ml-1 text-[11px] text-accent">추천</span>}</span>
           </label>
         ))}
+        {free && !freeNow && (
+          <button
+            type="button"
+            role="radio"
+            aria-checked={false}
+            disabled={!free.available}
+            onClick={() => setFreeOpen(true)}
+            className="col-span-2 flex items-center gap-2 rounded-md border border-dashed border-line px-2 py-1.5 text-left enabled:hover:border-accent disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <span className="inline-block size-[13px] shrink-0 rounded-full border border-ink-3" />
+            <span className="min-w-0 flex-1 truncate">Gemini 무료 (기본 키)<span className="ml-1 text-[11px] text-accent">키 없이 · 무료</span></span>
+            <span className="shrink-0 text-[11px] text-ink-3">{free.available ? '누르면 안내' : '서버에 무료 키 없음'}</span>
+          </button>
+        )}
       </div>
+      {free && !free.available && !freeNow && <p className="-mt-1 mb-2 text-[11px] text-ink-3">Gemini 무료(기본 키)는 서버 관리자가 서버 설정(NOTE_GEMINI_FREE_KEY)에 무료 키를 넣으면 고를 수 있습니다.</p>}
+      {freeOpen && <FreeNoticeDialog acc={acc} onDone={() => { setFreeOpen(false); onSaved(); }} onCancel={() => setFreeOpen(false)} />}
       {provider === 'custom' && (
         <label className="mb-2 block">
           <span className="mb-0.5 block text-[12px] text-ink-3">AI 서버 주소 (OpenAI 호환, …/v1까지) 예) https://openrouter.ai/api/v1</span>
