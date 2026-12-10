@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Bell, CalendarDays, CalendarSync, CircleCheck, Clock, Download, Eye, EyeOff, FileStack, FolderSync, Hash, Layers, Paperclip, Star, Users, KeyRound, Keyboard, Lock, ShieldCheck, Megaphone, Plug, RotateCcw, Search, Settings as Gear, SlidersHorizontal, Sparkles, Upload, X } from 'lucide-react';
 import { DailySettingsBody } from './home/HomePane';
-import { exportNotesToEnex, importEnex } from '../db/enexIO';
+import { exportNotesToEnex, importEnexFiles, importMessage } from '../db/enexIO';
 import { useDialogs, useSafe } from './dialogs';
 import { addMemory, AI_LABELS, DEFAULT_SETTINGS, EDITOR_LABELS, TASK_REMINDER_CHOICES, upsertPrompt, type AppSettings } from '../core/settings';
 import { FONTS, FONT_SIZES } from './formatKit';
@@ -460,11 +460,8 @@ function ImportSection({ onDone }: { onDone(): void }) {
   const safe = useSafe();
   const [over, setOver] = useState(false);
   const run = async (files: File[]) => {
-    for (const f of files) {
-      toast(`'${f.name}' 가져오는 중…`);
-      const r = await safe(async () => importEnex(await f.text(), f.name));
-      if (r) toast(`노트 ${r.notes.toLocaleString('ko-KR')}개${r.files ? `, 첨부 ${r.files.toLocaleString('ko-KR')}개` : ''}를 '${r.notebookName}' 노트북으로 가져왔습니다.`);
-    }
+    const rs = await safe(() => importEnexFiles(files, (name) => toast(`'${name}' 가져오는 중…`)));
+    for (const r of rs ?? []) toast(importMessage(r));
     if (files.length) onDone();
   };
   const pick = () => {
@@ -474,7 +471,7 @@ function ImportSection({ onDone }: { onDone(): void }) {
   };
   return (
     <>
-      <Section title="내용 가져오기" desc="Evernote에서 내보낸 ENEX 파일을 노트로 바꿉니다. 파일마다 새 노트북이 하나 생깁니다." />
+      <Section title="내용 가져오기" desc="Evernote에서 내보낸 ENEX 파일을 노트로 바꿉니다. 태그·첨부·만든 날짜·작업도 함께 옮기고, 파일마다 새 노트북이 하나 생깁니다. 여러 파일로 나뉜 노트북은 한꺼번에 고르면 하나로 모읍니다." />
       <div
         onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
         onDrop={(e) => { e.preventDefault(); setOver(false); void run([...e.dataTransfer.files].filter((f) => /\.enex$/i.test(f.name) || f.type.includes('xml'))); }}
