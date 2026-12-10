@@ -1,5 +1,5 @@
 # 서버 이미지(linux/arm64) 빌드.
-# - main에 머지되면: 서버 테스트 → 라즈베리파이용 이미지를 빌드해 ghcr.io/age-code/evernote 에 올린다
+# - main에 머지되면: 서버 테스트 → 라즈베리파이용 이미지를 빌드해 ghcr.io/age-code/note 에 올린다
 #   (태그: latest, sha-<커밋 7자리>). Pi의 자동 업데이트(deploy/note-update.sh)가 몇 분 안에 받아 교체한다.
 # - PR에서는: 테스트와 빌드만 하고 올리지 않는다.
 # 저장소가 비공개라 이미지도 비공개다. Pi는 read:packages 권한 토큰으로 docker login 해 둔다(docs/raspberry-pi.md).
@@ -43,8 +43,10 @@ permissions:
   contents: read
 
 env:
-  # 저장소 이름은 note로 바뀌었지만 Pi가 받는 이미지 이름은 evernote로 고정한다(바꾸면 Pi 자동 업데이트가 끊긴다)
-  IMAGE: ghcr.io/age-code/evernote
+  IMAGE: ghcr.io/age-code/note
+  # 옮기는 동안만: 예전 이름(ghcr.io/age-code/evernote)에도 같은 이미지를 올린다.
+  # 아직 git pull 전인 Pi(예전 docker-compose.yml)도 계속 업데이트를 받게 하려는 것. 모든 Pi가 옮긴 뒤 지운다.
+  OLD_IMAGE: ghcr.io/age-code/evernote
 
 jobs:
   test:
@@ -82,7 +84,9 @@ jobs:
       - id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ${{ env.IMAGE }}
+          images: |
+            ${{ env.IMAGE }}
+            ${{ env.OLD_IMAGE }}
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
             type=sha,prefix=sha-

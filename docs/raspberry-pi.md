@@ -30,7 +30,7 @@ nano server/.env      # 필요한 것만 고치기 (아래 '설정' 참고). 그
 
 ### 3. 이미지 받기와 실행
 
-서버 이미지는 main에 머지될 때마다 GitHub Actions가 Pi용(linux/arm64)으로 빌드해 `ghcr.io/age-code/evernote` 에 올립니다.
+서버 이미지는 main에 머지될 때마다 GitHub Actions가 Pi용(linux/arm64)으로 빌드해 `ghcr.io/age-code/note` 에 올립니다.
 Pi는 받아서 실행만 하므로 빌드 부담이 없습니다. 저장소가 비공개라 이미지도 비공개여서, 받으려면 한 번 로그인해야 합니다.
 
 1. GitHub → Settings → Developer settings → Personal access tokens → **Tokens (classic)** → Generate new token (classic).
@@ -54,7 +54,7 @@ Pi는 받아서 실행만 하므로 빌드 부담이 없습니다. 저장소가 
 집 안 다른 기기에서 `http://<라즈베리파이 IP>:8000` 으로 열려면 저장소 맨 위에 `.env` 파일을 만들어 `NOTE_BIND=0.0.0.0` 을 넣고 `docker compose up -d` 합니다.
 (`docker-compose.yml` 은 고치지 마세요. 고치면 `git pull` 이 막힙니다. Pi마다 다른 값은 `.env` 에 넣고, 이 파일은 git이 무시합니다.)
 
-Pi에서 직접 빌드하고 싶으면 `docker build -t ghcr.io/age-code/evernote:latest .` 후 `docker compose up -d` (Pi 3에서는 수 분 동안 CPU를 다 씁니다. 자동 업데이트를 켜 두면 다음 확인 때 받은 이미지로 바뀝니다).
+Pi에서 직접 빌드하고 싶으면 `docker build -t ghcr.io/age-code/note:latest .` 후 `docker compose up -d` (Pi 3에서는 수 분 동안 CPU를 다 씁니다. 자동 업데이트를 켜 두면 다음 확인 때 받은 이미지로 바뀝니다).
 
 ### 4. 내 계정 만들기
 
@@ -103,11 +103,29 @@ git pull
 
 ### 예전 버전으로 되돌리기
 
-이미지는 `latest` 와 함께 커밋마다 `sha-<커밋 7자리>` 태그로도 남습니다(GitHub 저장소 → Packages → evernote 에서 목록 확인. 저장소 이름은 note로 바뀌었지만 이미지 이름은 evernote 그대로).
+이미지는 `latest` 와 함께 커밋마다 `sha-<커밋 7자리>` 태그로도 남습니다(GitHub 저장소 → Packages → note 에서 목록 확인).
 저장소 맨 위 `.env` 에 `NOTE_IMAGE_TAG=sha-abc1234` 를 넣고 `docker compose up -d` 하면 그 버전으로 고정됩니다(자동 업데이트도 그 태그만 봅니다).
 줄을 지우면 다시 최신을 따라갑니다. 데이터는 볼륨에 남아 있어 그대로 이어집니다.
 
 ---
+
+### 이미지 이름이 바뀐 경우 (evernote → note, 2026-12)
+
+이미지 이름이 `ghcr.io/age-code/evernote` 에서 `ghcr.io/age-code/note` 로 바뀌었습니다. 자동 업데이트를 켠 Pi는 따로 할 일이 없습니다.
+다음 확인 때 `git pull` 로 새 `docker-compose.yml` 을 받고 새 이름의 이미지로 바꿉니다. 데이터 볼륨은 그대로 이어집니다.
+(새 이름 이미지가 처음 올라가기 전 몇 분 동안은 `journalctl -u note-update` 에 받기 실패가 보일 수 있습니다. 그동안 서버는 예전 이미지로 계속 돕니다.)
+
+손으로 바로 옮기려면:
+
+```bash
+cd ~/note
+git pull --ff-only
+./deploy/note-up.sh --pull
+docker image rm ghcr.io/age-code/evernote:latest   # 예전 이름 이미지 정리 (선택)
+```
+
+`.env` 에 `NOTE_IMAGE_TAG=sha-…` 로 고정해 두었다면, 그 태그는 새 이름에 없을 수 있으니 줄을 지우고 최신을 받은 뒤 다시 고정하세요.
+옮기는 동안은 예전 이름에도 같은 이미지를 올리므로, 아직 `git pull` 을 못 한 Pi도 업데이트를 계속 받습니다.
 
 ## 방법 B. Docker 없이 (systemd)
 
