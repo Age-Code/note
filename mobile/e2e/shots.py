@@ -1,0 +1,326 @@
+#!/usr/bin/env python3
+"""안드로이드 에뮬레이터에서 note 앱 주요 화면을 찍는다 (GitHub Actions android.yml이 부름).
+
+adb + uiautomator로 글자를 찾아 누르고, 한글 입력은 ADBKeyBoard(방송으로 글자 넣는 입력기)로 넣는다.
+한 단계가 실패해도 멈추지 않고 다음 화면으로 넘어간다(그때 화면 구조를 out/ui-*.xml로 남김).
+
+사용: python3 shots.py <출력 폴더>
+"""
+import base64
+import re
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+PKG = 'io.github.agecode.note'
+OUT = Path(sys.argv[1] if len(sys.argv) > 1 else 'shots')
+OUT.mkdir(parents=True, exist_ok=True)
+log_lines: list[str] = []
+
+
+def log(msg: str) -> None:
+    print(msg, flush=True)
+    log_lines.append(msg)
+
+
+def adb(*args: str, check: bool = False) -> str:
+    r = subprocess.run(['adb', *args], capture_output=True, text=True, timeout=120)
+    if check and r.returncode:
+        raise RuntimeError(f'adb {args}: {r.stderr.strip()}')
+    return r.stdout
+
+
+def sh(cmd: str) -> str:
+    return adb('shell', cmd)
+
+
+def dump() -> ET.Element | None:
+    for _ in range(3):
+        sh('uiautomator dump /sdcard/ui.xml >/dev/null 2>&1')
+        raw = adb('exec-out', 'cat /sdcard/ui.xml')
+        if raw.strip().startswith('<?xml'):
+            try:
+                return ET.fromstring(raw)
+            except ET.ParseError:
+                pass
+        time.sleep(1)
+    return None
+
+
+def bounds(n: ET.Element) -> tuple[int, int, int, int]:
+    x1, y1, x2, y2 = map(int, re.findall(r'\d+', n.get('bounds', '[0,0][0,0]')))
+    return x1, y1, x2, y2
+
+
+def find(pattern: str, last: bool = False, cls: str | None = None) -> ET.Element | None:
+    root = dump()
+    if root is None:
+        return None
+    rx = re.compile(pattern)
+    hits = []
+    for n in root.iter('node'):
+        if cls and cls not in n.get('class', ''):
+            continue
+        for attr in ('text', 'content-desc', 'hint'):
+            v = n.get(attr) or ''
+            if v and rx.fullmatch(v):
+                hits.append(n)
+                break
+    hits = [h for h in hits if bounds(h)[3] > bounds(h)[1]]
+    if not hits:
+        return None
+    return max(hits, key=lambda h: bounds(h)[1]) if last else hits[0]
+
+
+def dismiss_anr() -> bool:
+    # 느린 에뮬레이터에서 'Pixel Launcher isn't responding' 같은 시스템 창이 앱을 가리면 'Wait'를 누른다
+    w = find(r'Wait|기다리기')
+    if w is not None and find(r".*(isn't responding|응답하지 않음).*") is not None:
+        x1, y1, x2, y2 = bounds(w)
+        tap_xy((x1 + x2) // 2, (y1 + y2) // 2)
+        return True
+    return False
+
+
+def wait_for(pattern: str, timeout: float = 20, last: bool = False) -> ET.Element:
+    end = time.time() + timeout
+    while time.time() < end:
+        n = find(pattern, last=last)
+        if n is not None:
+            return n
+        if dismiss_anr():
+            end += 5
+        time.sleep(1)
+    raise TimeoutError(f'화면에서 못 찾음: {pattern}')
+
+
+def tap_xy(x: int, y: int) -> None:
+    sh(f'input tap {x} {y}')
+    time.sleep(1.2)
+
+
+def tap(pattern: str, timeout: float = 15, last: bool = False) -> ET.Element:
+    n = wait_for(pattern, timeout, last=last)
+    x1, y1, x2, y2 = bounds(n)
+    tap_xy((x1 + x2) // 2, (y1 + y2) // 2)
+    return n
+
+
+def tab(label: str) -> None:
+    # 아래 내비바: 접근성 이름이 '노트, tab, 2 of 5' 같은 꼴이거나 글자만 있다. 맨 아래 것을 고른다.
+    try:
+        tap(rf'{label}(, tab.*)?', last=True)
+    except TimeoutError:
+        tap(label, last=True)
+    time.sleep(1)
+
+
+def type_text(s: str) -> None:
+    b64 = base64.b64encode(s.encode()).decode()
+    sh(f'am broadcast -a ADB_INPUT_B64 --es msg {b64} >/dev/null')
+    time.sleep(0.8)
+
+
+def enter() -> None:
+    sh('input keyevent 66')
+    time.sleep(0.6)
+
+
+def back() -> None:
+    sh('input keyevent 4')
+    time.sleep(1.5)
+
+
+def shot(name: str) -> None:
+    time.sleep(1.5)
+    png = subprocess.run(['adb', 'exec-out', 'screencap', '-p'], capture_output=True, timeout=60).stdout
+    (OUT / f'{name}.png').write_bytes(png)
+    log(f'찍음 {name}.png')
+
+
+def launch(clear: bool) -> None:
+    sh(f'am force-stop {PKG}')
+    if clear:
+        sh(f'pm clear {PKG}')
+        # 알림 권한을 미리 줘서 권한 창이 화면을 가리지 않게
+        sh(f'pm grant {PKG} android.permission.POST_NOTIFICATIONS')
+    sh(f'monkey -p {PKG} -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1')
+    time.sleep(6)
+
+
+def step(name: str, fn) -> None:
+    try:
+        fn()
+    except Exception as e:  # noqa: BLE001 — 한 단계가 실패해도 계속 찍는다
+        log(f'실패 {name}: {e}')
+        root = dump()
+        if root is not None:
+            (OUT / f'ui-{name}.xml').write_text(ET.tostring(root, encoding='unicode'))
+        shot(f'fail-{name}')
+
+
+def write_note(title: str, lines: list[str]) -> None:
+    tap('새 노트', timeout=10)
+    t = wait_for('제목', timeout=15)
+    x1, y1, x2, y2 = bounds(t)
+    tap_xy((x1 + x2) // 2, (y1 + y2) // 2)
+    type_text(title)
+    # 제목 아래 본문(WebView 편집기)을 눌러 커서를 옮긴다
+    tap_xy((x1 + x2) // 2, y2 + 140)
+    time.sleep(1)
+    for i, line in enumerate(lines):
+        type_text(line)
+        if i < len(lines) - 1:
+            enter()
+
+
+# ---------------------------------------------------------------- 시작
+# 부팅 직후엔 런처가 바빠 '응답 없음' 창이 뜨기 쉬워서 조금 쉬었다 시작
+for _ in range(60):
+    if sh('getprop sys.boot_completed').strip() == '1':
+        break
+    time.sleep(2)
+time.sleep(20)
+sh('settings put global hide_error_dialogs 1')
+sh('settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0')
+sh('ime enable com.android.adbkeyboard/.AdbIME')
+sh('ime set com.android.adbkeyboard/.AdbIME')
+# 입력기가 실제로 바뀔 때까지 기다린다(안 바뀐 채 시작하면 글자가 안 들어가 뒤 단계가 다 빈 화면이 됨)
+for _ in range(20):
+    if 'adbkeyboard' in sh('settings get secure default_input_method'):
+        break
+    sh('ime set com.android.adbkeyboard/.AdbIME')
+    time.sleep(1)
+time.sleep(2)
+sh('cmd uimode night no')
+
+
+def s_welcome():
+    launch(clear=True)
+    wait_for('서버 없이 이 기기에서만 쓰기', timeout=60)
+    shot('01-처음-서버주소')
+
+
+def s_login():
+    tap('예: .*', timeout=10)
+    type_text('https://note.gwang.store')
+    sh('input keyevent 111')  # 키보드 닫기(ESC)
+    tap('연결')
+    wait_for('로그인', timeout=40, last=False)
+    shot('02-로그인')
+    tap('계정 만들기', timeout=10)
+    shot('03-계정만들기')
+
+
+def s_local():
+    launch(clear=True)
+    tap('서버 없이 이 기기에서만 쓰기', timeout=60)
+    wait_for('새 노트', timeout=20)
+    shot('04-홈-처음')
+
+
+def s_note1():
+    write_note('주간 회의 메모', ['다음 주 출시 일정 확인', '디자인 검토는 목요일 오후 2시', '[] 발표 자료 정리', '예산표 다시 보기'])
+    shot('05-노트-편집기')
+    back()
+    back()
+
+
+def s_note2():
+    wait_for('새 노트', timeout=10)
+    write_note('여행 준비물', ['여권, 충전기, 우산', '숙소 체크인 3시'])
+    back()
+    back()
+
+
+def s_note3():
+    wait_for('새 노트', timeout=10)
+    write_note('읽을 책', ['사피엔스', '코스모스'])
+    back()
+    back()
+
+
+def s_home():
+    tab('홈')
+    shot('06-홈-노트있음')
+
+
+def s_notes():
+    tab('노트')
+    shot('07-노트목록')
+
+
+def s_tasks():
+    tab('작업')
+    tap('작업 추가', timeout=10)
+    for x in ['보고서 마무리', '장보기', '운동 30분']:
+        type_text(x)
+        enter()
+    sh('input keyevent 111')
+    shot('08-작업')
+
+
+def s_month():
+    tap('달력', timeout=10)
+    shot('09-달력')
+
+
+def s_agenda():
+    tap('일정', timeout=10)
+    shot('10-일정')
+
+
+def s_notebooks():
+    tab('노트북')
+    shot('11-노트북')
+
+
+def s_more():
+    tab('더보기')
+    shot('12-더보기')
+    sh('input swipe 540 1700 540 500 400')
+    time.sleep(1)
+    shot('13-더보기-아래')
+
+
+def s_search():
+    tab('홈')
+    tap('검색', timeout=10)
+    type_text('회의')
+    enter()
+    sh('input keyevent 111')
+    shot('14-검색')
+    back()
+
+
+def s_event():
+    tab('홈')
+    tap('새 일정', timeout=10)
+    shot('15-새일정')
+    back()
+    if find('일정 이름') is not None:  # 첫 back은 키보드만 닫을 수 있음
+        back()
+
+
+def s_dark():
+    sh('cmd uimode night yes')
+    time.sleep(3)
+    tab('홈')
+    shot('16-홈-어둡게')
+    tab('노트')
+    shot('17-노트목록-어둡게')
+    sh('cmd uimode night no')
+
+
+for name, fn in [
+    ('welcome', s_welcome), ('login', s_login), ('local', s_local),
+    ('note1', s_note1), ('note2', s_note2), ('note3', s_note3),
+    ('home', s_home), ('notes', s_notes), ('tasks', s_tasks), ('month', s_month), ('agenda', s_agenda),
+    ('notebooks', s_notebooks), ('more', s_more), ('search', s_search), ('event', s_event), ('dark', s_dark),
+]:
+    log(f'== {name}')
+    step(name, fn)
+
+(OUT / 'log.txt').write_text('\n'.join(log_lines) + '\n')
