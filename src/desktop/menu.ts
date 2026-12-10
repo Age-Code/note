@@ -56,11 +56,14 @@ export const MENU_KEYS: MenuKey[] = [
   // 노트
   { id: 'note-window', label: '새 창에서 노트 열기', win: 'Alt+O' },
   { id: 'note-tab', label: '새 탭에서 노트 열기', win: 'Alt+Shift+O' },
+  { id: 'note-light', label: '라이트 편집기에서 노트 열기', win: 'Mod+Alt+O', mac: 'Mod+Alt+O' },
   { id: 'note-prev', label: '목록의 이전 노트', win: 'Mod+Alt+←', mac: 'Mod+Alt+←' },
   { id: 'note-next', label: '목록의 다음 노트', win: 'Mod+Alt+→', mac: 'Mod+Alt+→' },
   { id: 'note-share', label: '노트 공유', win: 'Alt+S' },
   { id: 'note-move', label: '노트 이동', win: 'Alt+Shift+M' },
   { id: 'note-tags', label: '태그 편집', win: 'Mod+Alt+T', mac: 'Mod+Alt+T' },
+  { id: 'note-link', label: '노트 링크 복사', win: 'Mod+Alt+L', mac: 'Mod+Alt+L' },
+  { id: 'note-internal-link', label: '내부 링크 복사', win: 'Mod+Alt+Shift+C', mac: 'Mod+Alt+Shift+C' },
   { id: 'note-find', label: '찾기 및 바꾸기', win: 'Mod+H', mac: 'Mod+Alt+F' },
   { id: 'note-info', label: '노트 정보', win: 'Mod+Shift+I', mac: 'Mod+Shift+I' },
   // 창

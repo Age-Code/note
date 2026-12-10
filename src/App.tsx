@@ -1,3 +1,4 @@
+import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, Loader2, Menu as MenuIcon, Plus, Sparkles } from 'lucide-react';
 import { useAi } from './ui/ai/AiContext';
@@ -71,6 +72,8 @@ const load = <T,>(k: string, d: T): T => {
     return d;
   }
 };
+/** 처음 설치한 기기(테마를 한 번도 고른 적 없음)면 Evernote처럼 '시스템 설정 사용'으로 시작 */
+const FIRST_RUN_THEME = (() => { try { return localStorage.getItem('sn.theme') === null; } catch { return false; } })();
 const useStored = <T,>(k: string, d: T) => {
   const [v, setV] = useState<T>(() => load(k, d));
   useEffect(() => localStorage.setItem(`sn.${k}`, JSON.stringify(v)), [k, v]);
@@ -243,7 +246,7 @@ function Splash() {
 
 function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggleTheme(): void; account: Account }) {
   // '시스템 설정 따르기': 켜 두면 OS 밝기가 바뀔 때 테마를 따라 바꾼다. 직접 고르면 꺼진다
-  const [followSystem, setFollowSystem] = useStored('themeSystem', false);
+  const [followSystem, setFollowSystem] = useStored('themeSystem', FIRST_RUN_THEME);
   const [sysLight, setSysLight] = useState(() => !!window.matchMedia?.('(prefers-color-scheme: light)').matches);
   useEffect(() => {
     const mq = window.matchMedia?.('(prefers-color-scheme: light)');
@@ -273,7 +276,6 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
   const { notes } = useVisibleNotes(view, sort);
   const { toast, promptForm: askForm } = useDialogs();
   const safeRun = useSafe();
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [prefsOpen, setPrefsOpen] = useState<null | SettingsTab>(null);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const appSettings = useAppSettings();
@@ -281,7 +283,9 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
   // 데스크톱 창은 휴대폰 화면으로 바뀌지 않는다 (Evernote처럼 좁아지면 사이드바만 아이콘 레일로)
   const narrow = useNarrow() && !isDesktop;
   // Evernote: 창 폭 1000 이하에서는 사이드바가 저절로 아이콘 줄(72)로 접힌다. 펼치기를 누르면 그 창 크기 동안만 펼침
-  const autoRail = useMedia('(max-width: 1000px)') && !narrow && !isDesktop;
+  // 좁은 창(1000px 미만): 웹은 그동안만 레일로 접고(넓히면 다시 펼침), 데스크톱은 접힌 채로 둔다(아래 effect)
+  const smallWin = useMedia('(max-width: 999px)');
+  const autoRail = smallWin && !narrow && !isDesktop;
   const [railOpen, setRailOpen] = useState(false);
   useEffect(() => { if (!autoRail) setRailOpen(false); }, [autoRail]);
   const [drawer, setDrawer] = useState(false);
@@ -500,7 +504,7 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
       onDesktopEvent('new-note', () => void latest.current.newNote()),
       onDesktopEvent('search', () => latest.current.focusSearch()),
       onDesktopEvent('new-tab', () => latest.current.newTab()),
-      onDesktopEvent('settings', () => setSettingsOpen(true)),
+      onDesktopEvent('settings', () => setPrefsOpen('app')),
       onDesktopEvent('new-note-window', async () => {
         const n = await repo.createNote();
         await latest.current.openSelectedInWindow(n.guid);
@@ -526,7 +530,7 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
       const id = (Object.keys(keys) as ShortcutId[]).find((k) => keys[k] === combo);
       if (!id) return;
       e.preventDefault();
-      const go: Partial<Record<ShortcutId, View>> = { goHome: { type: 'home' }, goNotes: { type: 'all' }, goTasks: { type: 'tasks' }, goFiles: { type: 'files' }, goCalendar: { type: 'calendar' }, goShared: { type: 'shared' }, goTemplates: { type: 'templates' } };
+      const go: Partial<Record<ShortcutId, View>> = { goHome: { type: 'home' }, goNotes: { type: 'all' }, goTasks: { type: 'tasks' }, goFiles: { type: 'files' }, goCalendar: { type: 'calendar' }, goNotebooks: { type: 'notebooks' }, goTags: { type: 'tags' }, goShared: { type: 'shared' }, goTemplates: { type: 'templates' } };
       if (go[id]) setView(go[id]!);
       else if (id === 'search') focusSearch();
       else if (id === 'sidebar') setCollapsed((c) => !c);
@@ -601,6 +605,14 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
           return { ...c, sidebar: { ...c.sidebar, hide: [...hide] } };
         });
         return void syncMenu(true);
+      case 'sidebar-counts': case 'sidebar-quick': {
+        const k = id === 'sidebar-counts' ? 'counts' : 'quick';
+        void saveSettings((c) => {
+          const cur = k === 'counts' ? !!c.sidebar?.counts : c.sidebar?.quick !== false;
+          return { ...c, sidebar: { hide: [], ...c.sidebar, [k]: !cur } };
+        });
+        return void syncMenu(true);
+      }
       case 'slash-hint-on': case 'slash-hint-off': setSlashHint(id === 'slash-hint-on'); return void syncMenu(true);
       case 'width-read': case 'width-full':
         void saveSettings((c) => ({ ...c, editor: { ...c.editor, fullWidth: id === 'width-full' } }));
@@ -610,9 +622,8 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
       case 'prev-tab': return switchTabs((s) => cycleTabs(s, -1));
       case 'close-tab': return tabActions.close(tabs.active);
       case 'minimize': return void minimizeWindow();
-      case 'account': return setPrefsOpen('personal');
-      case 'desktop-settings': return setSettingsOpen(true);
-      case 'settings': return setPrefsOpen('editor');
+      case 'account': return setPrefsOpen('security');
+      case 'desktop-settings': case 'settings': return setPrefsOpen('app');
       case 'help': return void openExternal('https://github.com/Age-Code/note#readme');
       case 'support': return void openExternal('https://github.com/Age-Code/note/issues/new');
       case 'feedback': return void openExternal('https://github.com/Age-Code/note/discussions');
@@ -678,11 +689,14 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
   };
   const menuUser = account.kind === 'user' ? account.email.split('@')[0] : null;
   const recentShown = !(appSettings.sidebar?.hide ?? []).includes('recent');
+  const countsShown = !!appSettings.sidebar?.counts;
+  const quickShown = appSettings.sidebar?.quick !== false;
+  const noteShortcut = !!useLiveQuery(async () => selected && ((await repo.getShortcuts()).some((x) => x.kind === 'note' && x.id === selected)), [selected]);
   const [canBack, canForward] = [canGoBack(tabs), canGoForward(tabs)];
-  const menuNow: MenuState = { noteOpen, theme: followSystem ? 'system' : theme, fullWidth: appSettings.editor.fullWidth, user: menuUser, sidebarHidden: collapsed, slashHint, recentShown, canBack, canForward };
+  const menuNow: MenuState = { noteOpen, theme: followSystem ? 'system' : theme, fullWidth: appSettings.editor.fullWidth, user: menuUser, sidebarHidden: collapsed, slashHint, recentShown, countsShown, quickShown, shortcut: noteShortcut, canBack, canForward };
   const menuState = useRef(menuNow);
   menuState.current = menuNow;
-  useEffect(() => { if (isDesktop) syncMenu(); }, [noteOpen, theme, followSystem, appSettings.editor.fullWidth, menuUser, collapsed, slashHint, recentShown, canBack, canForward]);
+  useEffect(() => { if (isDesktop) syncMenu(); }, [noteOpen, theme, followSystem, appSettings.editor.fullWidth, menuUser, collapsed, slashHint, recentShown, countsShown, quickShown, noteShortcut, canBack, canForward]);
   // 창 제목 줄·메뉴 막대도 앱 테마를 따른다
   useEffect(() => { void setWindowTheme(theme).catch(() => undefined); }, [theme]);
   // 앱을 켤 때: 지난번 화면 배율, 메뉴 막대 숨김
@@ -692,14 +706,7 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
     if (menuBarHidden()) void setMenuBarVisible(false).catch(() => undefined);
   }, []);
   // Evernote처럼 창이 좁아지거나(1000px 미만: 캡처 기준 폭 720 창 = 실제 약 950px에서 레일) AI 비서를 열면 사이드바를 아이콘 레일로 접는다 (넓혀도 접힌 채, F10으로 펼침)
-  useEffect(() => {
-    if (!isDesktop) return;
-    const m = window.matchMedia('(max-width: 999px)');
-    const on = () => { if (m.matches) setCollapsed(true); };
-    on();
-    m.addEventListener('change', on);
-    return () => m.removeEventListener('change', on);
-  }, []);
+  useEffect(() => { if (isDesktop && smallWin) setCollapsed(true); }, [smallWin]);
   useEffect(() => { if (isDesktop && assistantOpen) setCollapsed(true); }, [assistantOpen]);
 
   latest.current = { newNote, newTab, focusSearch, openSelectedInWindow };
@@ -753,7 +760,7 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
         if (t) { localStorage.setItem('sn.templates.sel', t.guid); setView({ type: 'templates' }); }
       }}
       onAiPrompt={() => { if (asDrawer) setDrawer(false); if (user) setAssistantOpen(true); else setPrefsOpen('ai'); }}
-      extras={{ theme, toggleTheme, onPrefs: (t) => setPrefsOpen(t ?? 'app'), onShortcuts: narrow ? undefined : () => setShortcutsOpen(true), newsDot: appSettings.seenWhatsNew !== LATEST_RELEASE, onSettings: isDesktop ? () => setSettingsOpen(true) : undefined }}
+      extras={{ theme, toggleTheme, onPrefs: (t) => setPrefsOpen(t ?? 'app'), onShortcuts: narrow ? undefined : () => setShortcutsOpen(true), newsDot: appSettings.seenWhatsNew !== LATEST_RELEASE }}
       account={account} query={query} setQuery={setQuery}
       onCollapse={() => (asDrawer ? setDrawer(false) : autoRail ? setRailOpen(false) : setCollapsed(true))}
       notebookShare={notebookShare}
@@ -800,7 +807,7 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
           </div>
         )
       ) : lay.expanded ? null : collapsed || (autoRail && !railOpen) || (assistantOpen && !narrow) ? (
-        <SidebarRail view={view} setView={setView} onExpand={() => { if (assistantOpen && !narrow) setAssistantOpen(false); if (autoRail) setRailOpen(true); else setCollapsed(false); }} onNewNote={newNote} onSearch={focusSearch} />
+        <SidebarRail view={view} setView={setView} shared={!!user} onExpand={() => { if (assistantOpen && !narrow) setAssistantOpen(false); if (autoRail) setRailOpen(true); else setCollapsed(false); }} onNewNote={newNote} onSearch={focusSearch} />
       ) : (
         sidebar(false)
       )}
@@ -852,7 +859,6 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
       {shortcutsOpen && !narrow && <ShortcutsPanel onClose={() => setShortcutsOpen(false)} onCustomize={() => { setShortcutsOpen(false); setPrefsOpen('keys'); }} />}
       {assistantOpen && user && !narrow && <AssistantPanel docked key={askText ?? ''} initial={askText} noteGuid={selected} onOpenNote={openNote} onClose={() => { setAssistantOpen(false); setAskText(undefined); }} />}
     </div>
-      {settingsOpen && <DesktopSettings onClose={() => setSettingsOpen(false)} onShortcuts={() => setShortcutsOpen(true)} />}
       {org.colorDialog}
       {prefsOpen && <SettingsDialog initial={prefsOpen} email={user?.email ?? null} appearance={{ theme, system: followSystem, setSystem: setFollowSystem, setTheme: (t) => { setFollowSystem(false); if (t !== theme) flipTheme(); } }} onClose={() => setPrefsOpen(null)} />}
       {assistantOpen && user && narrow && <AssistantPanel key={askText ?? ''} initial={askText} noteGuid={selected} onOpenNote={openNote} onClose={() => { setAssistantOpen(false); setAskText(undefined); }} />}
@@ -863,6 +869,8 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
           openNote: (g) => openInNewTab({ view: { type: 'all' }, selected: g }),
           newNote: async (title) => { const n = await safeRun(() => repo.createNote(undefined, title ? { title } : {})); if (n) { setFreshGuid(n.guid); openInNewTab({ view: { type: 'all' }, selected: n.guid }); } },
           setView: (v) => openInNewTab({ view: v }),
+          openInWindow: isDesktop ? (g) => void openSelectedInWindow(g) : undefined,
+          notify: (m) => toast(m),
         }} />
       )}
       {searchOpen && (
@@ -872,9 +880,11 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
           newNote: async (title) => { const n = await safeRun(() => repo.createNote(undefined, { title })); if (n) { setViewRaw({ type: 'all' }); setSelected(n.guid); } },
           setView,
           ask: user && appSettings.ai.assistant ? (q) => { setAskText(q); setAssistantOpen(true); } : undefined,
+          openInWindow: isDesktop ? (g) => void openSelectedInWindow(g) : undefined,
+          notify: (m) => toast(m),
         }} />
       )}
-      {!assistantOpen && !(narrow && drawer) && <AiFab raised={notesView && !!selected} onAssistant={user ? () => setAssistantOpen(true) : undefined} onPrefs={() => setPrefsOpen('ai')} />}
+      {!assistantOpen && !shortcutsOpen && !(narrow && drawer) && <AiFab raised={notesView && !!selected} onAssistant={user ? () => setAssistantOpen(true) : undefined} onPrefs={() => setPrefsOpen('ai')} />}
       {picker && (
         <TemplatePicker onClose={() => setPicker(false)} onPick={(id) => { setPicker(false); void newFromTemplate(id); }} />
       )}
