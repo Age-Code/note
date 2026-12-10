@@ -35,6 +35,8 @@ CSP = "; ".join([
     "frame-ancestors 'none'",
 ])
 
+API_CSP = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+
 
 class SecurityHeaders:
     """모든 응답에 보안 머리글을 붙인다 (순수 ASGI라 실시간 알림 스트림도 그대로 흐른다)."""
@@ -45,7 +47,10 @@ class SecurityHeaders:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
-        is_api = scope.get("path", "").startswith("/api/")
+        path = scope.get("path", "")
+        is_api = path.startswith("/api/") or path == "/mcp"
+        # 개발용 API 문서 화면은 바깥 CDN 스크립트를 쓴다 (https 공개 서버에서는 꺼져 있다)
+        is_docs = path in ("/api/docs", "/api/docs/oauth2-redirect")
 
         started = False
 
@@ -67,6 +72,13 @@ class SecurityHeaders:
                 add(b"permissions-policy", "camera=(self), microphone=(self), geolocation=(), payment=(), usb=()")
                 if not is_api:
                     add(b"content-security-policy", CSP)
+                elif not is_docs:
+                    # API 응답은 화면이 아니다: 브라우저가 문서로 열어도 아무것도 불러오거나 실행하지 않게
+                    add(b"content-security-policy", API_CSP)
+                if is_api:
+                    # 계정마다 다른 응답이 중간 캐시(프록시·CDN)나 공용 컴퓨터 브라우저 캐시에 남지 않게.
+                    # 첨부·캘린더 피드처럼 따로 정한 길은 그 값을 그대로 둔다
+                    add(b"cache-control", "no-store")
                 if self.hsts:
                     add(b"strict-transport-security", "max-age=31536000")
                 message["headers"] = headers
