@@ -13,6 +13,6 @@ export const LIMITS = {
   SEARCH_QUERY_MAX: 1_024,
   /** 추정: 레거시 무료 상수 25 MB로 시작 */
   RESOURCE_SIZE_MAX: 25 * 1024 * 1024,
-  PASSWORD_MIN: 6,
+  PASSWORD_MIN: 8,
   PASSWORD_MAX: 64,
 } as const;

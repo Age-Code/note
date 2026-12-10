@@ -81,7 +81,8 @@ export function AuthScreen({
     e.preventDefault();
     setError(null);
     setInfo(null);
-    if (mode !== 'reset' && (password.length < LIMITS.PASSWORD_MIN || password.length > LIMITS.PASSWORD_MAX)) {
+    // 길이 규칙은 새로 정하는 비밀번호에만. 로그인에 걸면 예전 규칙(6자)으로 만든 계정이 못 들어온다.
+    if ((mode === 'signup' || mode === 'newPassword') && (password.length < LIMITS.PASSWORD_MIN || password.length > LIMITS.PASSWORD_MAX)) {
       setError(`비밀번호는 ${LIMITS.PASSWORD_MIN}~${LIMITS.PASSWORD_MAX}자로 정해 주세요.`);
       return;
     }

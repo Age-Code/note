@@ -19,7 +19,7 @@ from .security import DUMMY_HASH, hash_password, new_token, now_ms, token_hash, 
 
 router = APIRouter(prefix="/api/auth")
 
-PASSWORD_MIN, PASSWORD_MAX = 6, 64
+PASSWORD_MIN, PASSWORD_MAX = 8, 64  # 새로 정하는 비밀번호만 본다(로그인은 길이를 따지지 않아 옛 6~7자 계정도 그대로 들어옴)
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 CONFIRM_TTL = 3 * DAY_MS
 RESET_TTL = 3_600_000

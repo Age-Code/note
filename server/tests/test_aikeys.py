@@ -40,7 +40,7 @@ def mails(c):
     return [json.loads(x) for x in c.outbox.read_text(encoding="utf-8").strip().splitlines()]
 
 
-def save(c, t, key=KEY_A, pw="secret1", **kw):
+def save(c, t, key=KEY_A, pw="secret123", **kw):
     body = {"provider": "anthropic", "model": "", "key": key, "password": pw, **kw}
     return c.put("/api/ai/account/key", json=body, headers=h(t))
 
@@ -156,7 +156,7 @@ def test_shared_note_editor_and_link_visitor_cannot_use_owner_key(make_client):
     ta, tb, owner = a["token"], b["token"], a["user"]["id"]
     assert save(c, ta).status_code == 200
     # 주인은 첨부 자동 글자 인식을 켰다
-    assert c.put("/api/ai/account/prefs", json={"paused": False, "dailyRequests": 100, "monthlyRequests": 1500, "monthlyTokens": 2000000, "autoOcr": True, "password": "secret1"}, headers=h(ta)).status_code == 200
+    assert c.put("/api/ai/account/prefs", json={"paused": False, "dailyRequests": 100, "monthlyRequests": 1500, "monthlyTokens": 2000000, "autoOcr": True, "password": "secret123"}, headers=h(ta)).status_code == 200
     g = str(uuid.uuid4())
     put(c, ta, "note", g, {"title": "공유", "content": {"type": "doc"}, "contentText": "회의", "active": True})
     assert c.put(f"/api/notes/{owner}/{g}/share/people", json={"email": "b@example.com", "permission": "modify"}, headers=h(ta)).status_code == 200
@@ -210,7 +210,7 @@ def test_reauth_required_and_mail_notice(make_client):
     assert save(c, t, key="", provider="openai").status_code == 422
     # 지우기도 비밀번호
     assert c.post("/api/ai/account/key/delete", json={}, headers=h(t)).status_code == 403
-    assert c.post("/api/ai/account/key/delete", json={"password": "secret1"}, headers=h(t)).status_code == 200
+    assert c.post("/api/ai/account/key/delete", json={"password": "secret123"}, headers=h(t)).status_code == 200
     assert c.get("/api/ai/account", headers=h(t)).json()["key"] is None
     assert len([x for x in mails(c) if "AI 설정" in x["subject"]]) == 3
     # 너무 많이 틀리면 잠시 막힘
@@ -247,7 +247,7 @@ def test_google_only_account_uses_email_code(make_client):
     con.execute("update users set password_hash = '!' where id = ?", (u["user"]["id"],))
     con.commit()
     assert c.get("/api/ai/account", headers=h(t)).json()["needs"]["password"] is False
-    assert save(c, t, pw="secret1").status_code == 403
+    assert save(c, t, pw="secret123").status_code == 403
     assert c.post("/api/ai/account/email-code", headers=h(t)).status_code == 200
     code = [x for x in mails(c) if "확인 코드" in x["subject"]][-1]["body"].split(": ")[1][:6]
     assert save(c, t, pw="", emailCode="999999" if code != "999999" else "000000").status_code == 403
@@ -299,7 +299,7 @@ def test_caps_pause_and_reauth_to_raise(make_client):
     # 올리기는 비밀번호 필요 + 메일
     n = len(mails(c))
     assert c.put("/api/ai/account/prefs", json={**prefs, "dailyRequests": 0}, headers=h(t)).status_code == 403
-    assert c.put("/api/ai/account/prefs", json={**prefs, "dailyRequests": 0, "password": "secret1"}, headers=h(t)).status_code == 200
+    assert c.put("/api/ai/account/prefs", json={**prefs, "dailyRequests": 0, "password": "secret123"}, headers=h(t)).status_code == 200
     assert len(mails(c)) == n + 1
     assert edit().status_code == 200
     # 멈춤은 비밀번호 없이, 다시 켜기는 필요
@@ -308,7 +308,7 @@ def test_caps_pause_and_reauth_to_raise(make_client):
     st = c.get("/api/ai/status", headers=h(t)).json()
     assert st["enabled"] is False and st["reason"] == "paused"
     assert c.put("/api/ai/account/prefs", json={**prefs, "dailyRequests": 0}, headers=h(t)).status_code == 403
-    assert c.put("/api/ai/account/prefs", json={**prefs, "dailyRequests": 0, "password": "secret1"}, headers=h(t)).status_code == 200
+    assert c.put("/api/ai/account/prefs", json={**prefs, "dailyRequests": 0, "password": "secret123"}, headers=h(t)).status_code == 200
     # 한 달 요청 수
     assert c.put("/api/ai/account/prefs", json={**prefs, "dailyRequests": 0, "monthlyRequests": 3}, headers=h(t)).status_code == 200
     assert edit().status_code == 429
@@ -325,7 +325,7 @@ def test_token_cap_and_usage_page(make_client, monkeypatch):
 
     monkeypatch.setattr(ai.FakeProvider, "text", fake_text)
     prefs = {"paused": False, "dailyRequests": 0, "monthlyRequests": 0, "monthlyTokens": 2500, "autoOcr": False}
-    c.put("/api/ai/account/prefs", json={**prefs, "password": "secret1"}, headers=h(t))
+    c.put("/api/ai/account/prefs", json={**prefs, "password": "secret123"}, headers=h(t))
     for _ in range(3):
         assert c.post("/api/ai/edit", json={"action": "summary", "html": "<p>x</p>"}, headers=h(t)).status_code == 200
     r = c.post("/api/ai/edit", json={"action": "summary", "html": "<p>x</p>"}, headers=h(t))
@@ -531,7 +531,7 @@ def test_free_replacing_own_key_needs_reauth(make_client):
     assert save(c, t).status_code == 200
     assert use_free(c, t).status_code == 403
     assert db(c).execute("select provider from ai_keys").fetchone()["provider"] == "anthropic"
-    r = use_free(c, t, password="secret1")
+    r = use_free(c, t, password="secret123")
     assert r.status_code == 200, r.text
     assert db(c).execute("select provider, key_enc from ai_keys").fetchone()["key_enc"] == ""
     assert any("Gemini 무료" in m.get("body", "") + m.get("text", "") + json.dumps(m, ensure_ascii=False) for m in mails(c))
