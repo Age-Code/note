@@ -129,6 +129,8 @@ def load_key(c: sqlite3.Connection, s: Settings, user_id: str) -> dict | None:
     row = c.execute("select * from ai_keys where user_id = ?", (user_id,)).fetchone()
     if row is None:
         return None
+    if row["provider"] == ai.FREE:
+        return {"provider": ai.FREE, "model": row["model"], "base_url": "", "key": "", "stt_model": "", "embed_model": ""}
     key = decrypt(s, user_id, row["key_enc"])
     if key is None:
         return {"broken": True}
@@ -243,7 +245,7 @@ def _key_out(c: sqlite3.Connection, s: Settings, user_id: str) -> dict | None:
         "sttModel": row["stt_model"],
         "embedModel": row["embed_model"],
         "savedAt": row["saved_at"],
-        "broken": decrypt(s, user_id, row["key_enc"]) is None,
+        "broken": row["provider"] != ai.FREE and decrypt(s, user_id, row["key_enc"]) is None,
     }
 
 
@@ -266,6 +268,13 @@ def account(user: User = Depends(current_user), c: sqlite3.Connection = Depends(
         # 서버 키를 빌려 쓸 수 있는지 (자기 키가 없을 때)
         "serverAi": ai.enabled(s),
         "needs": {"password": row is not None and _has_password(row), "twoFactor": twofa.enabled(c, user.id)},
+        # Gemini 무료(기본 키): 서버 주인이 넣은 무료 키를 같이 쓴다. 키는 절대 보내지 않는다.
+        "free": {
+            "available": ai.free_available(s),
+            "model": s.gemini_free_model if ai.free_available(s) else "",
+            "dailyLimit": s.gemini_free_user_daily,
+            "usedToday": ai.free_used_today(c, user.id),
+        },
         "providers": {k: {"label": v["label"], "model": v["model"], "stt": v["stt"], "embed": v["embed"], "console": v["console"]} for k, v in ai.PROVIDERS.items()},
     }
 
@@ -348,12 +357,44 @@ def save_key(body: KeyIn, request: Request, user: User = Depends(current_user), 
 @router.post("/key/delete")
 def delete_key(body: Reauth, request: Request, user: User = Depends(current_user), c: sqlite3.Connection = Depends(conn), s: Settings = Depends(settings)):
     with db.write(c):
-        reauth(c, user, body)
-        had = c.execute("select key_hint from ai_keys where user_id = ?", (user.id,)).fetchone()
+        had = c.execute("select provider, key_hint from ai_keys where user_id = ?", (user.id,)).fetchone()
+        free = had is not None and had["provider"] == ai.FREE
+        if not free:  # Gemini 무료 선택을 그만두는 건 돈과 상관없어 확인 없이
+            reauth(c, user, body)
         c.execute("delete from ai_keys where user_id = ?", (user.id,))
-    if had:
+    if had and not free:
         _notice(s, user, f"AI 키 지움 ({had['key_hint']})", request)
     return {"ok": True}
+
+
+class FreeIn(Reauth):
+    # 안내(무료 한도·Google 제품 개선에 쓰일 수 있음·서버 주인 키)를 읽고 동의했는지
+    agree: bool = False
+
+
+@router.put("/free")
+def use_free(body: FreeIn, request: Request, user: User = Depends(current_user), c: sqlite3.Connection = Depends(conn), s: Settings = Depends(settings)):
+    """Gemini 무료(기본 키) 고르기. 키를 넣지 않는다. 자기 키가 있으면 그 키를 지우므로 본인 확인을 거친다."""
+    if not ai.free_available(s):
+        raise HTTPException(503, "이 서버에는 Gemini 무료 기본 키가 없습니다. 서버 관리자가 NOTE_GEMINI_FREE_KEY를 넣어야 합니다.")
+    if not body.agree:
+        raise HTTPException(422, "안내를 읽고 동의해야 고를 수 있습니다.")
+    with db.write(c):
+        old = c.execute("select provider, key_hint from ai_keys where user_id = ?", (user.id,)).fetchone()
+        replaced = old is not None and old["provider"] != ai.FREE
+        if replaced:
+            reauth(c, user, body)
+        c.execute(
+            "insert into ai_keys (user_id, provider, model, base_url, key_enc, key_hint, stt_model, embed_model, saved_at) values (?, ?, ?, '', '', '', '', '', ?)"
+            " on conflict (user_id) do update set provider = excluded.provider, model = excluded.model, base_url = '', key_enc = '',"
+            " key_hint = '', stt_model = '', embed_model = '', saved_at = excluded.saved_at",
+            (user.id, ai.FREE, s.gemini_free_model, now_ms()),
+        )
+        c.execute("insert into ai_prefs (user_id) values (?) on conflict (user_id) do nothing", (user.id,))
+    if replaced:
+        _notice(s, user, f"AI 키 지우고 Gemini 무료(기본 키)로 바꿈 ({old['key_hint']})", request)
+    log.info("Gemini 무료 키 고름: %s", user.id)
+    return {"ok": True, "key": _key_out(c, s, user.id)}
 
 
 class PrefsIn(Reauth):

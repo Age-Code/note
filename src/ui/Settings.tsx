@@ -390,7 +390,7 @@ export function SettingsDialog({ onClose, initial = 'app', appearance, email }: 
                 {tab === 'import' && <ImportSection onDone={onClose} />}
                 {tab === 'ai' && (
                   <>
-                    <Section><AiKeySection /></Section>
+                    <Section><AiKeySection allOff={!Object.values(s.ai).some(Boolean)} onTurnAllOn={() => void saveSettings((c) => ({ ...c, ai: Object.fromEntries(Object.keys(c.ai).map((k) => [k, true])) as AppSettings['ai'] }))} /></Section>
                     <Section title="AI 기능" desc="AI 기능은 언제든 끌 수 있습니다. 끈 기능은 단추와 메뉴가 사라지고, 내 모든 기기에 같이 적용됩니다.">
                       <Toggle on={Object.values(s.ai).every(Boolean)} label="모든 기능 켜기" onChange={(v) => void saveSettings((c) => ({ ...c, ai: Object.fromEntries(Object.keys(c.ai).map((k) => [k, v])) as AppSettings['ai'] }))} />
                       <div className="my-2 border-t border-line/70" />
