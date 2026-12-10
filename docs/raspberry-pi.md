@@ -331,7 +331,7 @@ docker compose exec note python -m app.cli set-password me@example.com      # �
    `CF-Connecting-IP` 는 Cloudflare가 매번 새로 채우는 값이라 바깥에서 위조할 수 없습니다. 단, 서버 포트(8000)에 터널을 거치지 않고 닿을 수 있으면 위조할 수 있으니, 기본 설정(`127.0.0.1:8000`, Pi 안에서만)을 그대로 두세요. `NOTE_BIND=0.0.0.0` 으로 열면 집 안 기기는 IP를 꾸밀 수 있습니다. `FORWARDED_ALLOW_IPS=*` 는 쓰지 마세요(아무나 IP를 꾸밀 수 있음).
 4. **AI 요금**: 기본은 각 계정이 자기 키를 넣어 자기 요금으로 씁니다(위 '계정별 AI 키'). 서버에 `ANTHROPIC_API_KEY`를 넣었다면 키 없는 계정은 서버 주인 요금으로 쓰며, 이메일을 확인한 계정만, 계정마다 하루 `NOTE_AI_DAILY_LIMIT` 번까지입니다. 메일 서버가 없으면 `python -m app.cli confirm 이메일` 로 확인 처리합니다. `ai-secret.key`(또는 `NOTE_SECRET_KEY`)는 DB 백업과 따로 보관하세요.
 5. **HTTPS**: `NOTE_PUBLIC_URL` 이 `https://` 로 시작하면 서버가 HSTS(앞으로 https로만 접속) 머리글을 붙입니다. Cloudflare의 'Always Use HTTPS'도 켜 두세요.
-6. **API 문서**: `/api/docs` 는 누구나 볼 수 있습니다(로그인 없이 쓸 수 있는 API는 없음). 숨기고 싶으면 Cloudflare에서 그 경로를 막으세요.
+6. **API 문서**: `NOTE_PUBLIC_URL` 이 `https://` 로 시작하면 `/api/docs`·`/api/openapi.json` 은 꺼집니다(개발용 http 서버에서만 보임).
 7. **서버 로그**: 접속 기록에 공유 링크·캘린더 구독 주소가 남습니다. 로그 파일을 남에게 보내지 마세요.
 
 ---
@@ -376,4 +376,4 @@ docker compose exec note python -m app.cli backup /data/backup.db
 docker compose exec note python -m app.cli gc-files               # 어느 노트에도 없는 첨부 정리
 ```
 
-API 문서는 서버의 `/api/docs` 에서 볼 수 있습니다.
+API 문서는 개발용 서버(`NOTE_PUBLIC_URL` 이 https가 아닐 때)의 `/api/docs` 에서 볼 수 있습니다.

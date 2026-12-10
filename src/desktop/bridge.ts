@@ -167,9 +167,26 @@ export async function saveFileAs(name: string, blob: Blob): Promise<boolean> {
   return true;
 }
 
-/** 열면 바로 프로그램으로 실행되는 파일 형식. 공유받은 노트의 첨부는 남이 넣은 것일 수 있다. */
-const RUNNABLE = /\.(exe|msi|msix|appx|bat|cmd|com|scr|pif|cpl|ps1|psm1|vbs|vbe|js|jse|wsf|wsh|hta|lnk|url|reg|inf|jar|dll|sh|bash|zsh|command|tool|app|pkg|mpkg|dmg|scpt|workflow|terminal|webloc|desktop|appimage|deb|rpm|run|iso|img|vhd|vhdx)$/i;
-export const isRunnableFile = (name: string) => RUNNABLE.test(name.trim().replace(/[.\s]+$/, ''));
+/**
+ * 기본 앱으로 바로 열어도 되는 문서·그림·소리·영상 형식 (허용 목록).
+ * 공유받은 노트의 첨부는 남이 넣은 것일 수 있다. 실행 파일·스크립트는 형식이 끝없이 많아(.py·.chm·.appref-ms·
+ * 매크로 든 .docm 등) 막을 목록으로는 다 못 막으므로, 아는 안전한 형식만 열고 나머지는 저장 위치만 묻는다.
+ * 앱이 쓴 파일에는 '인터넷에서 받음' 표시(MOTW)가 없어 Office 매크로 보호도 기대할 수 없다.
+ */
+const OPENABLE = new Set([
+  'pdf', 'txt', 'md', 'csv', 'tsv', 'rtf', 'json', 'log',
+  'png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'heic', 'heif', 'tif', 'tiff', 'avif',
+  'mp3', 'm4a', 'aac', 'wav', 'flac', 'ogg', 'oga', 'opus', 'webm', 'mp4', 'm4v', 'mov', 'avi', 'mkv',
+  'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'odt', 'ods', 'odp', 'pages', 'numbers', 'key', 'hwp', 'hwpx',
+  'zip', 'epub',
+]);
+const extOf = (name: string) => {
+  const n = name.trim().replace(/[.\s]+$/, '');
+  const i = n.lastIndexOf('.');
+  return i > 0 ? n.slice(i + 1).toLowerCase() : '';
+};
+/** 바로 열지 않고 저장만 할 파일 (허용 목록 밖: 실행 파일·스크립트·바로 가기·매크로 문서·확장자 없음 등) */
+export const isRunnableFile = (name: string) => !OPENABLE.has(extOf(name));
 
 /** 첨부를 기본 앱으로 열기: 앱 캐시 폴더에 임시로 쓰고 연다. 실행 파일은 열지 않고 저장 위치만 묻는다. */
 export async function openWithDefaultApp(name: string, blob: Blob) {

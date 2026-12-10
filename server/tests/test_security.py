@@ -73,3 +73,115 @@ def test_mail_subject_newlines(client):
     mailer.send(Settings(database=out.parent / "x.db", mail_outbox=out), "a@example.com", "[note] 'a\r\nBcc: evil@example.com'에 새 댓글", "본문")
     sent = json.loads(out.read_text(encoding="utf-8").strip().splitlines()[-1])
     assert "\n" not in sent["subject"] and "\r" not in sent["subject"]
+
+
+# ───── 2026-12-10 최종 점검에서 더한 것 ─────
+
+
+def _h(t):
+    return {"authorization": f"Bearer {t}"}
+
+
+def _plant_backdoors(client, tok):
+    """남이 내 이메일로 먼저 가입해(확인 전) 남겨 둘 수 있는 뒷문들"""
+    import sqlite3
+
+    from app.twofa import new_secret
+
+    mcp = client.post("/api/tokens", json={"name": "x", "write": True}, headers=_h(tok)).json()["token"]
+    uid = client.get("/api/auth/me", headers=_h(tok)).json()["id"]
+    with sqlite3.connect(client.app.state.settings.database) as db:
+        db.execute("insert into user_totp (user_id, secret, enabled_at, recovery, last_step) values (?, ?, 1, '[]', null)", (uid, new_secret()))
+        db.execute("insert into cal_feeds (user_id, token, tz, tasks, reminders, created) values (?, 'feedtok', 'UTC', 1, 1, 1)", (uid,))
+        db.execute("insert into mailin_codes (user_id, code, created_at) values (?, 'abcdef0123456789', 1)", (uid,))
+        db.execute("insert into notebook_shares (owner_id, notebook_guid, email, permission, created_at) values (?, 'nb', 'attacker2@example.com', 'full', 1)", (uid,))
+    return mcp, uid
+
+
+def _left(client, uid):
+    import sqlite3
+
+    with sqlite3.connect(client.app.state.settings.database) as db:
+        return {t: db.execute(f"select count(*) from {t} where {'owner_id' if t == 'notebook_shares' else 'user_id'} = ?", (uid,)).fetchone()[0]
+                for t in ("api_tokens", "user_totp", "cal_feeds", "mailin_codes", "notebook_shares", "sessions")}
+
+
+def _mcp_ok(client, mcp):
+    r = client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "ping"}, headers=_h(mcp))
+    return r.status_code == 200
+
+
+def test_reset_of_unconfirmed_account_removes_backdoors(client):
+    from conftest import last_link
+
+    tok = client.post("/api/auth/signup", json={"email": "victim@example.com", "password": "attacker1"}).json()["token"]
+    mcp, uid = _plant_backdoors(client, tok)
+    assert _mcp_ok(client, mcp)
+    # 진짜 주인이 비밀번호 재설정 메일로 계정을 되찾는다
+    client.post("/api/auth/reset", json={"email": "victim@example.com"})
+    r = client.post("/api/auth/reset/confirm", json={"token": last_link(client, "reset"), "password": "owner123"}).json()
+    assert r.get("token") and not r.get("twoFactor")  # 남이 켠 2단계 인증에 막히지 않음
+    assert not _mcp_ok(client, mcp)
+    left = _left(client, uid)
+    assert left["sessions"] == 1 and sum(left.values()) == 1, left
+
+
+def test_reset_of_confirmed_account_keeps_owner_settings(client):
+    from conftest import last_link
+
+    tok = client.post("/api/auth/signup", json={"email": "me@example.com", "password": "secret1"}).json()["token"]
+    client.post("/api/auth/confirm", json={"token": last_link(client, "confirm")})
+    mcp, uid = _plant_backdoors(client, tok)
+    client.post("/api/auth/reset", json={"email": "me@example.com"})
+    r = client.post("/api/auth/reset/confirm", json={"token": last_link(client, "reset"), "password": "secret2"}).json()
+    assert r.get("twoFactor")  # 확인된 계정: 주인이 켠 2단계 인증은 그대로
+    left = _left(client, uid)
+    assert left["api_tokens"] == 0 and left["user_totp"] == 1 and left["cal_feeds"] == 1
+
+
+def test_token_creation_sends_notice(client):
+    import json
+
+    tok = client.post("/api/auth/signup", json={"email": "me@example.com", "password": "secret1"}).json()["token"]
+    client.post("/api/tokens", json={"name": "Claude", "write": False}, headers=_h(tok))
+    last = json.loads(client.outbox.read_text(encoding="utf-8").strip().splitlines()[-1])
+    assert last["to"] == "me@example.com" and "토큰" in last["subject"]
+
+
+def test_twofa_guesses_limited_per_account(client):
+    """비밀번호를 아는 사람이 표를 계속 새로 받아도 계정마다 15분에 10번만 틀릴 수 있다"""
+    import sqlite3
+
+    from app.twofa import new_secret
+
+    tok = client.post("/api/auth/signup", json={"email": "me@example.com", "password": "secret1"}).json()["token"]
+    uid = client.get("/api/auth/me", headers=_h(tok)).json()["id"]
+    with sqlite3.connect(client.app.state.settings.database) as db:
+        db.execute("insert into user_totp (user_id, secret, enabled_at, recovery, last_step) values (?, ?, 1, '[]', null)", (uid, new_secret()))
+    codes = []
+    for i in range(3):
+        t = client.post("/api/auth/login", json={"email": "me@example.com", "password": "secret1"}).json()["ticket"]
+        for _ in range(5):
+            from app import twofa
+
+            twofa.code_ip.reset()  # IP를 바꿔 가며 시도하는 것과 같음
+            codes.append(client.post("/api/auth/login/2fa", json={"ticket": t, "code": "000000"}).status_code)
+    assert codes[:10] == [400] * 10 and 429 in codes[10:]
+
+
+def test_api_docs_hidden_on_https(make_client):
+    assert make_client().get("/api/docs").status_code == 200
+    c = make_client(public_url="https://note.example.com")
+    assert c.get("/api/docs").status_code == 404 and c.get("/api/openapi.json").status_code == 404
+
+
+def test_live_stream_limit(client):
+    from app import live
+
+    tok = client.post("/api/auth/signup", json={"email": "me@example.com", "password": "secret1"}).json()["token"]
+    uid = client.get("/api/auth/me", headers=_h(tok)).json()["id"]
+    live._open[f"u:{uid}"] = live.PER_KEY
+    try:
+        assert client.get("/api/sync/events", headers=_h(tok)).status_code == 429
+    finally:
+        live._open.clear()

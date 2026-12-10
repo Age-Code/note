@@ -92,6 +92,34 @@ def app_url(request: Request, s: Settings) -> str:
     return str(request.base_url).rstrip("/")
 
 
+def revoke_unverified(c: sqlite3.Connection, uid: str) -> None:
+    """이메일 확인 전 계정을 진짜 주인이 되찾을 때(Google 로그인 연결·비밀번호 재설정) 부른다. 쓰기 트랜잭션 안에서.
+
+    남이 내 이메일로 먼저 가입해 두고 남겨 둔 '뒷문'을 모두 없앤다: 로그인·외부 AI 연결 토큰·2단계 인증(남이 켠 것이면
+    주인이 잠긴다)·AI 키·캘린더 구독 주소·캘린더 연결·메일로 넣기 주소, 그리고 그 계정이 남에게 열어 둔 공유
+    (노트·노트북·공개 링크·스페이스 멤버). 노트 자체는 남긴다(주인이 확인 전에 쓴 것일 수 있으므로).
+    """
+    from . import aikeys
+
+    for sql in (
+        "delete from sessions where user_id = ?",
+        "delete from api_tokens where user_id = ?",
+        "delete from user_totp where user_id = ?",
+        "delete from twofa_tickets where user_id = ?",
+        "delete from cal_feeds where user_id = ?",
+        "delete from cal_accounts where user_id = ?",
+        "delete from cal_states where user_id = ?",
+        "delete from mailin_codes where user_id = ?",
+        "delete from note_shares where owner_id = ?",
+        "delete from note_links where owner_id = ?",
+        "delete from notebook_shares where owner_id = ?",
+        "delete from space_members where space_id in (select id from spaces where owner_id = ?)",
+        "delete from email_tokens where user_id = ?",
+    ):
+        c.execute(sql, (uid,))
+    aikeys.forget(c, uid)
+
+
 def make_email_token(c: sqlite3.Connection, user_id: str, purpose: str, ttl: int) -> str:
     token = new_token()
     c.execute("delete from email_tokens where user_id = ? and purpose = ?", (user_id, purpose))
@@ -229,6 +257,9 @@ def finish_reset(body: NewPassword, c: sqlite3.Connection = Depends(conn), s: Se
     pw = hash_password(body.password)
     with db.write(c):
         uid = use_email_token(c, body.token, "reset")
+        if c.execute("select email_confirmed_at from users where id = ?", (uid,)).fetchone()["email_confirmed_at"] is None:
+            # 확인 전 계정을 메일로 되찾음: 먼저 가입해 둔 사람이 남긴 토큰·2단계 인증·공유를 모두 끊는다
+            revoke_unverified(c, uid)
         # 메일을 받았으니 이메일도 확인된 것으로 본다. 다른 기기의 로그인과 외부 AI 연결 토큰은 모두 끊는다.
         c.execute("update users set password_hash = ?, email_confirmed_at = coalesce(email_confirmed_at, ?) where id = ?", (pw, now_ms(), uid))
         c.execute("delete from sessions where user_id = ?", (uid,))

@@ -21,10 +21,10 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
-from . import ai, db, history
+from . import ai, db, history, mailer
 from .assistant import find_notes
 from .config import Settings
-from .deps import RateLimiter, User, conn, current_user, settings
+from .deps import RateLimiter, User, client_ip, conn, current_user, settings
 from .security import now_ms, token_hash
 from .sync import bump_usn
 
@@ -54,7 +54,7 @@ def list_tokens(user: User = Depends(current_user), c: sqlite3.Connection = Depe
 
 
 @router.post("/api/tokens")
-def create_token(body: TokenIn, user: User = Depends(current_user), c: sqlite3.Connection = Depends(conn)):
+def create_token(body: TokenIn, request: Request, user: User = Depends(current_user), c: sqlite3.Connection = Depends(conn), s: Settings = Depends(settings)):
     token = "note_" + secrets.token_urlsafe(32)
     tid = uuid.uuid4().hex[:12]
     with db.write(c):
@@ -66,6 +66,17 @@ def create_token(body: TokenIn, user: User = Depends(current_user), c: sqlite3.C
             (tid, user.id, body.name.strip(), token_hash(token), 1 if body.write else 0, now_ms()),
         )
         row = c.execute("select * from api_tokens where id = ?", (tid,)).fetchone()
+    # 토큰은 로그아웃해도 남으므로, 남의 손에 있는 로그인으로 몰래 만들었다면 주인이 바로 알 수 있게 메일로 알린다
+    try:
+        mailer.send(
+            s,
+            user.email,
+            "note: 외부 AI 연결 토큰이 만들어졌습니다",
+            f"note 계정에 외부 AI 연결(MCP) 토큰이 새로 만들어졌습니다.\n\n이름: {body.name.strip()}\n권한: {'읽기·쓰기' if body.write else '읽기'}\n"
+            f"접속 주소: {client_ip(request)}\n\n본인이 만든 것이 아니면 설정 > 외부 AI 연결에서 그 토큰을 지우고 비밀번호를 재설정하세요.",
+        )
+    except Exception:  # noqa: BLE001 — 메일이 안 가도 토큰은 만든다
+        pass
     return {**_token_row(row), "token": token}
 
 
