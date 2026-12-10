@@ -464,8 +464,20 @@ def _token(c: sqlite3.Connection, s: Settings, acc: sqlite3.Row) -> str:
     return t["access"]
 
 
+_locks_guard = threading.Lock()
+_locks: dict[str, threading.Lock] = {}
+
+
 def sync_account(c: sqlite3.Connection, s: Settings, account_id: str) -> dict:
-    """한 계정을 맞춘다. {pulled, pushed, deleted}"""
+    """한 계정을 맞춘다. {pulled, pushed, deleted}
+    같은 계정을 두 곳(자동·'지금 맞추기')에서 한꺼번에 맞추면 같은 일정을 두 번 보낼 수 있어 계정마다 한 번에 하나씩"""
+    with _locks_guard:
+        lock = _locks.setdefault(account_id, threading.Lock())
+    with lock:
+        return _sync_account(c, s, account_id)
+
+
+def _sync_account(c: sqlite3.Connection, s: Settings, account_id: str) -> dict:
     acc = c.execute("select * from cal_accounts where id = ?", (account_id,)).fetchone()
     if acc is None:
         raise HTTPException(404, "없는 연결입니다.")
@@ -591,26 +603,79 @@ def sync_all(c: sqlite3.Connection, s: Settings) -> None:
             log.exception("캘린더 동기화 중 오류")
 
 
+NUDGE_DELAY = 5.0  # note에서 일정을 고친 뒤 몇 초 모았다가 바깥으로 보낸다
+FIRST_DELAY = 30.0  # 서버가 (다시) 켜진 뒤 첫 맞추기까지
+_nudge_cv = threading.Condition()
+_nudged: dict[str, float] = {}  # user_id → 맞출 시각 (time.monotonic)
+_running = False
+
+
+def nudge(user_id: str) -> None:
+    """note에서 일정이 바뀌었으니 곧 그 사람 계정을 맞추라고 알린다 (자동 동기화가 꺼져 있으면 아무것도 안 함)"""
+    if not _running:
+        return
+    with _nudge_cv:
+        _nudged.setdefault(user_id, time.monotonic() + NUDGE_DELAY)
+        _nudge_cv.notify()
+
+
+def _sync_user(s: Settings, user_id: str | None) -> None:
+    try:
+        c = db.connect(s.database)
+        try:
+            if user_id is None:
+                sync_all(c, s)
+            else:
+                for r in c.execute("select id from cal_accounts where user_id = ?", (user_id,)).fetchall():
+                    try:
+                        sync_account(c, s, r["id"])
+                    except HTTPException:
+                        pass
+        finally:
+            c.close()
+    except Exception:  # noqa: BLE001
+        log.exception("캘린더 자동 동기화 실패")
+
+
 def start_background(s: Settings) -> Callable[[], None]:
-    """주기적으로 모든 계정을 맞추는 스레드. 멈추는 함수를 돌려준다"""
+    """주기적으로 모든 계정을 맞추는 스레드. 서버가 켜진 직후 한 번, note에서 일정이 바뀌면(nudge) 그 사람 것을 곧바로도 맞춘다.
+    멈추는 함수를 돌려준다"""
+    global _running
     minutes = s.calsync_minutes
     stop = threading.Event()
     if minutes <= 0 or not (enabled(s, "google") or enabled(s, "microsoft")):
         return stop.set
+    _running = True
 
     def loop():
-        while not stop.wait(minutes * 60):
-            try:
-                c = db.connect(s.database)
-                try:
-                    sync_all(c, s)
-                finally:
-                    c.close()
-            except Exception:  # noqa: BLE001
-                log.exception("캘린더 자동 동기화 실패")
+        next_all = time.monotonic() + FIRST_DELAY  # 다시 켜질 때마다 15분을 처음부터 기다리지 않게
+        while not stop.is_set():
+            with _nudge_cv:
+                now = time.monotonic()
+                due = [u for u, t in _nudged.items() if t <= now]
+                for u in due:
+                    del _nudged[u]
+                if not due and now < next_all:
+                    _nudge_cv.wait(min([next_all - now, *(t - now for t in _nudged.values())]))
+                    continue
+            if stop.is_set():
+                break
+            if time.monotonic() >= next_all:
+                _sync_user(s, None)
+                next_all = time.monotonic() + minutes * 60
+            else:
+                for u in due:
+                    _sync_user(s, u)
+
+    def halt():
+        global _running
+        _running = False
+        stop.set()
+        with _nudge_cv:
+            _nudge_cv.notify_all()
 
     threading.Thread(target=loop, name="calsync", daemon=True).start()
-    return stop.set
+    return halt
 
 
 # ───────────────────────── API ─────────────────────────

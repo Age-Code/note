@@ -77,7 +77,16 @@ export function CalendarPane() {
   useEffect(() => {
     if (connect) return;
     let live = true;
-    const load = () => calSyncApi.list().then((s) => { if (live) setAccounts(s.accounts); }, () => {});
+    // 화면을 열거나 돌아올 때, 2분 넘게 안 맞춘 계정은 바로 맞춘다 (바깥에서 만든 일정을 15분 기다리지 않게)
+    const load = () => calSyncApi.list().then(async (s) => {
+      if (!live) return;
+      setAccounts(s.accounts);
+      const stale = s.accounts.filter((a) => !a.lastSync || Date.now() - a.lastSync > 2 * 60_000);
+      if (!stale.length) return;
+      await Promise.allSettled(stale.map((a) => calSyncApi.sync(a.id)));
+      const again = await calSyncApi.list();
+      if (live) setAccounts(again.accounts);
+    }).catch(() => {});
     void load();
     window.addEventListener('focus', load);
     return () => { live = false; window.removeEventListener('focus', load); };
