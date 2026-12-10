@@ -11,7 +11,7 @@ import { remindersChanged } from '../../lib/notify';
 import { newEventScreen, newTaskScreen, openTask } from '../../ui/planner';
 import { toMarkdown } from '@core/markdown';
 import {
-  addTagToNote, all, clearNoteReminder, createTask, discardIfEmpty, setNoteReminder, setNoteReminderDone, duplicateNote, get, isShortcut, moveNote, removeTagFromNote, toggleShortcut, trashNote,
+  addTagToNote, all, clearNoteReminder, createTask, setTaskDone, discardIfEmpty, setNoteReminder, setNoteReminderDone, duplicateNote, get, isShortcut, moveNote, removeTagFromNote, toggleShortcut, trashNote,
   updateNoteContent, updateNoteTitle, useVersion,
 } from '../../lib/store';
 import { pickFiles, pickImages } from '../../lib/pick';
@@ -33,7 +33,7 @@ import { AiEditSheet } from '../../ui/AiEdit';
 
 export default function NoteScreen() {
   const { guid, fresh } = useLocalSearchParams<{ guid: string; fresh?: string }>();
-  useVersion();
+  const version = useVersion();
   const t = useTheme();
   const note = get('note', guid);
   const editor = useRef<EditorHandle>(null);
@@ -93,6 +93,20 @@ export default function NoteScreen() {
   useEffect(() => {
     if (ready) editor.current?.post({ type: 'theme', theme: t.scheme });
   }, [t.scheme, ready]);
+
+  // 본문 작업 줄에 보일 작업 상태 (끝냄·마감·플래그)
+  const taskSig = useRef('');
+  useEffect(() => {
+    if (!ready || !note) return;
+    const list = all('task').filter((x) => x.noteGuid === note.guid).map((x) => ({
+      guid: x.guid, title: x.title, done: !!x.completed, flagged: x.flagged,
+      due: x.due != null ? (x.dueAllDay ? dateLabel(x.due) : `${dateLabel(x.due)} ${timeLabel(x.due)}`) : undefined,
+    }));
+    const sig = JSON.stringify(list);
+    if (sig === taskSig.current) return;
+    taskSig.current = sig;
+    editor.current?.post({ type: 'tasks', list });
+  }, [ready, version, note?.guid]);
 
   if (!note) {
     return (
@@ -170,9 +184,12 @@ export default function NoteScreen() {
     );
   // 이 노트의 작업
   const noteTasks = all('task').filter((x) => x.noteGuid === note.guid).sort((a, b) => a.order - b.order);
+  // 작업 추가 = 본문에 작업 줄 넣기 (Evernote처럼 작업은 본문 안에)
   const addNoteTask = async () => {
     const v = await prompt({ title: '작업 추가', placeholder: '작업 이름', ok: '추가' });
-    if (v?.trim()) safe(() => createTask({ title: v, noteGuid: note.guid }));
+    if (!v?.trim()) return;
+    const task = safe(() => createTask({ title: v, noteGuid: note.guid }));
+    if (task && !readOnly) editor.current?.post({ type: 'insert', nodes: [{ type: 'noteTask', attrs: { guid: task.guid, title: task.title } }] });
   };
   const tasksMenu = () =>
     sheet(
@@ -335,6 +352,8 @@ export default function NoteScreen() {
         }}
         onError={(m) => toast(m)}
         onFind={editorFinder(note.guid)}
+        onOpenTask={(g) => openTask(g)}
+        onToggleTask={(g) => { const x = get('task', g); if (x) safe(() => setTaskDone(g, !x.completed)); }}
         onOpenNote={(g) => (get('note', g)?.active ? router.push(`/note/${g}`) : toast('그 노트를 찾지 못했습니다. 지워졌거나 아직 동기화되지 않았습니다.'))}
         onMention={(email, label) => notifyMention(note.guid, email, label)}
       />

@@ -22,6 +22,9 @@ export interface EditorEvents {
   onOpenNote?(guid: string): void;
   /** 사람을 언급했을 때 */
   onMention?(email: string, label: string): void;
+  /** 본문 작업 줄: 열기 · 끝냄 바꾸기 */
+  onOpenTask?(guid: string): void;
+  onToggleTask?(guid: string): void;
 }
 
 /** 첨부 하나를 data: 주소로 (없거나 못 받으면 null) */
@@ -104,6 +107,10 @@ export function handleMessage(raw: string, post: (m: ToEditor) => void, ev: Edit
     }
     case 'openNote':
       return ev.onOpenNote?.(m.guid);
+    case 'openTask':
+      return ev.onOpenTask?.(m.guid);
+    case 'toggleTask':
+      return ev.onToggleTask?.(m.guid);
     case 'openUrl':
       if (/^https?:\/\//i.test(m.url)) void Linking.openURL(m.url).catch(() => undefined);
       return;

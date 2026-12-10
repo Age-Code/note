@@ -16,6 +16,7 @@ import { TableKit } from '@tiptap/extension-table';
 import { AttachmentNode, ImageNode } from '../../src/ui/fileNodes';
 import type { FileSource } from '../../src/ui/fileSource';
 import type { ActiveState, Command, FoundItem, FromEditor, ToEditor } from '../src/editor/protocol';
+import { setTaskInfo } from '../../src/ui/noteTaskNode';
 import { domPrompt, encryptSelection, insertMath, insertToggle, richExtensions, type RichOptions } from '../../src/ui/editorKit';
 import { setMermaidBase } from '../../src/ui/mermaidRender';
 import { currentTableFiltered } from '../../src/ui/tableTools';
@@ -122,6 +123,8 @@ function ask(kind: 'notes' | 'people', query: string): Promise<FoundItem[]> {
 const rich: RichOptions = {
   findNotes: async (q) => (await ask('notes', q)).filter((i) => i.guid).map((i) => ({ guid: i.guid!, title: i.title ?? '', hint: i.hint })),
   openNote: (guid) => send({ type: 'openNote', guid }),
+  openTask: (guid) => send({ type: 'openTask', guid }),
+  toggleTask: (guid) => send({ type: 'toggleTask', guid }),
   findPeople: async (q) => (await ask('people', q)).filter((i) => i.email).map((i) => ({ email: i.email!, label: i.label ?? i.email!, hint: i.hint })),
   peopleEmpty: '이 노트를 볼 수 있는 다른 사람이 없습니다. 공유하면 @로 언급할 수 있어요',
   onMention: (p) => send({ type: 'mentioned', email: p.email, label: p.label }),
@@ -134,7 +137,7 @@ function extensions(placeholder: string) {
     TaskList,
     TaskItem.configure({ nested: true }),
     Placeholder.configure({ placeholder }),
-    TableKit.configure({ table: { resizable: false } }),
+    TableKit.configure({ table: { resizable: false, renderWrapper: true } }),
     ImageNode.configure(files),
     AttachmentNode.configure(files),
     ...richExtensions(rich),
@@ -204,6 +207,9 @@ function run(e: Editor, name: Command) {
     case 'tableSortAsc':
     case 'tableSortDesc':
       if (!c.sortTableByColumn(name === 'tableSortAsc' ? 'asc' : 'desc').run()) send({ type: 'error', message: '표 안에 커서를 두세요. 세로로 합친 칸이 있으면 정렬할 수 없습니다.' });
+      return;
+    case 'tableFreeze':
+      if (!c.toggleTableFreeze().run()) send({ type: 'error', message: '고정할 표의 열에 커서를 두세요.' });
       return;
     case 'tableFilter': {
       if (!e.isActive('table')) return send({ type: 'error', message: '거를 표의 열에 커서를 두세요.' });
@@ -279,6 +285,9 @@ function App({ init }: { init: Extract<ToEditor, { type: 'load' }> }) {
           break;
         case 'theme':
           document.documentElement.dataset.theme = m.theme;
+          break;
+        case 'tasks':
+          setTaskInfo(m.list);
           break;
         case 'snapshot': {
           const { from, to } = editor.state.selection;

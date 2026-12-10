@@ -1,12 +1,13 @@
 /** 커서가 표 안에 있을 때 툴바 아래에 뜨는 표 편집 줄 */
 import type { Editor } from '@tiptap/react';
-import { currentTableFiltered, inTable } from './tableTools';
+import { currentTableFiltered, currentTableFreeze, inTable } from './tableTools';
 import { useDialogs } from './dialogs';
 
 export function TableBar({ editor }: { editor: Editor }) {
   const { prompt, toast } = useDialogs();
   const c = () => editor.chain().focus();
   const filter = currentTableFiltered(editor.state);
+  const frozen = currentTableFreeze(editor.state) ?? 0;
   const sort = (dir: 'asc' | 'desc') => {
     if (!inTable(editor.state)) return toast('정렬할 표의 열에 커서를 두세요.');
     if (!c().sortTableByColumn(dir).run()) toast('세로로 합친 칸이 있는 표는 정렬할 수 없습니다. 먼저 칸을 나누세요.');
@@ -28,6 +29,7 @@ export function TableBar({ editor }: { editor: Editor }) {
     ['↑ 오름차순', () => sort('asc'), '이 열 기준 오름차순 정렬'],
     ['↓ 내림차순', () => sort('desc'), '이 열 기준 내림차순 정렬'],
     ['필터', () => void askFilter(), '이 열에 특정 글이 든 행만 보기'],
+    [frozen ? `열 고정 해제 (${frozen}열)` : '여기까지 열 고정', () => c().toggleTableFreeze().run(), frozen ? '고정한 열을 풉니다' : '이 열까지 왼쪽에 고정합니다. 표를 가로로 넘겨도 계속 보입니다'],
   ];
   return (
     <div className="flex h-9 shrink-0 items-center gap-1 overflow-x-auto border-b border-line bg-panel px-3 text-[12px]" role="toolbar" aria-label="표 편집">

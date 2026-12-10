@@ -113,6 +113,8 @@ export interface Task extends SyncFields {
   repeat: Repeat | null;
   /** 알림: 마감 몇 분 전 (0 = 정시). 최대 5개 */
   reminders: number[];
+  /** 정해진 시각 알림 (Evernote 작업 창 Reminder: 1시간 뒤·4시간 뒤·직접). 마감과 따로. 예전 작업에는 없다 */
+  remindAt?: Timestamp | null;
   flagged: boolean;
   priority: Priority | null;
   completed: Timestamp | null;

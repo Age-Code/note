@@ -115,8 +115,12 @@ export function normalizeTask(t: Task): Task {
     // 마감이 없으면 반복·알림도 뜻이 없다
     repeat: due == null ? null : cleanRepeat(t.repeat),
     reminders: due == null ? [] : cleanReminders(t.reminders),
+    remindAt: typeof t.remindAt === 'number' && Number.isFinite(t.remindAt) ? Math.round(t.remindAt) : null,
   };
 }
+
+/** 정해진 시각 알림 칩 (Evernote: In 1 hour · In 4 hours). 정각 분으로 맞춘다 */
+export const quickRemind = (hours: number, now = Date.now()) => Math.ceil((now + hours * 3_600_000) / 60_000) * 60_000;
 
 export function makeEvent(init: Partial<CalEvent> & { start: Timestamp }, now = Date.now()): CalEvent {
   const e: CalEvent = {
@@ -308,8 +312,11 @@ export function alertsBetween(
   const out: Alert[] = [];
   const noteActive = new Map(data.notes.map((n) => [n.guid, n.active]));
   for (const t of data.tasks) {
-    if (t.completed || t.due == null || !t.reminders.length) continue;
+    if (t.completed) continue;
     if (t.noteGuid && noteActive.get(t.noteGuid) === false) continue;
+    if (t.remindAt != null && t.remindAt >= from && t.remindAt <= to)
+      out.push({ key: `task:${t.guid}:at:${t.remindAt}`, at: t.remindAt, title: t.title || '제목 없는 작업', body: t.due != null ? `작업 알림 · 마감 ${dueLabel(t, t.remindAt)}` : '작업 알림', target: { kind: 'task', guid: t.guid } });
+    if (t.due == null || !t.reminders.length) continue;
     const base = alertBase(t.due, t.dueAllDay);
     for (const m of t.reminders) {
       const at = base - m * 60_000;

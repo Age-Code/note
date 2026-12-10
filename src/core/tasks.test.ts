@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addDays, alertsBetween, compareReminders, completionPatch, dueBucket, makeEvent, makeTask, normalizeTask, occurrences, quickTimes, startOfDay, stepRepeat,
+  addDays, alertsBetween, quickRemind, compareReminders, completionPatch, dueBucket, makeEvent, makeTask, normalizeTask, occurrences, quickTimes, startOfDay, stepRepeat,
 } from './tasks';
 import { layoutColumns, monthGrid, mondayOf } from '../ui/planner/CalendarPane';
 import { matchNote, parseQuery } from './search';
@@ -84,6 +84,19 @@ describe('알림', () => {
     expect(list.map((a) => a.title)).toEqual(['종일', '보고서', 'n1', '회의', '보고서']);
     expect(list.find((a) => a.title === '회의')!.at).toBe(at(8, 14, 50));
     expect(new Set(list.map((a) => a.key)).size).toBe(list.length);
+  });
+
+  it('정해진 시각 알림은 마감이 없어도 울리고, 끝낸 작업은 빼고', () => {
+    const tasks = [
+      makeTask({ title: '전화', remindAt: at(8, 10) }, NOW),
+      makeTask({ title: '끝', remindAt: at(8, 10), completed: 1 }, NOW),
+      makeTask({ title: '둘 다', due: at(8, 15), reminders: [0], remindAt: at(8, 11) }, NOW),
+    ];
+    const list = alertsBetween({ tasks, events: [], notes: [] }, at(8, 9), at(8, 15));
+    expect(list.map((a) => a.title)).toEqual(['전화', '둘 다', '둘 다']);
+    expect(list[0].body).toBe('작업 알림');
+    expect(makeTask({ remindAt: Number.NaN }, NOW).remindAt).toBeNull();
+    expect(quickRemind(1, at(8, 9, 0) + 20_000)).toBe(at(8, 10, 1));
   });
 
   it('리마인더 정렬과 빠른 선택', () => {

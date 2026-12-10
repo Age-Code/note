@@ -20,6 +20,31 @@ const table = (head: string[], rows: string[][]) => schema.nodeFromJSON({
 });
 const col = (t: ReturnType<typeof table>, i: number) => { const out: string[] = []; t.forEach((r) => out.push(r.child(i).textContent)); return out; };
 
+describe('표 열 고정', () => {
+  it('커서 열까지 고정하고 다시 누르면 푼다, HTML로 오가도 남는다', async () => {
+    const { Editor } = await import('@tiptap/core');
+    const { TableTools, currentTableFreeze } = await import('./tableTools');
+    const ed = new Editor({ element: document.createElement('div'), extensions: [StarterKit, TableKit.configure({ table: { renderWrapper: true } }), TableTools], content: { type: 'doc', content: [table(['이름', '점수', '메모'], [['철수', '9', '가']]).toJSON()] } });
+    let at = -1;
+    ed.state.doc.descendants((n, p) => { if (n.isText && n.text === '9') at = p; });
+    ed.commands.setTextSelection(at);
+    expect(currentTableFreeze(ed.state)).toBe(0);
+    expect(ed.commands.toggleTableFreeze()).toBe(true);
+    expect(currentTableFreeze(ed.state)).toBe(2);
+    const html = ed.getHTML();
+    expect(html).toContain('data-freeze-cols="2"');
+    // 고정 칸 표시(왼쪽 두 열)
+    expect(ed.view.dom.querySelectorAll('td.sn-frozen, th.sn-frozen').length).toBe(4);
+    const ed2 = new Editor({ element: document.createElement('div'), extensions: [StarterKit, TableKit, TableTools], content: html });
+    expect(ed2.state.doc.child(0).attrs.freezeCols).toBe(2);
+    ed2.destroy();
+    ed.commands.toggleTableFreeze();
+    expect(currentTableFreeze(ed.state)).toBe(0);
+    expect(ed.getHTML()).not.toContain('data-freeze-cols');
+    ed.destroy();
+  });
+});
+
 describe('표 정렬', () => {
   it('숫자·날짜·글을 알맞게 비교하고 빈 칸은 뒤로', () => {
     expect(compareCells('9', '10')).toBeLessThan(0);

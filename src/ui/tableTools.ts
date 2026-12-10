@@ -23,9 +23,82 @@ declare module '@tiptap/core' {
     tableTools: {
       sortTableByColumn: (dir: 'asc' | 'desc') => ReturnType;
       filterTableColumn: (text: string | null) => ReturnType;
+      /** 커서가 있는 열까지 왼쪽에 고정하거나(가로로 넘겨도 보임), 이미 고정돼 있으면 푼다 */
+      toggleTableFreeze: () => ReturnType;
     };
   }
 }
+
+/** 표에서 왼쪽에 고정한 열 수 (0이면 고정 없음) */
+export const MAX_FREEZE = 5;
+export const freezeColsOf = (table: PMNode | null | undefined): number => Math.max(0, Math.min(MAX_FREEZE, Number(table?.attrs.freezeCols) || 0));
+
+/** 커서가 있는 표의 고정 열 수 (표 밖이면 null) */
+export function currentTableFreeze(state: EditorState): number | null {
+  const t = currentTable(state);
+  return t ? freezeColsOf(t.node) : null;
+}
+
+export const tableFreezeKey = new PluginKey<FreezeState>('tableFreeze');
+/** 표 위치 → 고정 열마다 왼쪽에서 떨어진 거리(px). 화면에서 잰 값 */
+type FreezeState = Record<number, number[]>;
+
+function freezeDecorations(doc: PMNode, offsets: FreezeState): DecorationSet {
+  const decos: Decoration[] = [];
+  doc.descendants((node, pos) => {
+    if (node.type.name !== 'table') return true;
+    const n = freezeColsOf(node);
+    if (!n) return false;
+    const off = offsets[pos] ?? [];
+    const map = TableMap.get(node);
+    decos.push(Decoration.node(pos, pos + node.nodeSize, { style: `--sn-cols:${map.width}` }));
+    const seen = new Set<number>();
+    for (let row = 0; row < map.height; row++) {
+      for (let col = 0; col < Math.min(n, map.width); col++) {
+        const cellRel = map.map[row * map.width + col];
+        if (seen.has(cellRel)) continue;
+        seen.add(cellRel);
+        const cell = node.nodeAt(cellRel);
+        if (!cell) continue;
+        const rect = map.findCell(cellRel);
+        if (rect.left !== col) continue;
+        const from = pos + 1 + cellRel;
+        const edge = rect.right >= n;
+        decos.push(Decoration.node(from, from + cell.nodeSize, { class: edge ? 'sn-frozen sn-frozen-edge' : 'sn-frozen', style: `left:${off[col] ?? 0}px` }));
+      }
+    }
+    return false;
+  });
+  return decos.length ? DecorationSet.create(doc, decos) : DecorationSet.empty;
+}
+
+/** 화면에 그려진 고정 표의 열 위치를 잰다 (첫 행 기준, 합친 칸은 나눠서 셈) */
+function measureFreeze(view: import('@tiptap/pm/view').EditorView): FreezeState {
+  const out: FreezeState = {};
+  view.state.doc.descendants((node, pos) => {
+    if (node.type.name !== 'table') return true;
+    const n = freezeColsOf(node);
+    if (!n) return false;
+    const dom = view.nodeDOM(pos) as HTMLElement | null;
+    const table = dom?.tagName === 'TABLE' ? (dom as HTMLTableElement) : dom?.querySelector?.('table');
+    const first = table?.rows[0];
+    if (!first) return false;
+    const off: number[] = [];
+    let x = 0;
+    for (const c of Array.from(first.cells)) {
+      const span = c.colSpan || 1;
+      const w = c.getBoundingClientRect().width / span;
+      for (let i = 0; i < span; i++) { off.push(Math.round(x)); x += w; }
+      if (off.length >= n) break;
+    }
+    out[pos] = off.slice(0, n);
+    return false;
+  });
+  return out;
+}
+
+const sameFreeze = (a: FreezeState, b: FreezeState) => JSON.stringify(a) === JSON.stringify(b);
+
 
 const isHeaderRow = (row: PMNode) => row.childCount > 0 && Array.from({ length: row.childCount }, (_, i) => row.child(i)).every((c) => c.type.name === 'tableHeader');
 
@@ -129,6 +202,20 @@ function filterDecorations(doc: PMNode, f: TableFilter | null): DecorationSet {
 
 export const TableTools = Extension.create({
   name: 'tableTools',
+  addGlobalAttributes() {
+    return [
+      {
+        types: ['table'],
+        attributes: {
+          freezeCols: {
+            default: 0,
+            parseHTML: (el: HTMLElement) => Math.max(0, Math.min(MAX_FREEZE, Number(el.getAttribute('data-freeze-cols')) || 0)),
+            renderHTML: (attrs: Record<string, unknown>) => (Number(attrs.freezeCols) > 0 ? { 'data-freeze-cols': String(attrs.freezeCols) } : {}),
+          },
+        },
+      },
+    ];
+  },
   addCommands() {
     return {
       sortTableByColumn: (dir) => ({ state, dispatch }) => {
@@ -148,6 +235,16 @@ export const TableTools = Extension.create({
           }
           dispatch(tr.scrollIntoView());
         }
+        return true;
+      },
+      toggleTableFreeze: () => ({ state, dispatch }) => {
+        const t = currentTable(state);
+        if (!t) return false;
+        const width = TableMap.get(t.node).width;
+        const now = freezeColsOf(t.node);
+        // 마지막 열까지 고정하면 넘길 곳이 없으니 첫 열만
+        const next = now ? 0 : Math.min(MAX_FREEZE, t.col + 1 >= width ? 1 : t.col + 1);
+        if (dispatch) dispatch(state.tr.setNodeMarkup(t.pos, undefined, { ...t.node.attrs, freezeCols: next }));
         return true;
       },
       filterTableColumn: (text) => ({ state, dispatch }) => {
@@ -182,6 +279,46 @@ export const TableTools = Extension.create({
           decorations(state) {
             return filterDecorations(state.doc, tableFilterKey.getState(state) ?? null);
           },
+        },
+      }),
+      new Plugin<FreezeState>({
+        key: tableFreezeKey,
+        state: {
+          init: () => ({}),
+          apply(tr, value) {
+            const meta = tr.getMeta(tableFreezeKey) as FreezeState | undefined;
+            if (meta) return meta;
+            if (!tr.docChanged) return value;
+            // 위치만 옮겨 두고, 다음 측정이 바로잡는다
+            const out: FreezeState = {};
+            for (const [k, v] of Object.entries(value)) {
+              const m = tr.mapping.mapResult(Number(k), 1);
+              if (!m.deleted) out[m.pos] = v;
+            }
+            return out;
+          },
+        },
+        props: {
+          decorations(state) {
+            return freezeDecorations(state.doc, tableFreezeKey.getState(state) ?? {});
+          },
+        },
+        view(view) {
+          let frame = 0;
+          const measure = () => {
+            frame = 0;
+            if ((view as { isDestroyed?: boolean }).isDestroyed) return;
+            const next = measureFreeze(view);
+            if (!sameFreeze(next, tableFreezeKey.getState(view.state) ?? {})) view.dispatch(view.state.tr.setMeta(tableFreezeKey, next).setMeta('addToHistory', false));
+          };
+          const schedule = () => { if (!frame) frame = requestAnimationFrame(measure); };
+          const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(schedule) : null;
+          ro?.observe(view.dom);
+          schedule();
+          return {
+            update: (v, prev) => { if (v.state.doc !== prev.doc) schedule(); },
+            destroy: () => { ro?.disconnect(); if (frame) cancelAnimationFrame(frame); },
+          };
         },
       }),
     ];

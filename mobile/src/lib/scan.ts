@@ -62,7 +62,7 @@ export async function scanDocument(notebookGuid?: string): Promise<Note | null> 
   if (!pages.length) return null;
   const content = { type: 'doc', content: [...pages.map((p) => ({ type: p.type, attrs: p.attrs })), { type: 'paragraph' }] };
   const note = createNote(notebookGuid, { title: scanTitle(), content, attributes: { source: 'mobile.scan' } });
-  void recognizePages(note.guid, pages.map((p) => p.attrs.hash));
+  void recognizePages(note.guid, pages.flatMap((p) => ('hash' in p.attrs ? [p.attrs.hash] : [])));
   return note;
 }
 
