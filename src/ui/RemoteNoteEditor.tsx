@@ -130,8 +130,9 @@ export function RemoteNoteEditor({
       pending.current = { ...change, ...pending.current };
       setStatus('error');
       // 권한이 없어졌거나 노트·링크가 사라졌으면 다시 시도하지 않는다
-      const code = (e as { code?: string }).code;
-      if (code !== '42501' && code !== 'P0002' && code !== 'P0001') timer.current = window.setTimeout(flush, 5000);
+      // (403: 권한 없음·받은 적 없는 첨부, 404: 노트·링크 없음) — 편집 내용은 남겨 두고, 다음에 고칠 때 다시 저장한다
+      const status = (e as { status?: number }).status;
+      if (status !== 403 && status !== 404) timer.current = window.setTimeout(flush, 5000);
       if (!failed.current) toast(`저장하지 못했습니다: ${e instanceof Error ? e.message : String(e)}`);
       failed.current = true;
     } finally {

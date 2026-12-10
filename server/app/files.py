@@ -191,6 +191,36 @@ def download(h: str, user: User = Depends(current_user), c: sqlite3.Connection =
 # ───── 공유받은 노트 ─────
 
 
+UPLOAD_KEEP_MS = 30 * 24 * 3600_000
+
+
+def remember_upload(c: sqlite3.Connection, owner: str, actor: str, h: str) -> None:
+    """편집자(actor)가 주인 저장소에 h를 내용째 올렸다 — 이 사람은 이 파일을 본문에 넣어도 된다"""
+    t = now_ms()
+    with db.write(c):
+        c.execute(
+            "insert into shared_uploads (owner_id, actor, hash, created_at) values (?, ?, ?, ?)"
+            " on conflict (owner_id, actor, hash) do update set created_at = excluded.created_at",
+            (owner, actor, h, t),
+        )
+        c.execute("delete from shared_uploads where owner_id = ? and created_at < ?", (owner, t - UPLOAD_KEEP_MS))
+
+
+def check_new_refs(c: sqlite3.Connection, owner: str, actor: str, old: str, new: str) -> None:
+    """주인이 아닌 사람이 본문을 고칠 때(쓰기 트랜잭션 안): 새로 넣은 첨부는 그 사람이 직접 올렸거나
+    공유받은 노트를 열 때 이미 볼 수 있었던 것(sharing.grant_seen)만.
+    주인의 다른 노트에 있는 파일의 MD5만 알면 본문에 넣고 공유 경로로 받아 가던 것을 막는다."""
+    added = referenced_in(new) - referenced_in(old)
+    if not added:
+        return
+    q = ",".join("?" * len(added))
+    have = {r[0] for r in c.execute(
+        f"select hash from shared_uploads where owner_id = ? and actor = ? and hash in ({q})", (owner, actor, *added)
+    )}
+    if added - have:
+        raise HTTPException(403, "새 첨부를 먼저 올린 뒤 저장해 주세요. (받은 적 없는 파일은 본문에 넣을 수 없습니다)")
+
+
 def shared_note_has(c: sqlite3.Connection, owner: str, guid: str, h: str) -> None:
     row = note_row(c, owner, guid)
     if row is None or h not in referenced_in(row["data"]):
@@ -208,9 +238,12 @@ def shared_download(owner: str, guid: str, h: str, user: User = Depends(current_
 @router.put("/notes/{owner}/{guid}/files/{h}")
 async def shared_upload(owner: str, guid: str, h: str, request: Request, user: User = Depends(current_user), c: sqlite3.Connection = Depends(conn), s: Settings = Depends(settings)):
     owner, guid = check_guid(owner), check_guid(guid)
-    require(c, owner, guid, user, ("owner", "full", "modify"))
+    role = require(c, owner, guid, user, ("owner", "full", "modify"))
     # 노트 주인의 저장 공간에 둔다. 본문에 넣지 않으면 한 시간 뒤 정리 대상이 된다.
-    return await store(request, s, c, owner, h, user.id)
+    r = await store(request, s, c, owner, h, user.id)
+    if role != "owner":
+        await run_in_threadpool(remember_upload, c, owner, f"u:{user.id}", r["hash"])
+    return r
 
 
 # ───── 링크 방문자 ─────
@@ -241,4 +274,6 @@ async def public_upload(token: str, h: str, request: Request, _: User | None = D
     if link["permission"] != "edit":
         raise HTTPException(403, "보기만 할 수 있는 링크입니다.")
     limit_public_write(request, s)
-    return await store(request, s, c, link["owner_id"], h)
+    r = await store(request, s, c, link["owner_id"], h)
+    await run_in_threadpool(remember_upload, c, link["owner_id"], f"link:{token}", r["hash"])
+    return r

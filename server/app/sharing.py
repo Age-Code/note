@@ -139,8 +139,9 @@ def public_view(data: str, usn: int) -> dict[str, Any]:
     }
 
 
-def apply_patch(c: sqlite3.Connection, s: Settings, owner: str, guid: str, patch: Any, expected_usn: int, editor: str) -> dict[str, Any]:
-    """제목·본문만 골라 소유자 행에 합친다. 쓰기 트랜잭션 안에서 부른다."""
+def apply_patch(c: sqlite3.Connection, s: Settings, owner: str, guid: str, patch: Any, expected_usn: int, editor: str, actor: str | None = None) -> dict[str, Any]:
+    """제목·본문만 골라 소유자 행에 합친다. 쓰기 트랜잭션 안에서 부른다.
+    actor: 주인이 아닌 편집자('u:<id>' 또는 'link:<토큰>'). 새 첨부는 그 사람이 직접 올린 것만 허락한다."""
     if not isinstance(patch, dict):
         raise HTTPException(422, "잘못된 요청입니다.")
     clean = {k: v for k, v in patch.items() if k in PATCH_KEYS}
@@ -166,14 +167,20 @@ def apply_patch(c: sqlite3.Connection, s: Settings, owner: str, guid: str, patch
         raise HTTPException(409, "휴지통에 있는 노트는 고칠 수 없습니다.")
     if cur["usn"] != expected_usn:
         return {"ok": False, "note": public_view(cur["data"], cur["usn"])}
-    history.record(c, s, owner, guid, cur["data"], cur["usn"], {**d, **clean})
-    n = bump_usn(c, owner)
+    old = cur["data"]
     d.update(clean)
     d["updated"] = now_ms()
     d["attributes"] = {**(d.get("attributes") or {}), "lastEditedBy": editor}
+    data = db.dumps(d)
+    if actor is not None:
+        from .files import check_new_refs  # files가 이 모듈을 가져온다
+
+        check_new_refs(c, owner, actor, old, data)
+    history.record(c, s, owner, guid, old, cur["usn"], d)
+    n = bump_usn(c, owner)
     c.execute(
         "update sync_entities set usn = ?, data = ? where user_id = ? and kind = 'note' and guid = ?",
-        (n, db.dumps(d), owner, guid),
+        (n, data, owner, guid),
     )
     return {"ok": True, "usn": n}
 
@@ -311,13 +318,42 @@ def shared_with_me(user: User = Depends(current_user), c: sqlite3.Connection = D
     return out
 
 
+# 편집자가 이미 정당하게 받을 수 있었던 첨부: 공유 노트를 열 때 그 노트에 든 해시를 shared_uploads에 적어 둔다.
+# 그래야 '지우고 저장 → 실행 취소로 되살려 저장'이나 같은 주인의 다른 공유 노트에서 복사해 붙이기가 막히지 않는다(files.check_new_refs).
+# 노트를 열 때마다(1분마다 새로 고침) 쓰지 않도록 하루에 한 번만 적는다.
+GRANT_EVERY_MS = 24 * 3600_000
+_granted: dict[tuple[str, str, str], int] = {}
+
+
+def grant_seen(c: sqlite3.Connection, owner: str, actor: str, data: str) -> None:
+    from .files import referenced_in  # files가 이 모듈을 가져온다
+
+    t = now_ms()
+    fresh = [h for h in referenced_in(data) if t - _granted.get((owner, actor, h), 0) > GRANT_EVERY_MS]
+    if not fresh:
+        return
+    with db.write(c):
+        c.executemany(
+            "insert into shared_uploads (owner_id, actor, hash, created_at) values (?, ?, ?, ?)"
+            " on conflict (owner_id, actor, hash) do update set created_at = excluded.created_at",
+            [(owner, actor, h, t) for h in fresh],
+        )
+    if len(_granted) > 50_000:
+        _granted.clear()
+    for h in fresh:
+        _granted[(owner, actor, h)] = t
+
+
 @router.get("/notes/{owner}/{guid}")
 def shared_get(owner: str, guid: str, user: User = Depends(current_user), c: sqlite3.Connection = Depends(conn)):
     owner, guid = check_guid(owner), check_guid(guid)
     with db.read(c):
         a = require(c, owner, guid, user, ("owner", "full", "modify", "read"))
         row = note_row(c, owner, guid)
-        return raw_json({"permission": a, "ownerEmail": owner_email(c, owner), "note": public_view(row["data"], row["usn"])})
+        out = raw_json({"permission": a, "ownerEmail": owner_email(c, owner), "note": public_view(row["data"], row["usn"])})
+    if a != "owner":
+        grant_seen(c, owner, f"u:{user.id}", row["data"])
+    return out
 
 
 class SaveIn(BaseModel):
@@ -329,8 +365,9 @@ class SaveIn(BaseModel):
 def shared_save(owner: str, guid: str, body: SaveIn, user: User = Depends(current_user), c: sqlite3.Connection = Depends(conn), s: Settings = Depends(settings)):
     owner, guid = check_guid(owner), check_guid(guid)
     with db.write(c):
-        require(c, owner, guid, user, ("owner", "full", "modify"))
-        return apply_patch(c, s, owner, guid, body.patch, body.expectedUsn, user.confirmed_email or "공유받은 사람")
+        role = require(c, owner, guid, user, ("owner", "full", "modify"))
+        actor = None if role == "owner" else f"u:{user.id}"
+        return apply_patch(c, s, owner, guid, body.patch, body.expectedUsn, user.confirmed_email or "공유받은 사람", actor)
 
 
 # ───── 링크 방문자 (로그인 없이) ─────
@@ -354,6 +391,8 @@ def public_get(token: str, c: sqlite3.Connection = Depends(conn)):
         if not row or not is_active(json.loads(row["data"])):
             raise HTTPException(404, LINK_GONE)
         view = public_view(row["data"], row["usn"])
+    if link["permission"] == "edit":
+        grant_seen(c, link["owner_id"], f"link:{token}", row["data"])
     view.pop("lastEditedBy")  # 링크 방문자에게는 함께 고친 사람의 이메일을 보이지 않는다
     return raw_json({"permission": link["permission"], "note": view})
 
@@ -368,4 +407,4 @@ def public_save(token: str, body: SaveIn, request: Request, user: User | None = 
         if link["permission"] != "edit":
             raise HTTPException(403, "보기만 할 수 있는 링크입니다.")
         editor = (user.confirmed_email if user else None) or "링크로 연 사람"
-        return apply_patch(c, s, link["owner_id"], link["note_guid"], body.patch, body.expectedUsn, editor)
+        return apply_patch(c, s, link["owner_id"], link["note_guid"], body.patch, body.expectedUsn, editor, f"link:{token}")
