@@ -1,6 +1,7 @@
 /** 로컬 저장소 조작. 모든 쓰기는 dirty=true로 표시해 다음 동기화에서 올라간다. */
 import type { Table } from 'dexie';
 import { db as defaultDb, tableOf, type NoteDB } from './db';
+import { withNoteDefaults } from '../core/noteDefaults';
 import type { CalEvent, Guid, Note, Notebook, NoteTemplate, Pref, SavedSearch, Shortcut, Tag, Task } from '../core/types';
 import { DAILY_SOURCE, builtinById, dailySettings, dayStart, findDaily, instantiate, isBuiltin, makePref, templateFromNote, type DailySettings, type PrefKey, PREF_GUIDS } from '../core/templates';
 import { completionPatch, dateLabel, makeEvent, makeTask, normalizeEvent, normalizeTask, stripSync, timeLabel } from '../core/tasks';
@@ -522,29 +523,7 @@ export function createRepo(db: NoteDB = defaultDb) {
 export const repo = createRepo();
 
 /** Dexie를 동기화 저장소로 */
-/**
- * 서버에서 받은 노트의 빠진 칸을 채운다. API·외부 도구로 만든 노트에 attributes·contentLength 등이 없으면
- * 화면 곳곳이 그 값을 읽다가 앱 전체가 하얗게 멈췄다 (점검 12-10).
- */
-export function withNoteDefaults(n: Note): Note {
-  const t = typeof n.updated === 'number' ? n.updated : typeof n.created === 'number' ? n.created : 0;
-  return {
-    ...n,
-    title: typeof n.title === 'string' ? n.title : '',
-    contentText: typeof n.contentText === 'string' ? n.contentText : '',
-    contentHash: typeof n.contentHash === 'string' ? n.contentHash : '',
-    contentLength: typeof n.contentLength === 'number' ? n.contentLength : 0,
-    created: typeof n.created === 'number' ? n.created : t,
-    updated: t,
-    deleted: n.deleted ?? null,
-    active: n.active !== false,
-    tagGuids: Array.isArray(n.tagGuids) ? n.tagGuids : [],
-    attributes: n.attributes && typeof n.attributes === 'object' ? n.attributes : {},
-    hasTodo: !!n.hasTodo,
-    hasCheckedTodo: !!n.hasCheckedTodo,
-    hasUncheckedTodo: !!n.hasUncheckedTodo,
-  };
-}
+export { withNoteDefaults };
 
 export function dexieSyncStore(d: NoteDB = defaultDb): SyncStore {
   const r = d === defaultDb ? repo : createRepo(d);
