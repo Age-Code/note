@@ -14,6 +14,18 @@ const withServer = (m: ToEditor): ToEditor => (m.type === 'load' ? { ...m, serve
 type Injectable = { injectJavaScript(js: string): void };
 const WebView = RNWebView as unknown as ComponentType<Record<string, unknown> & { ref?: Ref<Injectable> }>;
 
+/**
+ * 편집기 WebView가 옮겨 갈 수 있는 주소. 편집기 페이지(https://note.local/…)와 빈 페이지만.
+ * - data: 주소로 페이지 전체가 바뀌면 편집기와 다리(postMessage)를 가진 채 남의 HTML이 돌 수 있어 막는다
+ *   (그림·첨부는 data: 이미지로 그리지만 그건 페이지 이동이 아니라 여기를 거치지 않는다).
+ *   iOS에서 페이지 안 틀(iframe)이 data:를 여는 것만 둔다.
+ * - 'https://note.local'로 시작만 보면 https://note.local.example.com 같은 주소도 통과하므로 '/'까지 본다.
+ */
+export function allowLoad(r: { url: string; isTopFrame?: boolean }): boolean {
+  if (r.url === 'about:blank' || r.url.startsWith('https://note.local/')) return true;
+  return r.isTopFrame === false && r.url.startsWith('data:');
+}
+
 export interface EditorHandle {
   post(m: ToEditor): void;
 }
@@ -39,7 +51,7 @@ export const EditorView = forwardRef<EditorHandle, EditorEvents & { background: 
       javaScriptEnabled
       domStorageEnabled
       // 링크를 누르면 편집기 안에서 열지 않는다
-      onShouldStartLoadWithRequest={(r: { url: string }) => r.url === 'about:blank' || r.url.startsWith('https://note.local') || r.url.startsWith('data:')}
+      onShouldStartLoadWithRequest={allowLoad}
     />
   );
 });
