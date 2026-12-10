@@ -51,7 +51,7 @@ export function MultiNotesPane({ guids, onOpen }: { guids: string[]; onOpen(guid
             <div key={x.guid} className="absolute inset-x-0 top-0 h-[132px] rounded-xl bg-editor p-4 shadow-pop ring-1 ring-line"
               style={{ transform: `translate(${k * 10}px, ${k * 9}px) rotate(${k * 2.5}deg)`, opacity: 1 - k * 0.18 }}>
               <div className="truncate text-[13px] font-semibold text-ink">{x.title || '제목 없음'}</div>
-              <div className="mt-1.5 line-clamp-3 text-[12px] leading-[18px] text-ink-2">{x.contentText.slice(0, 160)}</div>
+              <div className="sn-ko mt-1.5 line-clamp-3 text-[12px] leading-[18px] text-ink-2">{x.contentText.slice(0, 160)}</div>
             </div>
           );
         })}

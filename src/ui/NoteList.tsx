@@ -377,9 +377,9 @@ export function NoteCard({ note: n, selected, mode, meta, tasks, tags, highlight
       <div className="flex min-h-0 flex-1 gap-3">
         <div className="flex min-w-0 flex-1 flex-col">
           {!cards && (meta || pinned) && <div className="mb-1 flex items-center gap-1 truncate text-[12px] text-ink-2">{pinned && <PinMark />}{meta}</div>}
-          <div className={`text-[13px] font-semibold text-ink ${cards ? 'line-clamp-2' : 'truncate'}`}>{n.title || '제목 없음'}</div>
+          <div className={`text-[13px] font-semibold text-ink ${cards ? 'sn-ko line-clamp-2' : 'truncate'}`}>{n.title || '제목 없음'}</div>
           {show.body && n.contentText && (
-            <p className={`mt-1 text-[13px] leading-[18px] text-ink-2 ${cards ? 'line-clamp-6' : 'truncate'}`}>
+            <p className={`mt-1 text-[13px] leading-[18px] text-ink-2 ${cards ? 'sn-ko line-clamp-6' : 'truncate'}`}>
               <Highlight text={n.contentText.slice(0, 300)} words={highlight} />
             </p>
           )}
