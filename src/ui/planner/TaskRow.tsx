@@ -46,7 +46,7 @@ export function TaskRow({ task, noteTitle, showNote = true, compact = false }: {
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[12px] text-ink-2 empty:hidden">
           {task.due != null && <span className={bucket === 'overdue' ? 'font-medium text-danger' : bucket === 'today' ? 'font-medium text-task' : ''}>{dueLabel(task)}</span>}
           {task.repeat && <RepeatIcon size={12} aria-label="반복" />}
-          {task.reminders.length > 0 && <Bell size={12} aria-label="알림" />}
+          {(task.reminders.length > 0 || (task.remindAt != null && !task.completed)) && <Bell size={12} aria-label="알림" />}
           {task.priority && <span>우선순위 {PRIORITY_LABEL[task.priority]}</span>}
           {task.assignee && <span className="flex items-center gap-1" title={task.assignee.email}><UserRound size={12} /> {assigneeLabel(task.assignee)}</span>}
           {showNote && noteTitle != null && (

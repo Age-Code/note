@@ -8,12 +8,15 @@ export type Command =
   /** 노트 링크([[)·멘션(@)을 쓰기 시작 · 토글 · 콜아웃 · 목차 · 수식 · 수식 블록 */
   | 'noteLink' | 'mention' | 'toggle' | 'callout' | 'toc' | 'math' | 'mathBlock' | 'encrypt'
   /** 도표(Mermaid) · 표 정렬(커서 열 기준) · 표 필터 */
-  | 'diagram' | 'tableSortAsc' | 'tableSortDesc' | 'tableFilter';
+  | 'diagram' | 'tableSortAsc' | 'tableSortDesc' | 'tableFilter' | 'tableFreeze';
 
-export interface InsertNode {
-  type: 'image' | 'attachment';
-  attrs: { hash: string; mime: string; size: number; fileName: string; width?: number | null; height?: number | null };
-}
+export type InsertNode =
+  | { type: 'image' | 'attachment'; attrs: { hash: string; mime: string; size: number; fileName: string; width?: number | null; height?: number | null } }
+  /** 본문 안 작업 줄 */
+  | { type: 'noteTask'; attrs: { guid: string; title: string } };
+
+/** 본문 작업 줄에 보일 작업 상태 */
+export interface TaskLineState { guid: string; title: string; done: boolean; due?: string; flagged?: boolean }
 
 /** 앱 → 편집기 */
 export type ToEditor =
@@ -33,7 +36,9 @@ export type ToEditor =
   /** addFile에 대한 답 (못 넣었으면 hash null) */
   | { type: 'added'; id: number; hash: string | null; error?: string }
   /** 인쇄용 HTML을 달라 */
-  | { type: 'printHtml'; id: number };
+  | { type: 'printHtml'; id: number }
+  /** 이 노트 작업들의 지금 상태 (본문 작업 줄) */
+  | { type: 'tasks'; list: TaskLineState[] };
 
 /** [[ 노트 찾기 · @ 사람 찾기 결과 (노트: guid·title, 사람: email·label) */
 export interface FoundItem {
@@ -76,6 +81,9 @@ export type FromEditor =
   | { type: 'find'; id: number; kind: 'notes' | 'people'; query: string }
   /** 노트 링크를 눌렀다 */
   | { type: 'openNote'; guid: string }
+  /** 본문 작업 줄을 눌렀을 때 · 동그라미를 눌렀을 때 */
+  | { type: 'openTask'; guid: string }
+  | { type: 'toggleTask'; guid: string }
   /** 링크 카드를 눌렀다 (http·https만) */
   | { type: 'openUrl'; url: string }
   /** 사람을 언급했다 (알림 보내기) */

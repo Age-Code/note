@@ -4,7 +4,7 @@ import { ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Trash2 } from 'lucide-react-native';
 import type { Priority, Repeat, Task } from '@core/types';
-import { addDays, editPatch, fromInputs, makeTask, PRIORITY_LABEL, REMINDER_OPTIONS, REMINDERS_MAX, REPEAT_LABEL, startOfDay, toDateInput, toTimeInput } from '@core/tasks';
+import { addDays, dateLabel, editPatch, fromInputs, makeTask, PRIORITY_LABEL, quickRemind, REMINDER_OPTIONS, REMINDERS_MAX, REPEAT_LABEL, startOfDay, timeLabel, toDateInput, toTimeInput } from '@core/tasks';
 import { createTask, deleteTask, get, updateTask } from '../../lib/store';
 import { useTheme } from '../../lib/theme';
 import { remindersChanged } from '../../lib/notify';
@@ -30,6 +30,7 @@ export default function TaskScreen() {
   const note = x.noteGuid ? get('note', x.noteGuid) : undefined;
   const me = getSession()?.user;
   const [who, setWho] = useState(x.assignee?.email ?? '');
+  const [remindText, setRemindText] = useState('');
 
   const setDue = (day: number | null, allDay = x.dueAllDay || x.due == null) => {
     if (day == null) return set({ due: null });
@@ -52,7 +53,7 @@ export default function TaskScreen() {
       return true;
     });
     if (!ok) return;
-    if (x.reminders.length) void remindersChanged();
+    if (x.reminders.length || x.remindAt != null || stored?.remindAt != null) void remindersChanged();
     if (notifyTo && online()) {
       void sync.syncNow().then(() => assignApi.notify(x.guid)).then(
         (r) => toast(r.notified ? '담당자에게 알림 메일을 보냈습니다.' : r.account ? '담당자를 정했습니다.' : '담당자를 정했습니다. 그 주소로 가입하면 작업이 보입니다.'),
@@ -118,7 +119,28 @@ export default function TaskScreen() {
             <Chip key={f} label={REPEAT_LABEL[f]} on={x.repeat?.freq === f} onPress={() => set({ repeat: { freq: f, interval: 1 } })} disabled={!hasDue} />
           ))}
         </FormRow>
-        <FormRow label={`알림 (최대 ${REMINDERS_MAX}개)`}>
+        <FormRow label="알림">
+          {x.remindAt != null ? (
+            <>
+              <Chip label={`${dateLabel(x.remindAt)} ${timeLabel(x.remindAt)}`} on onPress={() => undefined} />
+              <Chip label="지우기" onPress={() => set({ remindAt: null })} />
+            </>
+          ) : (
+            <>
+              <Chip label="1시간 뒤" onPress={() => set({ remindAt: quickRemind(1) })} />
+              <Chip label="4시간 뒤" onPress={() => set({ remindAt: quickRemind(4) })} />
+            </>
+          )}
+          <TextInput
+            value={remindText}
+            onChangeText={(v) => { setRemindText(v); const m = /^(\d{4}-\d{1,2}-\d{1,2})\s+(\d{1,2}:\d{2})$/.exec(v.trim()); const at = m ? fromInputs(m[1], m[2]) : null; if (at != null) set({ remindAt: at }); }}
+            placeholder="직접: 2026-12-31 09:00"
+            placeholderTextColor={t.ink3}
+            accessibilityLabel="알림 시각 직접 (연-월-일 시:분)"
+            style={[s.input, { color: t.ink, borderColor: t.line }]}
+          />
+        </FormRow>
+        <FormRow label={`마감 기준 알림 (최대 ${REMINDERS_MAX}개)`}>
           {REMINDER_OPTIONS.map((o) => {
             const on = x.reminders.includes(o.minutes);
             return <Chip key={o.minutes} label={o.label} on={on} disabled={!hasDue || (!on && x.reminders.length >= REMINDERS_MAX)} onPress={() => set({ reminders: on ? x.reminders.filter((m) => m !== o.minutes) : [...x.reminders, o.minutes] })} />;
