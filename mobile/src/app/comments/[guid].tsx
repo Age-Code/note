@@ -2,12 +2,14 @@
  * 노트 댓글 (휴대폰) — 웹과 같은 src/core/comments(CommentApi)로 서버의 댓글을 읽고 쓴다.
  * 내 노트(서버에 올라간 뒤)와 나와 공유된 노트에서 연다. 본문의 글을 골라 다는 댓글은 웹에서 달고, 여기서는 인용으로 보여 준다.
  * 실시간 알림 대신 화면에 돌아올 때와 20초마다 다시 읽는다(당겨서 새로 고침도).
+ * 이모지 반응: 댓글 메뉴 '반응 달기'로 단다. 웹에서 본문 글에 단 반응도 위에 모아 보여 주고, 칩을 누르면 내 반응을 켜고 끈다.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { MessageSquare, MoreHorizontal, Send, X } from 'lucide-react-native';
-import { MAX_COMMENT, threads, type CommentList, type NoteComment } from '@core/comments';
+import { commentReactions, MAX_COMMENT, quoteReactions, threads, type CommentList, type NoteComment, type ReactionChip } from '@core/comments';
+import { EmojiSheet } from '../../ui/EmojiSheet';
 import { authMessage } from '../../lib/server';
 import { commentApi } from '../../lib/share';
 import { relDate } from '../../lib/format';
@@ -26,6 +28,7 @@ export default function CommentsScreen() {
   const [body, setBody] = useState('');
   const [replyTo, setReplyTo] = useState<NoteComment | null>(null);
   const [busy, setBusy] = useState(false);
+  const [picking, setPicking] = useState<null | { quote: string } | { commentId: string }>(null);
   const input = useRef<React.ComponentRef<typeof TextInput>>(null);
 
   const load = useCallback(async () => {
@@ -72,6 +75,7 @@ export default function CommentsScreen() {
     const canResolve = !!data && (data.canResolve || top.mine);
     const items = [
       { label: '답글', onPress: () => setReplyTo(top) },
+      { label: '반응 달기', onPress: () => setPicking({ commentId: c.id }) },
       ...(canResolve && c.id === top.id
         ? [{ label: top.resolved ? '다시 열기' : '해결', onPress: () => void run(() => commentApi.resolve(owner, guid, top.id, !top.resolved)) }]
         : []),
@@ -113,8 +117,28 @@ export default function CommentsScreen() {
         </Pressable>
       </View>
       <Text style={{ color: t.body, fontSize: 15, lineHeight: 21 }}>{c.body}</Text>
+      <Chips chips={commentReactions(data?.reactions, c.id)} onToggle={(e) => void run(() => commentApi.react(owner, guid, e, { commentId: c.id }))} />
     </Pressable>
   );
+
+  const Chips = ({ chips, onToggle, onAdd }: { chips: ReactionChip[]; onToggle(e: string): void; onAdd?(): void }) => chips.length === 0 ? null : (
+    <View style={s.chips} accessibilityLabel="반응">
+      {chips.map((c) => (
+        <Pressable key={c.emoji} onPress={() => onToggle(c.emoji)} accessibilityRole="button" accessibilityState={{ selected: c.mine }}
+          accessibilityLabel={`${c.emoji} ${c.count}, ${c.people.map((p) => p.split('@')[0]).join(', ')}`}
+          style={[s.chip, { backgroundColor: c.mine ? t.primary + '26' : t.surface, borderColor: c.mine ? t.primary : t.line }]}>
+          <Text style={{ fontSize: 15 }}>{c.emoji}</Text>
+          <Text style={{ color: c.mine ? t.ink : t.ink2, fontSize: 13 }}>{c.count}</Text>
+        </Pressable>
+      ))}
+      {onAdd && (
+        <Pressable onPress={onAdd} accessibilityRole="button" accessibilityLabel="반응 추가" style={[s.chip, { borderColor: t.line }]}>
+          <Text style={{ color: t.ink2, fontSize: 13 }}>＋</Text>
+        </Pressable>
+      )}
+    </View>
+  );
+  const quoteGroups = quoteReactions(data?.reactions);
 
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: t.panel }}>
@@ -128,6 +152,19 @@ export default function CommentsScreen() {
           data={list}
           keyExtractor={(x) => x.top.id}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}
+          ListHeaderComponent={quoteGroups.length ? (
+            <View style={[s.thread, { borderBottomColor: t.line }]} accessibilityLabel="글에 단 반응">
+              <Text style={{ color: t.ink2, fontSize: 13, fontWeight: '600' }}>글에 단 반응</Text>
+              {quoteGroups.map((g) => (
+                <View key={g.quote} style={{ gap: 4 }}>
+                  <View style={[s.quote, { borderLeftColor: t.line, backgroundColor: t.surface }]}>
+                    <Text style={{ color: t.ink2, fontSize: 13 }} numberOfLines={1}>{g.quote}</Text>
+                  </View>
+                  <Chips chips={g.chips} onToggle={(e) => void run(() => commentApi.react(owner, guid, e, { quote: g.quote }))} onAdd={() => setPicking({ quote: g.quote })} />
+                </View>
+              ))}
+            </View>
+          ) : undefined}
           ListEmptyComponent={<Empty icon={<MessageSquare size={40} color={t.ink3} />} title="아직 댓글이 없습니다" body="아래에 의견을 남기면 노트를 함께 보는 사람에게 보입니다." />}
           renderItem={({ item: { top, replies } }) => (
             <View style={[s.thread, { borderBottomColor: t.line, opacity: top.resolved ? 0.6 : 1 }]} accessibilityLabel={top.resolved ? '해결된 대화' : '대화'}>
@@ -148,6 +185,8 @@ export default function CommentsScreen() {
           )}
         />
       )}
+      <EmojiSheet visible={!!picking} onClose={() => setPicking(null)}
+        onPick={(e) => { const at = picking; setPicking(null); if (at) void run(() => commentApi.react(owner, guid, e, at)); }} />
       {data && (
         <View style={[s.composer, { borderTopColor: t.line, backgroundColor: t.panel }]}>
           {replyTo && (
@@ -197,5 +236,7 @@ const s = StyleSheet.create({
   replying: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 4 },
   row: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
   input: { flex: 1, minHeight: 40, maxHeight: 120, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9, fontSize: 15 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 4, height: 28, paddingHorizontal: 9, borderRadius: 14, borderWidth: 1 },
   send: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
 });

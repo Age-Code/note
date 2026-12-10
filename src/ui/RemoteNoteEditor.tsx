@@ -15,7 +15,8 @@ import { insertFiles } from './fileNodes';
 import { remoteFileSource } from './fileSource';
 import { TableBar } from './TableBar';
 import type { FileScope } from '../core/fileApi';
-import { fileApi, openLive } from '../db/server';
+import { commentApi, fileApi, openLive } from '../db/server';
+import { ReactionButton, useQuoteReactions } from './reactions';
 import { useDialogs } from './dialogs';
 import { relTime } from './view';
 import { HistoryDialog } from './HistoryDialog';
@@ -79,6 +80,14 @@ export function RemoteNoteEditor({
 
   // 같은 노트를 연 사람들의 커서 이름표 (로그인해서 공유받은 노트만)
   const peers = usePresence(editor, files.kind === 'shared' ? { owner: files.owner, guid: files.guid } : null);
+
+  // 이모지 반응 (공유받은 노트에도 — 보기 권한이어도 단다)
+  const react = async (emoji: string, quote: string | null) => {
+    if (!where) return;
+    if (!quote) { toast('반응을 달 글을 먼저 골라 주세요.'); return; }
+    try { await commentApi.react(where.owner, where.guid, emoji, { quote }); await cm.reload(); } catch (e) { toast(e instanceof Error ? e.message : String(e)); }
+  };
+  useQuoteReactions(where ? editor : null, cm.data?.reactions, (q, e) => void react(e, q));
 
   // 타이머 콜백은 첫 렌더의 클로저로 불리므로 에디터는 ref로 본다
   const edRef = useRef(editor);
@@ -245,6 +254,7 @@ export function RemoteNoteEditor({
             </>
           )}
           {where && <TB label="댓글" onClick={() => setComments({ text: selectedQuote(editor), key: Date.now() })}><MessageSquarePlus size={15} /></TB>}
+          {where && <ReactionButton label="반응" capture={() => selectedQuote(editor)} onPick={(e, q) => void react(e, q)} />}
         </BubbleMenu>
       )}
       {comments && where && (

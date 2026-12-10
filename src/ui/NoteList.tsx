@@ -2,7 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { tagChipStyle } from './tagStyle';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowDownWideNarrow, ArrowUpNarrowWide, Bell, Sparkles, CheckCircle2, ChevronDown, ChevronRight, Save, SlidersHorizontal } from 'lucide-react';
+import { ArrowDownWideNarrow, ArrowUpNarrowWide, Bell, Sparkles, CheckCircle2, ChevronDown, ChevronRight, SlidersHorizontal } from 'lucide-react';
 import { EmptyNotesArt } from './EmptyArt';
 import { db } from '../db/db';
 import { repo } from '../db/repo';
@@ -17,6 +17,7 @@ import { EMPTY_FILTER } from '../core/noteFilter';
 import { compareReminders, hasOpenReminder } from '../core/tasks';
 import { reminderText } from './planner/ReminderButton';
 import { matchNote, parseQuery } from '../core/search';
+import { clearMulti, rangeMulti, setMulti, toggleMulti, useMultiSelect } from './multiSelect';
 import { useDialogs, useSafe } from './dialogs';
 import { useAi } from './ai/AiContext';
 import { AiSearchCard } from './ai/AiSearchCard';
@@ -29,7 +30,7 @@ interface Props {
   view: View;
   selected: string | null;
   onSelect(guid: string | null): void;
-  /** 데스크톱: ⌘/Ctrl+클릭하면 새 탭에서 */
+  /** 데스크톱: 가운데 클릭(또는 오른쪽 클릭 메뉴)하면 새 탭에서 */
   onOpenInNewTab?(guid: string): void;
   sort: SortKey;
   setSort(s: SortKey): void;
@@ -150,8 +151,9 @@ export function NoteList({ view, selected, onSelect, onOpenInNewTab, sort, setSo
   const [ctx, setCtx] = useState<null | { note: Note; x: number; y: number }>(null);
   // 다른 목록으로 가면 필터를 비운다 (Evernote처럼 목록마다 새로)
   const viewKey = JSON.stringify(view);
-  useEffect(() => { setListPrefs({ filter: EMPTY_FILTER }); }, [viewKey]);
-  const { prompt, confirm } = useDialogs();
+  useEffect(() => { setListPrefs({ filter: EMPTY_FILTER }); clearMulti(); }, [viewKey]);
+  const multi = useMultiSelect();
+  const { prompt, confirm, toast } = useDialogs();
   const safe = useSafe();
   const nbName = (g: string) => data?.notebooks.find((n) => n.guid === g)?.name ?? '';
   const taskCount = useMemo(() => taskCounts(data?.tasks ?? []), [data]);
@@ -181,22 +183,50 @@ export function NoteList({ view, selected, onSelect, onOpenInNewTab, sort, setSo
   const highlightWords = view.type === 'search' ? parseQuery(view.query).terms.filter((t) => t.kind === 'word' && !t.negate).map((t) => t.value.replace(/\*$/, '')) : [];
 
   return (
-    <section className={`flex shrink-0 flex-col ${narrow ? 'w-full px-3' : top ? 'mx-2 h-[42%] min-h-[220px] w-auto' : 'ml-2 w-[clamp(264px,calc(100vw-556px),348px)]'}`} aria-label="노트 목록">
+    <section
+      onKeyDown={(e) => {
+        // 목록에 포커스가 있을 때 Ctrl/⌘+A = 목록 노트 모두 고르기
+        if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'a' && view.type !== 'trash' && !(e.target as HTMLElement).closest('input,textarea,[contenteditable="true"]')) {
+          e.preventDefault();
+          setMulti(notes.map((x) => x.guid));
+        }
+        // Delete(맥은 ⌘+Backspace도) = 고른 노트를 휴지통으로. 목록 안에서만 받아 편집기의 지우기와 겹치지 않는다
+        const del = e.key === 'Delete' || (e.key === 'Backspace' && e.metaKey);
+        if (del && view.type !== 'trash' && !e.altKey && !(e.target as HTMLElement).closest('input,textarea,[contenteditable="true"],[role="menu"],[role="dialog"]')) {
+          const ids = multi.length > 1 ? multi : selected ? [selected] : [];
+          if (!ids.length) return;
+          e.preventDefault();
+          const order = notes.map((x) => x.guid);
+          const next = order.find((g, i) => !ids.includes(g) && i > Math.max(...ids.map((x) => order.indexOf(x)))) ?? order.filter((g) => !ids.includes(g)).pop() ?? null;
+          void (async () => {
+            const ok = await safe(async () => { for (const g of ids) await repo.trashNote(g); return true; });
+            if (!ok) return;
+            clearMulti();
+            onSelect(next);
+            const one = ids.length === 1 ? notes.find((x) => x.guid === ids[0]) : null;
+            toast(one ? `'${one.title || '제목 없음'}'을(를) 휴지통으로 옮겼습니다` : `노트 ${ids.length}개를 휴지통으로 옮겼습니다`, {
+              label: '실행 취소', run: () => { void (async () => { for (const g of ids) await repo.restoreNote(g); onSelect(ids[0]); })(); },
+            });
+          })();
+        }
+      }}
+      className={`flex shrink-0 flex-col ${narrow ? 'w-full px-3' : top ? 'mx-2 h-[42%] min-h-[220px] w-auto' : 'ml-2 w-[clamp(264px,calc(100vw-556px),348px)]'}`} aria-label="노트 목록">
       <header className="pb-3 pt-[22px]">
         <div className="flex items-baseline gap-2 px-1">
           <h1 className="truncate text-[22px] font-semibold leading-8 text-ink">{title}</h1>
           <span className="text-[13px] text-ink-3" aria-label={`노트 ${notes.length}개`}>{notes.length}</span>
+          {view.type === 'search' && !view.savedGuid && (
+            // Evernote 'Save search': 제목 옆 파란 글자. 저장한 검색은 바로가기에 들어간다
+            <button
+              onClick={async () => { const n = await prompt({ title: '검색 저장', label: '이름', initial: view.query }); if (n && (await safe(() => repo.saveSearchToShortcuts(n, view.query)))) toast(`'${n}' 검색을 바로가기에 저장했습니다`); }}
+              className="ml-1 shrink-0 text-[12px] font-medium text-primary hover:underline"
+            >
+              검색 저장
+            </button>
+          )}
         </div>
         {view.type === 'search' && <p className="mt-1 truncate px-1 text-[12px] text-ink-2">{view.query}</p>}
         <div className="mt-3 flex items-center justify-end gap-1">
-          {view.type === 'search' && !view.savedGuid && (
-            <button
-              onClick={async () => { const n = await prompt({ title: '검색 저장', label: '이름', initial: view.query }); if (n) safe(() => repo.saveSearch(n, view.query)); }}
-              className="mr-auto flex h-8 items-center gap-1 rounded-md px-2 text-[12px] text-ink-2 hover:bg-surface hover:text-ink"
-            >
-              <Save size={14} /> 검색 저장
-            </button>
-          )}
           {view.type === 'trash' && notes.length > 0 && (
             <button
               onClick={async () => {
@@ -288,13 +318,20 @@ export function NoteList({ view, selected, onSelect, onOpenInNewTab, sort, setSo
               const when = view.type === 'trash' && n.deleted ? `${relTime(n.deleted)} 삭제` : relTime(timeOf(n));
               const common = {
                 onContextMenu: (e: React.MouseEvent) => { if (view.type === 'trash') return; e.preventDefault(); setCtx({ note: n, x: e.clientX, y: e.clientY }); },
-                onClick: (e: React.MouseEvent) => ((e.metaKey || e.ctrlKey) && onOpenInNewTab ? onOpenInNewTab(n.guid) : onSelect(n.guid)),
+                // Evernote: Ctrl/⌘+클릭 = 하나씩 더 고르기, Shift+클릭 = 범위 고르기 (새 탭은 가운데 클릭·오른쪽 클릭 메뉴)
+                onClick: (e: React.MouseEvent) => {
+                  if (view.type !== 'trash' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); toggleMulti(n.guid, selected); return; }
+                  if (view.type !== 'trash' && e.shiftKey) { e.preventDefault(); window.getSelection()?.removeAllRanges(); rangeMulti(n.guid, selected, notes.map((x) => x.guid)); return; }
+                  clearMulti();
+                  onSelect(n.guid);
+                },
                 onAuxClick: (e: React.MouseEvent) => { if (e.button === 1 && onOpenInNewTab) { e.preventDefault(); onOpenInNewTab(n.guid); } },
               };
-              if (top) return <TopRow key={n.guid} note={n} selected={selected === n.guid} pinned={pinned} first={when} second={relTime(sort === 'created' ? n.updated : n.created)} notebook={nbName(n.notebookGuid)} tags={tags} show={show} {...common} />;
-              if (listMode === 'side') return <SideRow key={n.guid} note={n} selected={selected === n.guid} pinned={pinned} when={when} tags={tags} show={show} highlight={highlightWords} {...common} />;
+              const sel = multi.length > 1 ? multi.includes(n.guid) : selected === n.guid;
+              if (top) return <TopRow key={n.guid} note={n} selected={sel} pinned={pinned} first={when} second={relTime(sort === 'created' ? n.updated : n.created)} notebook={nbName(n.notebookGuid)} tags={tags} show={show} {...common} />;
+              if (listMode === 'side') return <SideRow key={n.guid} note={n} selected={sel} pinned={pinned} when={when} tags={tags} show={show} highlight={highlightWords} {...common} />;
               return (
-                <NoteCard key={n.guid} note={n} selected={selected === n.guid} mode={listMode} pinned={pinned} show={show}
+                <NoteCard key={n.guid} note={n} selected={sel} mode={listMode} pinned={pinned} show={show}
                   meta={[view.type === 'notebook' || !show.notebook || listMode === 'cards' ? '' : nbName(n.notebookGuid), show.date ? when : '', show.created && view.type !== 'trash' ? `만듦 ${relTime(n.created)}` : ''].filter(Boolean).join(' · ')}
                   tasks={taskCount.get(n.guid)} tags={tags} highlight={highlightWords} {...common} />
               );

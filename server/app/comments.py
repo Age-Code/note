@@ -5,6 +5,8 @@ POST   /api/notes/{owner}/{guid}/comments            새 댓글 {body, quote?, p
 PUT    /api/notes/{owner}/{guid}/comments/{id}       내 댓글 고치기 {body}
 PUT    /api/notes/{owner}/{guid}/comments/{id}/resolved   해결·다시 열기 {resolved}
 DELETE /api/notes/{owner}/{guid}/comments/{id}       지우기 (쓴 사람 또는 노트 주인). 첫 댓글을 지우면 답글도
+POST   /api/notes/{owner}/{guid}/reactions           이모지 반응 켜고 끄기 {emoji, quote? | commentId?} → {on}
+                                                     (Evernote 떠 있는 툴바 'Reaction'과 댓글 머리 ☺+). 목록은 댓글 목록의 reactions
 
 누가: 노트를 볼 수 있는 사람(주인, 공유받은 사람)은 모두 보고 쓸 수 있다 — 댓글은 노트 본문을 바꾸지 않으므로
 보기 권한도 의견을 남길 수 있게 했다(추정). 해결은 편집 이상 권한이나 그 댓글을 쓴 사람.
@@ -16,6 +18,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import unicodedata
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -35,6 +38,8 @@ EDITORS = ("owner", "full", "modify")
 MAX_BODY = 5000
 MAX_QUOTE = 500
 MAX_PER_NOTE = 1000
+MAX_REACTIONS = 2000
+MAX_EMOJI = 16
 
 
 def _row(r: sqlite3.Row, me: str) -> dict:
@@ -59,15 +64,29 @@ def _get(c: sqlite3.Connection, owner: str, guid: str, cid: str) -> sqlite3.Row:
     return r
 
 
+def _reaction(r: sqlite3.Row, me: str) -> dict:
+    return {
+        "id": r["id"],
+        "commentId": r["comment_id"],
+        "quote": r["quote"],
+        "emoji": r["emoji"],
+        "authorEmail": r["author_email"],
+        "mine": r["author_id"] == me,
+        "created": r["created"],
+    }
+
+
 def state(c: sqlite3.Connection, owner: str, guid: str) -> str:
-    """바뀌었는지 알리는 값 (개수·마지막 변경 시각)"""
+    """바뀌었는지 알리는 값 (개수·마지막 변경 시각, 반응 개수·마지막 시각)"""
     r = c.execute("select count(*) n, coalesce(max(updated), 0) u from note_comments where owner_id = ? and note_guid = ?", (owner, guid)).fetchone()
-    return f"{r['n']}:{r['u']}"
+    x = c.execute("select count(*) n, coalesce(max(created), 0) u from note_reactions where owner_id = ? and note_guid = ?", (owner, guid)).fetchone()
+    return f"{r['n']}:{r['u']}:{x['n']}:{x['u']}"
 
 
 def forget(c: sqlite3.Connection, owner: str, guid: str) -> None:
-    """노트를 영구 삭제하면 댓글도"""
+    """노트를 영구 삭제하면 댓글·반응도"""
     c.execute("delete from note_comments where owner_id = ? and note_guid = ?", (owner, guid))
+    c.execute("delete from note_reactions where owner_id = ? and note_guid = ?", (owner, guid))
 
 
 @router.get("/notes/{owner}/{guid}/comments")
@@ -76,7 +95,13 @@ def list_comments(owner: str, guid: str, user: User = Depends(current_user), c: 
     with db.read(c):
         role = require(c, owner, guid, user, READERS)
         rows = c.execute("select * from note_comments where owner_id = ? and note_guid = ? order by created, rowid", (owner, guid)).fetchall()
-    return {"role": role, "canResolve": role in EDITORS, "comments": [_row(r, user.id) for r in rows]}
+        reacts = c.execute("select * from note_reactions where owner_id = ? and note_guid = ? order by created, rowid", (owner, guid)).fetchall()
+    return {
+        "role": role,
+        "canResolve": role in EDITORS,
+        "comments": [_row(r, user.id) for r in rows],
+        "reactions": [_reaction(r, user.id) for r in reacts],
+    }
 
 
 class CommentIn(BaseModel):
@@ -195,5 +220,56 @@ def delete_comment(owner: str, guid: str, cid: str, user: User = Depends(current
         r = _get(c, owner, guid, cid)
         if r["author_id"] != user.id and role != "owner":
             raise HTTPException(403, "내가 쓴 댓글이나 내 노트의 댓글만 지울 수 있습니다.")
+        ids = [x["id"] for x in c.execute("select id from note_comments where id = ? or parent_id = ?", (cid, cid))]
         c.execute("delete from note_comments where id = ? or parent_id = ?", (cid, cid))
+        c.executemany("delete from note_reactions where owner_id = ? and note_guid = ? and comment_id = ?", [(owner, guid, i) for i in ids])
     return {"ok": True}
+
+
+class ReactionIn(BaseModel):
+    emoji: str
+    quote: str | None = None
+    commentId: str | None = None
+
+
+def _clean_emoji(e: str) -> str:
+    """이모지 하나(합친 이모지·피부색·키캡 포함)만 받는다. 글자·숫자·공백·꺾쇠는 거절"""
+    e = e.strip()
+    keycap = "\u20e3" in e
+    ok = bool(e) and len(e) <= MAX_EMOJI and any(unicodedata.category(ch) == "So" or ch == "\u20e3" for ch in e)
+    for ch in e:
+        cat = unicodedata.category(ch)
+        if cat in ("So", "Sk", "Mn", "Me", "Cf") or (keycap and ch in "#*0123456789"):
+            continue
+        ok = False
+    if not ok:
+        raise HTTPException(422, "이모지 하나를 골라 주세요.")
+    return e
+
+
+@router.post("/notes/{owner}/{guid}/reactions")
+def toggle_reaction(owner: str, guid: str, body: ReactionIn, user: User = Depends(current_user), c: sqlite3.Connection = Depends(conn)):
+    """같은 사람·같은 곳·같은 이모지가 있으면 지우고, 없으면 단다 (켜고 끄기)"""
+    owner, guid = check_guid(owner), check_guid(guid)
+    emoji = _clean_emoji(body.emoji)
+    cid = body.commentId or None
+    quote = None if cid else ((body.quote or "").strip()[:MAX_QUOTE] or None)
+    if not cid and not quote:
+        raise HTTPException(422, "반응을 달 글이나 댓글을 골라 주세요.")
+    with db.write(c):
+        require(c, owner, guid, user, READERS)
+        if cid:
+            _get(c, owner, guid, cid)
+        where = "owner_id = ? and note_guid = ? and author_id = ? and emoji = ? and " + ("comment_id = ?" if cid else "comment_id is null and quote = ?")
+        args = (owner, guid, user.id, emoji, cid or quote)
+        old = c.execute(f"select id from note_reactions where {where}", args).fetchone()
+        if old is not None:
+            c.execute("delete from note_reactions where id = ?", (old["id"],))
+            return {"on": False}
+        if c.execute("select count(*) from note_reactions where owner_id = ? and note_guid = ?", (owner, guid)).fetchone()[0] >= MAX_REACTIONS:
+            raise HTTPException(422, f"노트 하나에는 반응을 {MAX_REACTIONS:,}개까지 달 수 있습니다.")
+        c.execute(
+            "insert into note_reactions (id, owner_id, note_guid, comment_id, quote, emoji, author_id, author_email, created) values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (str(uuid.uuid4()), owner, guid, cid, quote, emoji, user.id, user.email, now_ms()),
+        )
+    return {"on": True}

@@ -32,7 +32,7 @@ def test_comment_flow(client):
     assert c.post(base, json={"body": "안녕"}, headers=h(tb)).status_code == 403
     # 주인이 댓글
     lst = c.get(base, headers=h(ta)).json()
-    assert lst == {"role": "owner", "canResolve": True, "comments": []}
+    assert lst == {"role": "owner", "canResolve": True, "comments": [], "reactions": []}
     assert c.post(base, json={"body": "   "}, headers=h(ta)).status_code == 422
     first = c.post(base, json={"body": "숙소 정해야 함", "quote": " 제주 3박 "}, headers=h(ta)).json()
     assert first["quote"] == "제주 3박" and first["mine"] and first["parentId"] is None and not first["resolved"]
@@ -99,3 +99,35 @@ def test_no_mail_after_unshare(client):
     before = len(mails(c))
     c.post(base, json={"body": "끊은 뒤 답글", "parentId": top["id"]}, headers=h(ta))
     assert mails(c)[before:] == []
+
+
+def test_reactions(client):
+    c = client
+    ta, tb, tz, owner, g = setup(c)
+    base = f"/api/notes/{owner}/{g}"
+    r = f"{base}/reactions"
+    # 볼 수 없는 사람은 못 단다
+    assert c.post(r, json={"emoji": "👍", "quote": "제주"}, headers=h(tb)).status_code == 403
+    # 이모지가 아니거나 달 곳이 없으면 거절
+    assert c.post(r, json={"emoji": "좋아", "quote": "제주"}, headers=h(ta)).status_code == 422
+    assert c.post(r, json={"emoji": "<b>", "quote": "제주"}, headers=h(ta)).status_code == 422
+    assert c.post(r, json={"emoji": "👍"}, headers=h(ta)).status_code == 422
+    # 글에 반응: 켜고 끄기
+    assert c.post(r, json={"emoji": "👍", "quote": " 제주 3박 "}, headers=h(ta)).json() == {"on": True}
+    c.put(f"{base}/share/people", json={"email": "b@example.com", "permission": "read"}, headers=h(ta))
+    assert c.post(r, json={"emoji": "👍", "quote": "제주 3박"}, headers=h(tb)).json() == {"on": True}
+    lst = c.get(f"{base}/comments", headers=h(tb)).json()["reactions"]
+    assert [(x["emoji"], x["quote"], x["authorEmail"], x["mine"]) for x in lst] == [("👍", "제주 3박", "a@example.com", False), ("👍", "제주 3박", "b@example.com", True)]
+    assert c.post(r, json={"emoji": "👍", "quote": "제주 3박"}, headers=h(tb)).json() == {"on": False}
+    assert len(c.get(f"{base}/comments", headers=h(ta)).json()["reactions"]) == 1
+    # 댓글에 반응, 댓글을 지우면 반응도
+    cm = c.post(f"{base}/comments", json={"body": "좋아요"}, headers=h(ta)).json()
+    assert c.post(r, json={"emoji": "🎉", "commentId": cm["id"]}, headers=h(tb)).json() == {"on": True}
+    assert c.post(r, json={"emoji": "🎉", "commentId": "없는id"}, headers=h(tb)).status_code == 404
+    lst = c.get(f"{base}/comments", headers=h(ta)).json()["reactions"]
+    assert any(x["commentId"] == cm["id"] and x["quote"] is None for x in lst)
+    c.delete(f"{base}/comments/{cm['id']}", headers=h(ta))
+    lst = c.get(f"{base}/comments", headers=h(ta)).json()["reactions"]
+    assert all(x["commentId"] is None for x in lst)
+    # 남은 반응이 공유가 끊긴 사람에게는 안 보인다
+    assert c.get(f"{base}/comments", headers=h(tz)).status_code == 403

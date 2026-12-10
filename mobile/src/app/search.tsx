@@ -31,7 +31,7 @@ export default function SearchTab() {
 
   const save = async () => {
     const name = await prompt({ title: '검색 저장', value: query, ok: '저장' });
-    if (name != null && safe(() => saveSearch(name, query))) toast('저장했습니다');
+    if (name != null && safe(() => saveSearch(name, query))) toast('바로가기에 저장했습니다');
   };
 
   return (

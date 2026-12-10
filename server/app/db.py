@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
-SCHEMA_VERSION = 17
+SCHEMA_VERSION = 18
 ALL_KINDS = ("note", "notebook", "tag", "search", "task", "event", "template", "pref")
 
 SCHEMA = """
@@ -197,6 +197,19 @@ create table if not exists note_comments (
   resolved_by text
 );
 create index if not exists note_comments_note on note_comments (owner_id, note_guid, created);
+-- 이모지 반응 (comments.py): 본문 글(quote)이나 댓글(comment_id)에 단다. 한 사람이 같은 곳에 같은 이모지는 하나
+create table if not exists note_reactions (
+  id text primary key,
+  owner_id text not null references users (id) on delete cascade,
+  note_guid text not null,
+  comment_id text,
+  quote text,
+  emoji text not null,
+  author_id text not null,
+  author_email text not null,
+  created integer not null
+);
+create index if not exists note_reactions_note on note_reactions (owner_id, note_guid, created);
 
 create table if not exists cal_feeds (
   user_id text primary key references users (id) on delete cascade,
