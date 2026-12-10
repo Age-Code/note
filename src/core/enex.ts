@@ -28,6 +28,27 @@ export interface EnexResource {
   height?: number;
 }
 
+/** Evernote 작업(v10 ENEX의 <task>). 본문에는 작업 묶음 자리(--en-task-group)만 있고 작업은 노트 끝에 따로 있다 */
+export interface EnexTask {
+  title: string;
+  done: boolean;
+  /** 끝낸 시각 (done일 때) */
+  completed?: number;
+  due?: number;
+  /** 날짜만 정한 마감: 마감은 이 기기 시간대의 그날 0시 */
+  dueAllDay: boolean;
+  flagged: boolean;
+  remindAt?: number;
+  created?: number;
+  updated?: number;
+  /** 본문의 작업 묶음 id (없거나 본문에 없는 묶음이면 노트 맨 위에 놓는다) */
+  group: string;
+  sortWeight: string;
+}
+
+/** 본문 안 Evernote 작업 묶음 자리. 가져올 때 noteTask 줄들로 바꾸고 문서에 남기지 않는다 */
+export const ENEX_TASK_GROUP = 'enexTaskGroup';
+
 export interface EnexNote {
   title: string;
   created?: number;
@@ -36,6 +57,7 @@ export interface EnexNote {
   attributes: NoteAttributes;
   content: PMNode;
   resources: EnexResource[];
+  tasks: EnexTask[];
 }
 
 export class EnexError extends Error {}
@@ -294,6 +316,10 @@ function blockOf(e: Element, ctx: Ctx): PMNode[] {
     case 'table':
       return tableOf(e, ctx);
     default: {
+      if (st.includes('--en-task-group:true')) {
+        const id = /--en-id:([^;]+)/.exec(st)?.[1] ?? '';
+        return id ? [{ type: ENEX_TASK_GROUP, attrs: { id } }] : [];
+      }
       if (/page-break-after:always|break-after:page/.test(st) && !(e.textContent ?? '').trim()) return [{ type: 'pageBreak' }];
       if (st.includes('-en-codeblock:true')) {
         // 줄마다 <div>로 들어 있다
@@ -425,6 +451,36 @@ export function parseEnex(xml: string): EnexNote[] {
       if (date('reminder-time')) attributes.reminderTime = date('reminder-time');
       if (date('reminder-order')) attributes.reminderOrder = date('reminder-order');
       if (date('reminder-done-time')) attributes.reminderDoneTime = date('reminder-done-time');
+      const tasks: EnexTask[] = Array.from(n.children)
+        .filter((c) => c.tagName === 'task')
+        .map((t) => {
+          const v = (name: string) => text(t, name)?.trim() ?? '';
+          const status = v('taskStatus').toLowerCase();
+          const done = status === 'completed' || status === 'complete' || status === 'done';
+          const dueRaw = parseEnexDate(v('dueDate'));
+          const dueAllDay = dueRaw != null && v('dueDateUIOption').toLowerCase() === 'date_only';
+          const reminders = Array.from(t.children).filter((c) => c.tagName === 'reminder');
+          const remindAt = reminders
+            .filter((r) => !/^(dismissed|muted|done)$/i.test(text(r, 'reminderStatus')?.trim() ?? ''))
+            .map((r) => parseEnexDate(text(r, 'reminderDate')))
+            .find((x): x is number => x != null);
+          const task: EnexTask = {
+            title: v('title'),
+            done,
+            dueAllDay,
+            flagged: v('taskFlag').toLowerCase() === 'true',
+            group: v('taskGroupNoteLevelID').toLowerCase(),
+            sortWeight: v('sortWeight'),
+          };
+          if (dueRaw != null) task.due = dueAllDay ? localDayOf(dueRaw, v('timeZone')) : dueRaw;
+          if (done) task.completed = parseEnexDate(v('statusUpdated')) ?? parseEnexDate(v('updated')) ?? Date.now();
+          if (remindAt != null) task.remindAt = remindAt;
+          const created = parseEnexDate(v('created'));
+          const updated = parseEnexDate(v('updated'));
+          if (created != null) task.created = created;
+          if (updated != null) task.updated = updated;
+          return task;
+        });
       return {
         title: (text(n, 'title') ?? '').trim(),
         created: parseEnexDate(text(n, 'created')),
@@ -433,8 +489,60 @@ export function parseEnex(xml: string): EnexNote[] {
         attributes,
         content: enmlToDoc(text(n, 'content') ?? '', resources),
         resources,
+        tasks,
       };
     });
+}
+
+/**
+ * 날짜만 정한 마감: Evernote는 그 사람 시간대의 그날 끝(23:59:59)을 UTC로 적는다.
+ * 그 시간대로 날짜를 읽고, 이 기기 시간대의 그날 0시로 바꾼다 (앱의 종일 마감 규칙).
+ */
+export function localDayOf(t: number, timeZone?: string): number {
+  let y: number, m: number, d: number;
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', { timeZone: timeZone || undefined, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(t));
+    const get = (k: string) => Number(parts.find((p) => p.type === k)?.value);
+    [y, m, d] = [get('year'), get('month'), get('day')];
+  } catch {
+    // 모르는 시간대 이름
+    const x = new Date(t);
+    [y, m, d] = [x.getFullYear(), x.getMonth() + 1, x.getDate()];
+  }
+  return new Date(y, m - 1, d).getTime();
+}
+
+/** 작업 정렬 열쇠(sortWeight)는 글자 순서로 비교한다 */
+export const bySortWeight = (a: EnexTask, b: EnexTask) => (a.sortWeight < b.sortWeight ? -1 : a.sortWeight > b.sortWeight ? 1 : 0);
+
+/**
+ * 작업 묶음 자리를 작업 줄로 바꾼다. lines: 묶음 id → 넣을 줄들, orphans: 본문에 자리가 없는 작업 줄(노트 맨 위에 둔다).
+ * 자리는 문서 어디에 있든(표·인용 안 포함) 찾아 바꾼다. 줄이 없는 자리는 지운다.
+ */
+export function fillTaskGroups(doc: PMNode, lines: Map<string, PMNode[]>, orphans: PMNode[] = []): PMNode {
+  const used = new Set<string>();
+  const walk = (nodes: PMNode[]): PMNode[] =>
+    nodes.flatMap((n) => {
+      if (n.type === ENEX_TASK_GROUP) {
+        const id = String(n.attrs?.id ?? '');
+        if (used.has(id)) return [];
+        used.add(id);
+        return lines.get(id) ?? [];
+      }
+      return n.content ? [{ ...n, content: walk(n.content) }] : [n];
+    });
+  const body = walk(doc.content ?? []);
+  // 자리를 못 찾은 묶음의 작업도 버리지 않는다
+  const rest = [...lines].filter(([id]) => !used.has(id)).flatMap(([, l]) => l);
+  // 표 칸·목록 항목 안에서 지워져 비었으면 빈 문단을 둔다
+  const fix = (n: PMNode): PMNode => {
+    if (!n.content) return n;
+    const c = n.content.map(fix);
+    const needs = ['tableCell', 'tableHeader', 'blockquote', 'listItem', 'taskItem'].includes(n.type);
+    return { ...n, content: needs && !c.length ? [{ type: 'paragraph' }] : c };
+  };
+  const content = [...orphans, ...rest, ...body].map(fix);
+  return { ...doc, content: content.length ? content : [{ type: 'paragraph' }] };
 }
 
 // ───────────────────────── 에디터 JSON → ENML ─────────────────────────

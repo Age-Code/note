@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { NoteDB } from './db';
 import { createRepo, clearLocalData, pendingChanges } from './repo';
 import { fetchMyFile, gcLocalFiles, storeFile, uploadPendingFiles } from './files';
-import { importEnex, notesToEnex } from './enexIO';
+import { enexPartBase, importEnex, importEnexChunks, notesToEnex } from './enexIO';
 import { FileApi } from '../core/fileApi';
 import { md5Bytes } from '../core/files';
 import { bytesToBase64, parseEnex } from '../core/enex';
@@ -102,7 +102,7 @@ describe('ENEX 가져오기·내보내기 (저장소)', () => {
   it('새 노트북에 노트·태그·첨부를 넣고, 다시 내보낼 수 있다', async () => {
     await repo.createTag('여행');
     const r = await importEnex(enex, '내 여행.enex', db);
-    expect(r).toMatchObject({ notebookName: '내 여행', notes: 2, files: 1 });
+    expect(r).toMatchObject({ notebookName: '내 여행', notes: 2, files: 1, tasks: 0, skippedFiles: 0 });
     const again = await importEnex(enex, '내 여행.enex', db);
     expect(again.notebookName).toBe('내 여행 (2)');
 
@@ -120,5 +120,34 @@ describe('ENEX 가져오기·내보내기 (저장소)', () => {
     expect(back[0].title).toBe('첫 노트');
     expect(back[0].tags.sort()).toEqual(['사진 모음', '여행']);
     expect(back[0].resources[0].hash).toBe(hash);
+  });
+
+  it('조금씩 읽어도 같고, 작업을 노트에 이어 만든다', async () => {
+    const withTask = `<?xml version="1.0"?><en-export><note><title>할 일 노트</title>
+      <content><![CDATA[<en-note><div>위</div><div style="--en-task-group:true;--en-id:g1;"></div></en-note>]]></content>
+      <task><title>장보기</title><taskStatus>open</taskStatus><sortWeight>B</sortWeight><taskGroupNoteLevelID>g1</taskGroupNoteLevelID><taskFlag>true</taskFlag></task>
+      <task><title>청소</title><taskStatus>completed</taskStatus><statusUpdated>20260101T000000Z</statusUpdated><sortWeight>A</sortWeight><taskGroupNoteLevelID>g1</taskGroupNoteLevelID></task>
+    </note>` + enex.slice(enex.indexOf('<note>'));
+    // 일부러 아주 잘게(7글자씩) 나눠 '</note>' 경계가 조각 사이에 걸리게 한다
+    const pieces = withTask.match(/[\s\S]{1,7}/g)!;
+    const r = await importEnexChunks(pieces, '조각.enex', db);
+    expect(r).toMatchObject({ notebookName: '조각', notes: 3, files: 1, tasks: 2 });
+    const note = (await db.notes.where('notebookGuid').equals(r.notebookGuid).toArray()).find((n) => n.title === '할 일 노트')!;
+    const tasks = await db.tasks.where('noteGuid').equals(note.guid).sortBy('order');
+    expect(tasks.map((t) => [t.title, !!t.completed, t.flagged])).toEqual([['청소', true, false], ['장보기', false, true]]);
+    const lines = (note.content as { content: { type: string; attrs?: { guid: string } }[] }).content.filter((b) => b.type === 'noteTask');
+    expect(lines.map((l) => l.attrs!.guid)).toEqual(tasks.map((t) => t.guid));
+  });
+
+  it('ENEX가 아니면 노트북을 만들지 않는다', async () => {
+    const before = await db.notebooks.count();
+    await expect(importEnex('<html><body>x</body></html>', 'x.enex', db)).rejects.toThrow(/ENEX/);
+    expect(await db.notebooks.count()).toBe(before);
+  });
+
+  it('나눠 내보낸 파일 이름', () => {
+    expect(enexPartBase('업무 (2).enex')).toBe('업무');
+    expect(enexPartBase('업무_3.enex')).toBe('업무');
+    expect(enexPartBase('업무.enex')).toBe('업무');
   });
 });

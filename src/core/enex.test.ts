@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { buildEnex, bytesToBase64, base64ToBytes, docToEnml, enmlToDoc, formatEnexDate, parseEnex, parseEnexDate } from './enex';
+import { ENEX_TASK_GROUP, buildEnex, bytesToBase64, base64ToBytes, docToEnml, enmlToDoc, fillTaskGroups, formatEnexDate, parseEnex, parseEnexDate } from './enex';
 import { md5Bytes } from './files';
 import { summarize } from './content';
 
@@ -147,5 +147,38 @@ describe('글꼴·글자 크기', () => {
     const back = docToEnml(doc);
     expect(back).toContain('font-family:Georgia, serif;');
     expect(back).toContain('font-size:24px;');
+  });
+});
+
+describe('Evernote 작업(<task>)', () => {
+  const xml = `<?xml version="1.0" encoding="UTF-8"?><en-export><note><title>작업 노트</title>
+<content><![CDATA[<en-note><div>위</div><div style="--en-task-group:true; --en-id:AAA-1;"></div><table><tr><td><div style="--en-task-group:true;--en-id:bbb-2;"></div></td></tr></table></en-note>]]></content>
+<task><title>둘째</title><created>20260922T073124Z</created><taskStatus>open</taskStatus><taskFlag>true</taskFlag><sortWeight>N</sortWeight><taskGroupNoteLevelID>aaa-1</taskGroupNoteLevelID><dueDate>20261002T215959Z</dueDate><dueDateUIOption>date_only</dueDateUIOption><timeZone>Europe/Amsterdam</timeZone></task>
+<task><title>첫째</title><taskStatus>completed</taskStatus><statusUpdated>20260923T000000Z</statusUpdated><sortWeight>M</sortWeight><taskGroupNoteLevelID>aaa-1</taskGroupNoteLevelID><dueDate>20261005T030000Z</dueDate><dueDateUIOption>date_time</dueDateUIOption><reminder><reminderDate>20261004T000000Z</reminderDate><reminderStatus>active</reminderStatus></reminder></task>
+<task><title>표 안</title><taskStatus>open</taskStatus><sortWeight>A</sortWeight><taskGroupNoteLevelID>bbb-2</taskGroupNoteLevelID></task>
+<task><title>자리 없음</title><taskStatus>open</taskStatus><sortWeight>A</sortWeight><taskGroupNoteLevelID>zzz</taskGroupNoteLevelID></task>
+</note></en-export>`;
+  const [n] = parseEnex(xml);
+
+  it('작업 속성을 읽는다', () => {
+    expect(n.tasks.map((t) => t.title)).toEqual(['둘째', '첫째', '표 안', '자리 없음']);
+    const [second, first] = n.tasks;
+    expect(second).toMatchObject({ done: false, flagged: true, dueAllDay: true, group: 'aaa-1', sortWeight: 'N' });
+    // 암스테르담의 10월 2일 끝 → 이 기기의 10월 2일 0시
+    expect(second.due).toBe(new Date(2026, 9, 2).getTime());
+    expect(first).toMatchObject({ done: true, completed: Date.UTC(2026, 8, 23), dueAllDay: false, due: Date.UTC(2026, 9, 5, 3), remindAt: Date.UTC(2026, 9, 4) });
+  });
+
+  it('작업 묶음 자리를 작업 줄로 바꾼다', () => {
+    const line = (title: string) => ({ type: 'noteTask', attrs: { guid: title, title } });
+    const doc = fillTaskGroups(n.content, new Map([['aaa-1', [line('첫째'), line('둘째')]], ['bbb-2', [line('표 안')]], ['zzz', [line('자리 없음')]]]));
+    expect(JSON.stringify(doc)).not.toContain(ENEX_TASK_GROUP);
+    expect(doc.content!.map((b) => b.type)).toEqual(['noteTask', 'paragraph', 'noteTask', 'noteTask', 'table']);
+    expect(doc.content![0].attrs!.title).toBe('자리 없음');
+    expect(JSON.stringify(doc.content![4])).toContain('표 안');
+    // 줄이 없는 자리는 지우고, 비는 칸은 빈 문단
+    const empty = fillTaskGroups(n.content, new Map());
+    expect(empty.content!.map((b) => b.type)).toEqual(['paragraph', 'table']);
+    expect(empty.content![1].content![0].content![0].content).toEqual([{ type: 'paragraph' }]);
   });
 });

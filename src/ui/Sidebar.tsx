@@ -6,7 +6,7 @@ import { useAppSettings } from './settingsStore';
 import type { SidebarItem } from '../core/settings';
 import type { NoteIntent } from './noteIntent';
 import { Book, Boxes, BookOpen, Image as ImageIcon, Mic, PenLine, Sparkles, Sun, Tag, CalendarDays, CalendarPlus, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CirclePlus, FilePlus2, FileText, Hash, House, Layers, LayoutTemplate, ListPlus, MoreHorizontal, CircleX, CircleEllipsis, AudioLines, SlidersHorizontal, Trash2, Paperclip, Plus, Search, Star, Users, X, PanelLeftOpen } from 'lucide-react';
-import { importEnex } from '../db/enexIO';
+import { importEnexFiles as importEnexFileList, importMessage } from '../db/enexIO';
 import { db } from '../db/db';
 import { repo } from '../db/repo';
 import type { Shortcut } from '../core/types';
@@ -442,14 +442,10 @@ function NavItem({ icon, label, count, active, onClick, depth = 0, menu }: { ico
 export function importEnexFiles({ toast, safe, setView }: { toast(msg: string): void; safe: <T>(f: () => Promise<T>) => Promise<T | undefined>; setView(v: View): void }) {
   const input = Object.assign(document.createElement('input'), { type: 'file', accept: '.enex,application/enex+xml,application/xml,text/xml', multiple: true });
   input.onchange = async () => {
-    for (const f of [...(input.files ?? [])]) {
-      toast(`'${f.name}' 가져오는 중…`);
-      const r = await safe(async () => importEnex(await f.text(), f.name));
-      if (r) {
-        toast(`노트 ${r.notes.toLocaleString('ko-KR')}개${r.files ? `, 첨부 ${r.files.toLocaleString('ko-KR')}개` : ''}를 '${r.notebookName}' 노트북으로 가져왔습니다.`);
-        setView({ type: 'notebook', guid: r.notebookGuid });
-      }
-    }
+    const rs = await safe(() => importEnexFileList([...(input.files ?? [])], (name) => toast(`'${name}' 가져오는 중…`)));
+    for (const r of rs ?? []) toast(importMessage(r));
+    const last = rs?.[rs.length - 1];
+    if (last) setView({ type: 'notebook', guid: last.notebookGuid });
   };
   input.click();
 }
