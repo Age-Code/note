@@ -93,21 +93,21 @@ def test_unverified_and_cancel(gclient, fake_google):
 
 
 def test_links_confirmed_account_keeps_password(gclient, fake_google):
-    gclient.post("/api/auth/signup", json={"email": "me@gmail.com", "password": "secret1"})
+    gclient.post("/api/auth/signup", json={"email": "me@gmail.com", "password": "secret123"})
     with __import__("sqlite3").connect(gclient.app.state.settings.database) as db:
         db.execute("update users set email_confirmed_at = 1")
     web_login(gclient, fake_google)
     assert gclient.post("/api/auth/google/finish").status_code == 200
-    assert gclient.post("/api/auth/login", json={"email": "me@gmail.com", "password": "secret1"}).status_code == 200
+    assert gclient.post("/api/auth/login", json={"email": "me@gmail.com", "password": "secret123"}).status_code == 200
 
 
 def test_links_unconfirmed_account_drops_password(gclient, fake_google):
-    old = gclient.post("/api/auth/signup", json={"email": "Me@Gmail.com", "password": "secret1"}).json()
+    old = gclient.post("/api/auth/signup", json={"email": "Me@Gmail.com", "password": "secret123"}).json()
     web_login(gclient, fake_google)
     s = gclient.post("/api/auth/google/finish").json()
     assert s["user"]["id"] == old["user"]["id"] and s["user"]["emailConfirmed"]
     # 먼저 가입해 둔 사람의 비밀번호·세션은 끊긴다
-    assert gclient.post("/api/auth/login", json={"email": "me@gmail.com", "password": "secret1"}).status_code == 401
+    assert gclient.post("/api/auth/login", json={"email": "me@gmail.com", "password": "secret123"}).status_code == 401
     assert gclient.get("/api/auth/me", headers={"authorization": f"Bearer {old['token']}"}).status_code == 401
 
 

@@ -40,8 +40,8 @@ def test_client_ip_header(make_client):
     signup(c)
     for _ in range(10):
         c.post("/api/auth/login", json={"email": "x@example.com", "password": "wrong!!"}, headers={"cf-connecting-ip": "203.0.113.9"})
-    blocked = c.post("/api/auth/login", json={"email": "a@example.com", "password": "secret1"}, headers={"cf-connecting-ip": "203.0.113.9"})
-    other = c.post("/api/auth/login", json={"email": "a@example.com", "password": "secret1"}, headers={"cf-connecting-ip": "198.51.100.7"})
+    blocked = c.post("/api/auth/login", json={"email": "a@example.com", "password": "secret123"}, headers={"cf-connecting-ip": "203.0.113.9"})
+    other = c.post("/api/auth/login", json={"email": "a@example.com", "password": "secret123"}, headers={"cf-connecting-ip": "198.51.100.7"})
     assert other.status_code == 200
     # 틀린 횟수는 그 IP에만 쌓이고(IP 한도 30 전이라 아직 로그인됨), 다른 IP에는 영향이 없다
     assert blocked.status_code == 200
@@ -129,11 +129,11 @@ def test_reset_of_unconfirmed_account_removes_backdoors(client):
 def test_reset_of_confirmed_account_keeps_owner_settings(client):
     from conftest import last_link
 
-    tok = client.post("/api/auth/signup", json={"email": "me@example.com", "password": "secret1"}).json()["token"]
+    tok = client.post("/api/auth/signup", json={"email": "me@example.com", "password": "secret123"}).json()["token"]
     client.post("/api/auth/confirm", json={"token": last_link(client, "confirm")})
     mcp, uid = _plant_backdoors(client, tok)
     client.post("/api/auth/reset", json={"email": "me@example.com"})
-    r = client.post("/api/auth/reset/confirm", json={"token": last_link(client, "reset"), "password": "secret2"}).json()
+    r = client.post("/api/auth/reset/confirm", json={"token": last_link(client, "reset"), "password": "secret234"}).json()
     assert r.get("twoFactor")  # 확인된 계정: 주인이 켠 2단계 인증은 그대로
     left = _left(client, uid)
     assert left["api_tokens"] == 0 and left["user_totp"] == 1 and left["cal_feeds"] == 1
@@ -142,7 +142,7 @@ def test_reset_of_confirmed_account_keeps_owner_settings(client):
 def test_token_creation_sends_notice(client):
     import json
 
-    tok = client.post("/api/auth/signup", json={"email": "me@example.com", "password": "secret1"}).json()["token"]
+    tok = client.post("/api/auth/signup", json={"email": "me@example.com", "password": "secret123"}).json()["token"]
     client.post("/api/tokens", json={"name": "Claude", "write": False}, headers=_h(tok))
     last = json.loads(client.outbox.read_text(encoding="utf-8").strip().splitlines()[-1])
     assert last["to"] == "me@example.com" and "토큰" in last["subject"]
@@ -154,13 +154,13 @@ def test_twofa_guesses_limited_per_account(client):
 
     from app.twofa import new_secret
 
-    tok = client.post("/api/auth/signup", json={"email": "me@example.com", "password": "secret1"}).json()["token"]
+    tok = client.post("/api/auth/signup", json={"email": "me@example.com", "password": "secret123"}).json()["token"]
     uid = client.get("/api/auth/me", headers=_h(tok)).json()["id"]
     with sqlite3.connect(client.app.state.settings.database) as db:
         db.execute("insert into user_totp (user_id, secret, enabled_at, recovery, last_step) values (?, ?, 1, '[]', null)", (uid, new_secret()))
     codes = []
     for i in range(3):
-        t = client.post("/api/auth/login", json={"email": "me@example.com", "password": "secret1"}).json()["ticket"]
+        t = client.post("/api/auth/login", json={"email": "me@example.com", "password": "secret123"}).json()["ticket"]
         for _ in range(5):
             from app import twofa
 
@@ -178,7 +178,7 @@ def test_api_docs_hidden_on_https(make_client):
 def test_live_stream_limit(client):
     from app import live
 
-    tok = client.post("/api/auth/signup", json={"email": "me@example.com", "password": "secret1"}).json()["token"]
+    tok = client.post("/api/auth/signup", json={"email": "me@example.com", "password": "secret123"}).json()["token"]
     uid = client.get("/api/auth/me", headers=_h(tok)).json()["id"]
     live._open[f"u:{uid}"] = live.PER_KEY
     try:

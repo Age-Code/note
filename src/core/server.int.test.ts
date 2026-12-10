@@ -41,7 +41,7 @@ describe.skipIf(!enabled)('자체 서버 (FastAPI + SQLite)', () => {
   /** 가입(필요하면 메일 링크로 이메일 확인까지) */
   const newUser = async (confirmed = true) => {
     const email = `u${uuid().slice(0, 8)}@Example.com`;
-    const s = (await anonHttp()('POST', '/api/auth/signup', { email, password: 'secret1' })) as { token: string; user: { id: string } };
+    const s = (await anonHttp()('POST', '/api/auth/signup', { email, password: 'secret123' })) as { token: string; user: { id: string } };
     if (confirmed) {
       const lines = readFileSync(outbox(), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { to: string; body: string });
       const mail = lines.reverse().find((m) => m.to === email.toLowerCase())!;
