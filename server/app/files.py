@@ -207,7 +207,8 @@ def remember_upload(c: sqlite3.Connection, owner: str, actor: str, h: str) -> No
 
 
 def check_new_refs(c: sqlite3.Connection, owner: str, actor: str, old: str, new: str) -> None:
-    """주인이 아닌 사람이 본문을 고칠 때(쓰기 트랜잭션 안): 새로 넣은 첨부는 그 사람이 직접 올린 것만.
+    """주인이 아닌 사람이 본문을 고칠 때(쓰기 트랜잭션 안): 새로 넣은 첨부는 그 사람이 직접 올렸거나
+    공유받은 노트를 열 때 이미 볼 수 있었던 것(sharing.grant_seen)만.
     주인의 다른 노트에 있는 파일의 MD5만 알면 본문에 넣고 공유 경로로 받아 가던 것을 막는다."""
     added = referenced_in(new) - referenced_in(old)
     if not added:
@@ -217,7 +218,7 @@ def check_new_refs(c: sqlite3.Connection, owner: str, actor: str, old: str, new:
         f"select hash from shared_uploads where owner_id = ? and actor = ? and hash in ({q})", (owner, actor, *added)
     )}
     if added - have:
-        raise HTTPException(403, "새 첨부를 먼저 올린 뒤 저장해 주세요. (직접 올리지 않은 파일은 본문에 넣을 수 없습니다)")
+        raise HTTPException(403, "새 첨부를 먼저 올린 뒤 저장해 주세요. (받은 적 없는 파일은 본문에 넣을 수 없습니다)")
 
 
 def shared_note_has(c: sqlite3.Connection, owner: str, guid: str, h: str) -> None:

@@ -318,13 +318,42 @@ def shared_with_me(user: User = Depends(current_user), c: sqlite3.Connection = D
     return out
 
 
+# 편집자가 이미 정당하게 받을 수 있었던 첨부: 공유 노트를 열 때 그 노트에 든 해시를 shared_uploads에 적어 둔다.
+# 그래야 '지우고 저장 → 실행 취소로 되살려 저장'이나 같은 주인의 다른 공유 노트에서 복사해 붙이기가 막히지 않는다(files.check_new_refs).
+# 노트를 열 때마다(1분마다 새로 고침) 쓰지 않도록 하루에 한 번만 적는다.
+GRANT_EVERY_MS = 24 * 3600_000
+_granted: dict[tuple[str, str, str], int] = {}
+
+
+def grant_seen(c: sqlite3.Connection, owner: str, actor: str, data: str) -> None:
+    from .files import referenced_in  # files가 이 모듈을 가져온다
+
+    t = now_ms()
+    fresh = [h for h in referenced_in(data) if t - _granted.get((owner, actor, h), 0) > GRANT_EVERY_MS]
+    if not fresh:
+        return
+    with db.write(c):
+        c.executemany(
+            "insert into shared_uploads (owner_id, actor, hash, created_at) values (?, ?, ?, ?)"
+            " on conflict (owner_id, actor, hash) do update set created_at = excluded.created_at",
+            [(owner, actor, h, t) for h in fresh],
+        )
+    if len(_granted) > 50_000:
+        _granted.clear()
+    for h in fresh:
+        _granted[(owner, actor, h)] = t
+
+
 @router.get("/notes/{owner}/{guid}")
 def shared_get(owner: str, guid: str, user: User = Depends(current_user), c: sqlite3.Connection = Depends(conn)):
     owner, guid = check_guid(owner), check_guid(guid)
     with db.read(c):
         a = require(c, owner, guid, user, ("owner", "full", "modify", "read"))
         row = note_row(c, owner, guid)
-        return raw_json({"permission": a, "ownerEmail": owner_email(c, owner), "note": public_view(row["data"], row["usn"])})
+        out = raw_json({"permission": a, "ownerEmail": owner_email(c, owner), "note": public_view(row["data"], row["usn"])})
+    if a != "owner":
+        grant_seen(c, owner, f"u:{user.id}", row["data"])
+    return out
 
 
 class SaveIn(BaseModel):
@@ -362,6 +391,8 @@ def public_get(token: str, c: sqlite3.Connection = Depends(conn)):
         if not row or not is_active(json.loads(row["data"])):
             raise HTTPException(404, LINK_GONE)
         view = public_view(row["data"], row["usn"])
+    if link["permission"] == "edit":
+        grant_seen(c, link["owner_id"], f"link:{token}", row["data"])
     view.pop("lastEditedBy")  # 링크 방문자에게는 함께 고친 사람의 이메일을 보이지 않는다
     return raw_json({"permission": link["permission"], "note": view})
 

@@ -171,3 +171,40 @@ def test_editor_cannot_pull_owner_files_by_md5(client):
     assert r.status_code == 200 and r.json()["ok"]
     # 같은 파일이라도 다른 편집자(u:)가 올린 기록은 링크 방문자에게 쓰이지 않는다
     assert save({}, f"/api/public/{tok}", [md5(mine)], r.json()["usn"]).status_code == 403
+
+
+def test_editor_can_restore_or_copy_files_already_visible(client):
+    """지우고 저장 → 실행 취소로 되살려 저장, 같은 주인의 다른 공유 노트에서 복사해 붙이기는 된다(이미 받을 수 있던 파일)."""
+    owner = signup(client, "owner@example.com")
+    ot, oid = owner["token"], owner["user"]["id"]
+    confirmed(client, "ed@example.com")
+    et = client.post("/api/auth/login", json={"email": "ed@example.com", "password": "secret123"}).json()["token"]
+    y, z, hidden = b"picture Y", b"picture Z in other shared note", b"never shared"
+    for d in (y, z, hidden):
+        client.put(f"/api/files/{md5(d)}", content=d, headers=h(ot))
+    g1, g2 = str(uuid.uuid4()), str(uuid.uuid4())
+    put_note(client, ot, g1, [md5(y)])
+    put_note(client, ot, g2, [md5(z)])
+    put_note(client, ot, str(uuid.uuid4()), [md5(hidden)])
+    for g in (g1, g2):
+        client.put(f"/api/notes/{oid}/{g}/share/people", json={"email": "ed@example.com", "permission": "modify"}, headers=h(ot))
+
+    def content(*hs):
+        return {"type": "doc", "content": [{"type": "image", "attrs": {"hash": x, "mime": "image/png"}} for x in hs]}
+
+    def save(hs, usn):
+        r = client.put(f"/api/notes/{oid}/{g1}", json={"patch": {"content": content(*hs)}, "expectedUsn": usn}, headers=h(et))
+        return r
+
+    usn = client.get(f"/api/notes/{oid}/{g1}", headers=h(et)).json()["note"]["usn"]  # 편집기가 노트를 연다
+    r = save([], usn)  # Y 지우고 자동 저장
+    assert r.status_code == 200 and r.json()["ok"]
+    r = save([md5(y)], r.json()["usn"])  # 실행 취소로 되살려 저장
+    assert r.status_code == 200 and r.json()["ok"], r.text
+    usn = r.json()["usn"]
+    # 다른 공유 노트(열어 본 것)의 그림 Z를 복사해 붙이기
+    client.get(f"/api/notes/{oid}/{g2}", headers=h(et))
+    r = save([md5(y), md5(z)], usn)
+    assert r.status_code == 200 and r.json()["ok"], r.text
+    # 공유받지 않은 파일은 여전히 안 된다
+    assert save([md5(y), md5(z), md5(hidden)], r.json()["usn"]).status_code == 403
