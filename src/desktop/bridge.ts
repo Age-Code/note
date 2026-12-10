@@ -82,6 +82,11 @@ export interface MenuState {
   slashHint: boolean;
   /** 보기 › 사이드바에 최근 노트 표시 */
   recentShown: boolean;
+  /** 보기 › 사이드바에 노트 개수 표시 · 작업 및 이벤트 생성 버튼 표시 */
+  countsShown: boolean;
+  quickShown: boolean;
+  /** 노트 › 바로가기에 추가 ↔ 바로가기에서 삭제 */
+  shortcut: boolean;
   /** 보기 › 뒤로·앞으로 이동 (기록이 없으면 흐림) */
   canBack: boolean;
   canForward: boolean;

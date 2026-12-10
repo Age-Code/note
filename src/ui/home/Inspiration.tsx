@@ -46,14 +46,14 @@ export function Inspiration({ onUse }: { onUse(id: string): void }) {
   if (!shown.length) return null;
   const hide = (id: string) => { const h = [...hidden, id]; setHidden(h); localStorage.setItem(KEY, JSON.stringify(h)); };
   return (
-    <section aria-label="다음 노트 아이디어" className="mb-9 pl-1">
+    <section aria-label="다음 노트 아이디어" className="@container mb-9 pl-1">
       <h2 className="mb-2 text-[16px] font-semibold text-ink">다음 노트 아이디어</h2>
-      <div className="grid grid-cols-1 gap-x-4 md:grid-cols-3">
+      <div className="grid grid-cols-1 gap-x-4 @[600px]:grid-cols-2 @[840px]:grid-cols-3">
         {shown.map((i) => (
           <div key={i.id} className="group relative flex h-[105px] items-center gap-4 pl-4 pr-8">
             <span className="flex h-[60px] w-[60px] shrink-0 items-center justify-center" aria-hidden>{i.icon}</span>
             <div className="min-w-0">
-              <div className="text-[14px] font-semibold text-ink">{i.name}</div>
+              <div className="truncate text-[14px] font-semibold text-ink">{i.name}</div>
               <div className="mt-0.5 truncate text-[13px] text-ink-2">{i.desc}</div>
               <button onClick={() => onUse(i.id)} className="mt-0.5 text-[13px] font-semibold text-link hover:underline">노트 만들기</button>
             </div>

@@ -1,5 +1,6 @@
 /**
- * 데스크톱 앱 화면: 처음 실행할 때 서버 고르기, 데스크톱 설정(서버·자동 실행·전역 단축키·단축키 목록).
+ * 데스크톱 앱 화면: 처음 실행할 때 서버 고르기, 로그인 화면의 서버 바꾸기 창.
+ * 로그인한 뒤의 데스크톱 설정은 설정 › 환경설정 › 앱(ui/Settings.tsx DesktopAppPrefs)에 있다 (Evernote '기본 설정 › 애플리케이션').
  */
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Loader2, X } from 'lucide-react';
@@ -14,7 +15,7 @@ export const serverChosen = () => !!desktopServer() || localStorage.getItem(SKIP
 export const globalShortcutsOn = () => localStorage.getItem(GLOBAL_SHORTCUTS_KEY) !== 'false';
 
 /** 서버를 바꾸면 로그인·동기화 상태를 처음부터 다시 잡도록 창을 새로 연다 */
-function applyServer(url: string | null) {
+export function applyServer(url: string | null) {
   setDesktopServer(url);
   if (url) localStorage.removeItem(SKIP_SERVER_KEY);
   else localStorage.setItem(SKIP_SERVER_KEY, '1');
@@ -22,7 +23,7 @@ function applyServer(url: string | null) {
 }
 
 /** 서버 주소 입력 (첫 실행 화면과 설정 창이 같이 씀) */
-function ServerForm({ onCancel }: { onCancel?: () => void }) {
+export function ServerForm({ onCancel }: { onCancel?: () => void }) {
   const [value, setValue] = useState(desktopServer() ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -116,7 +117,7 @@ export const GLOBAL_KEYS: [string, string, string][] = [
 /** 새 탭을 열 때 (Evernote 설정 › 애플리케이션 '새 탭을 열 때') */
 export type NewTabStart = 'quick' | 'home' | 'all' | 'notebooks';
 const NEW_TAB_KEY = 'sn.newTabStart';
-const NEW_TAB_LABEL: Record<NewTabStart, string> = { quick: '빠른 열기에서 시작', home: '홈 화면에서 시작', all: '노트에서 시작', notebooks: '노트북에서 시작' };
+export const NEW_TAB_LABEL: Record<NewTabStart, string> = { quick: '빠른 열기에서 시작', home: '홈 화면에서 시작', all: '노트에서 시작', notebooks: '노트북에서 시작' };
 export const newTabStart = (): NewTabStart => {
   const v = localStorage.getItem(NEW_TAB_KEY) as NewTabStart | null;
   return v && v in NEW_TAB_LABEL ? v : 'quick';
@@ -125,6 +126,16 @@ export const newTabStart = (): NewTabStart => {
 /** Windows·리눅스 메뉴 막대 숨기기 (Evernote 설정 '메뉴 막대 숨기기') */
 const MENU_BAR_KEY = 'sn.menuBarHidden';
 export const menuBarHidden = () => localStorage.getItem(MENU_BAR_KEY) === '1';
+export const saveNewTabStart = (v: NewTabStart) => localStorage.setItem(NEW_TAB_KEY, v);
+export function saveMenuBarHidden(hidden: boolean) {
+  localStorage.setItem(MENU_BAR_KEY, hidden ? '1' : '0');
+  void setMenuBarVisible(!hidden);
+}
+/** 전역 단축키 켜기·끄기 → 다른 앱이 이미 써서 못 잡은 키 */
+export async function saveGlobalShortcuts(on: boolean): Promise<string[]> {
+  localStorage.setItem(GLOBAL_SHORTCUTS_KEY, String(on));
+  return setGlobalShortcuts(on).catch(() => []);
+}
 
 export function DesktopSettings({ onClose, onShortcuts }: { onClose(): void; /** 단축키 패널 열기 */ onShortcuts?(): void }) {
   const [editServer, setEditServer] = useState(false);
@@ -145,14 +156,12 @@ export function DesktopSettings({ onClose, onShortcuts }: { onClose(): void; /**
 
   const toggleShortcuts = async (on: boolean) => {
     setShortcuts(on);
-    localStorage.setItem(GLOBAL_SHORTCUTS_KEY, String(on));
-    setTaken(await setGlobalShortcuts(on).catch(() => []));
+    setTaken(await saveGlobalShortcuts(on));
   };
-  const pickTabStart = (v: NewTabStart) => { setTabStart(v); localStorage.setItem(NEW_TAB_KEY, v); };
+  const pickTabStart = (v: NewTabStart) => { setTabStart(v); saveNewTabStart(v); };
   const toggleMenuBar = (hidden: boolean) => {
     setBarHidden(hidden);
-    localStorage.setItem(MENU_BAR_KEY, hidden ? '1' : '0');
-    void setMenuBarVisible(!hidden);
+    saveMenuBarHidden(hidden);
   };
   const toggleAutostart = async (on: boolean) => {
     setAuto(on);

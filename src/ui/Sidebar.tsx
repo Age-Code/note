@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { keyLabel } from '../desktop/platform';
+import { isDesktop, keyLabel } from '../desktop/platform';
 import { useState, type ReactNode, forwardRef } from 'react';
 import { canRecord } from './ai/Recorder';
 import { useAppSettings } from './Settings';
@@ -129,7 +129,8 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
         {onOpenSearch ? (
           <button type="button" onClick={onOpenSearch} aria-label="노트 검색" className="relative flex h-10 w-full items-center rounded-lg bg-surface pl-9 pr-3 text-left text-[14px] text-ink-2 hover:text-ink focus:outline-none focus:ring-1 focus:ring-accent">
             <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" />
-            {`검색 (${keyLabel('⌘K', 'Ctrl+K')})`}
+            {/* Evernote 데스크톱: '검색' 왼쪽, 단축키는 오른쪽 끝 회색 */}
+            {isDesktop ? <><span className="flex-1">검색</span><span className="text-[13px] text-ink-3">{keyLabel('⌘K', 'Ctrl+K')}</span></> : `검색 (${keyLabel('⌘K', 'Ctrl+K')})`}
           </button>
         ) : (
           <form
@@ -307,17 +308,30 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
 });
 
 /** 접힌 사이드바: 펼치기 · 새 노트 · 검색 */
-export function SidebarRail({ onExpand, onNewNote, onSearch, setView }: { onExpand(): void; onNewNote(): void; onSearch(): void; setView(v: View): void }) {
+export function SidebarRail({ onExpand, onNewNote, onSearch, setView, view, shared }: { onExpand(): void; onNewNote(): void; onSearch(): void; setView(v: View): void; view?: View; /** 로그인했을 때만 '나와 공유됨' */ shared?: boolean }) {
+  // Evernote 좁은 창 레일과 같은 구성: 검색·새 노트(둥근) → 홈~템플릿 → 노트북·태그·공유 → 맨 아래 펼치기
+  const item = (label: string, icon: ReactNode, v: View) => (
+    <button key={label} onClick={() => setView(v)} title={label} aria-label={label} aria-current={view?.type === v.type ? 'page' : undefined}
+      className={`flex h-8 w-8 items-center justify-center rounded-lg hover:bg-surface ${view?.type === v.type ? 'bg-surface text-ink' : 'text-ink-2'}`}>{icon}</button>
+  );
   return (
-    <aside className="flex w-14 shrink-0 flex-col items-center gap-2 pt-4">
-      <img src="/logo.svg" alt="note" className="mb-2 h-6 w-6" />
-      <button onClick={onExpand} title={`사이드바 펼치기 (${keyLabel('⌥⌘S', 'Ctrl+Alt+S')})`} aria-label="사이드바 펼치기" className="flex h-9 w-9 items-center justify-center rounded-lg text-ink-2 hover:bg-surface"><PanelLeftOpen size={17} /></button>
-      <button onClick={onSearch} title="검색" aria-label="검색" className="flex h-9 w-9 items-center justify-center rounded-lg text-ink-2 hover:bg-surface"><Search size={17} /></button>
-      <button onClick={onNewNote} title="새 노트" aria-label="새 노트" className="flex h-9 w-9 items-center justify-center rounded-full bg-primary text-on-primary"><Plus size={18} strokeWidth={2.5} /></button>
-      <button onClick={() => setView({ type: 'home' })} title="홈" aria-label="홈" className="mt-2 flex h-9 w-9 items-center justify-center rounded-lg text-ink-2 hover:bg-surface"><House size={17} /></button>
-      <button onClick={() => setView({ type: 'all' })} title="노트" aria-label="노트" className="flex h-9 w-9 items-center justify-center rounded-lg text-ink-2 hover:bg-surface"><FileText size={17} /></button>
-      <button onClick={() => setView({ type: 'tasks' })} title="작업" aria-label="작업" className="flex h-9 w-9 items-center justify-center rounded-lg text-ink-2 hover:bg-surface"><CheckCircle2 size={17} /></button>
-      <button onClick={() => setView({ type: 'calendar' })} title="캘린더" aria-label="캘린더" className="flex h-9 w-9 items-center justify-center rounded-lg text-ink-2 hover:bg-surface"><CalendarDays size={17} /></button>
+    <aside aria-label="사이드바(접힘)" className="flex w-14 shrink-0 flex-col items-center gap-1 overflow-y-auto pb-3 pt-3 sn-noscrollbar">
+      <button onClick={onSearch} title="검색" aria-label="검색" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-surface text-ink-2 hover:text-ink"><Search size={16} /></button>
+      <button onClick={onNewNote} title="새 노트" aria-label="새 노트" className="mt-2 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary text-on-primary"><FilePlus2 size={17} /></button>
+      <div className="mt-3 flex flex-col items-center gap-1">
+        {item('홈', <House size={16} />, { type: 'home' })}
+        {item('노트', <FileText size={16} />, { type: 'all' })}
+        {item('작업', <CheckCircle2 size={16} />, { type: 'tasks' })}
+        {item('파일', <Paperclip size={16} />, { type: 'files' })}
+        {item('캘린더', <CalendarDays size={16} />, { type: 'calendar' })}
+        {item('템플릿', <LayoutTemplate size={16} />, { type: 'templates' })}
+      </div>
+      <div className="mt-3 flex flex-col items-center gap-1">
+        {item('노트북', <BookOpen size={16} />, { type: 'notebooks' })}
+        {item('태그', <Hash size={16} />, { type: 'tags' })}
+        {shared && item('나와 공유됨', <Users size={16} />, { type: 'shared' })}
+      </div>
+      <button onClick={onExpand} title={`사이드바 펼치기 (${keyLabel('⌥⌘S', 'Ctrl+Alt+S')})`} aria-label="사이드바 펼치기" className="mt-auto flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ink-2 hover:bg-surface"><PanelLeftOpen size={16} /></button>
     </aside>
   );
 }

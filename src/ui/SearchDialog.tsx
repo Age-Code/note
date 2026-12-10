@@ -6,11 +6,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { BookOpen, CalendarDays, CheckCircle2, FileText, Hash, Home, LayoutTemplate, Paperclip, Plus, Search, Sparkles, Trash2, Users, X } from 'lucide-react';
+import { BookOpen, CalendarDays, CheckCircle2, CornerDownLeft, FileText, Hash, Home, LayoutTemplate, Paperclip, Plus, Search, Sparkles, Trash2, Users, X } from 'lucide-react';
 import { db } from '../db/db';
 import { matchNote, parseQuery } from '../core/search';
 import type { View } from './view';
-import { keyLabel } from '../desktop/platform';
+import { isDesktop, keyLabel } from '../desktop/platform';
+import { noteWebUrl } from './noteLink';
 
 export interface SearchDialogActions {
   search(q: string): void;
@@ -18,6 +19,10 @@ export interface SearchDialogActions {
   newNote(title: string): void;
   setView(v: View): void;
   ask?(q: string): void;
+  /** Ctrl+↵: 고른 노트를 새 창에서 (데스크톱 별도 노트 창). 없으면 브라우저 새 창으로 웹 주소 */
+  openInWindow?(guid: string): void;
+  /** 링크를 복사했다고 알리기 */
+  notify?(msg: string): void;
 }
 
 const SCOPES: { label: string; icon: React.ReactNode; view: View }[] = [
@@ -33,7 +38,7 @@ const SCOPES: { label: string; icon: React.ReactNode; view: View }[] = [
   { label: '휴지통', icon: <Trash2 size={14} />, view: { type: 'trash' } },
 ];
 
-type Row = { key: string; icon: React.ReactNode; title: React.ReactNode; sub?: string; group?: string; run(): void };
+type Row = { key: string; icon: React.ReactNode; title: React.ReactNode; sub?: string; group?: string; /** 노트 줄이면 그 노트 (Ctrl+L·Ctrl+↵) */ note?: string; hint?: React.ReactNode; run(): void };
 
 /** 최근 검색어 (Evernote 'Recent searches') — 이 기기에만, 5개 */
 const RECENT_KEY = 'sn.search.recent';
@@ -69,11 +74,16 @@ export function SearchDialog({ initial = '', actions, onClose, shared, newTab }:
     if (!term) {
       const week = Date.now() - 7 * 86_400_000;
       const today = new Date(); today.setHours(0, 0, 0, 0);
-      const out: Row[] = newTab ? [{ key: 'new', icon: <Plus size={15} />, title: '새 노트 만들기', run: () => close(() => actions.newNote('')) }] : [];
+      const out: Row[] = newTab ? [{ key: 'new', icon: <FileText size={15} />, title: '새 노트 만들기', hint: <CornerDownLeft size={14} />, run: () => close(() => actions.newNote('')) }] : [];
       if (!newTab) out.push(...recentSearches().map((r) => ({ key: `r:${r}`, icon: <Search size={15} />, title: r, group: '최근 검색', run: () => close(() => { rememberSearch(r); actions.search(r); }) })));
       for (const n of data.notes.filter((n) => n.updated >= week).sort((a, b) => b.updated - a.updated).slice(0, 8))
-        out.push({ key: n.guid, icon: <FileText size={15} />, title: n.title || '제목 없음', sub: nbName(n.notebookGuid), group: n.updated >= today.getTime() ? '오늘' : '지난 7일', run: () => close(() => actions.openNote(n.guid)) });
-      return out;
+        out.push({ key: n.guid, note: n.guid, icon: <FileText size={15} />, title: n.title || '제목 없음', sub: nbName(n.notebookGuid), group: n.updated >= today.getTime() ? '오늘' : '지난 7일', run: () => close(() => actions.openNote(n.guid)) });
+      // Evernote처럼 최근에 쓴 노트북도 (지난 7일 칸 아래)
+      for (const nb of data.notebooks.filter((b) => b.updated >= week).sort((a, b) => b.updated - a.updated).slice(0, 3))
+        out.push({ key: `nb:${nb.guid}`, icon: <BookOpen size={15} />, title: nb.name, group: '지난 7일', run: () => close(() => actions.setView({ type: 'notebook', guid: nb.guid })) });
+      // 같은 묶음끼리 붙여 둔다 (오늘 → 지난 7일)
+      const order = ['최근 검색', '오늘', '지난 7일'];
+      return out.map((r, i) => ({ r, i })).sort((a, b) => (a.r.group ? order.indexOf(a.r.group) : -1) - (b.r.group ? order.indexOf(b.r.group) : -1) || a.i - b.i).map((x) => x.r);
     }
     const out: Row[] = [];
     if (actions.ask) out.push({ key: 'ask', icon: <Sparkles size={15} className="text-primary" />, title: <>AI 비서에게 묻기 <b>“{term}”</b></>, run: () => close(() => actions.ask!(term)) });
@@ -99,14 +109,28 @@ export function SearchDialog({ initial = '', actions, onClose, shared, newTab }:
       out.push({ key: `tag:${t.guid}`, icon: <Hash size={15} />, title: t.name, group: '가장 맞는 것', run: () => close(() => actions.setView({ type: 'tag', guid: t.guid })) });
     for (const nb of data.notebooks.filter((n) => n.name.toLocaleLowerCase().includes(low)).slice(0, 3))
       out.push({ key: `nb:${nb.guid}`, icon: <BookOpen size={15} />, title: nb.name, group: '가장 맞는 것', run: () => close(() => actions.setView({ type: 'notebook', guid: nb.guid })) });
-    for (const n of hits) out.push({ key: n.guid, icon: <FileText size={15} />, title: n.title || '제목 없음', sub: nbName(n.notebookGuid), group: '가장 맞는 것', run: () => close(() => actions.openNote(n.guid)) });
+    for (const n of hits) out.push({ key: n.guid, note: n.guid, icon: <FileText size={15} />, title: n.title || '제목 없음', sub: nbName(n.notebookGuid), group: '가장 맞는 것', run: () => close(() => actions.openNote(n.guid)) });
     return out;
   }, [data, term, actions, newTab]);
 
+  /** Ctrl+L: 고른 노트의 웹 주소 복사 */
+  const copyLink = (guid: string) => {
+    const url = noteWebUrl(guid);
+    if (!url) return actions.notify?.('서버에 연결해야 노트 링크를 만들 수 있습니다.');
+    navigator.clipboard.writeText(url).then(() => actions.notify?.('노트 링크를 복사했습니다.'), () => actions.notify?.('클립보드에 쓰지 못했습니다.'));
+  };
+  /** Ctrl+↵: 노트는 새 창에서, 다른 줄은 그냥 연다 */
+  const openInWindow = (r: Row) => {
+    if (!r.note) return r.run();
+    if (actions.openInWindow) return close(() => actions.openInWindow!(r.note!));
+    const url = noteWebUrl(r.note);
+    if (url) close(() => window.open(url, '_blank', 'noopener'));
+    else r.run();
+  };
   const firstHit = rows.findIndex((r) => r.key !== 'ask' && r.key !== 'new');
   return createPortal(
-    <div className="fixed inset-0 z-[75] flex justify-center bg-black/30 px-4 pt-[13vh] backdrop-blur-[3px]" role="dialog" aria-label={newTab ? '새 탭에서 열기' : '검색'} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="flex h-[540px] max-h-[76vh] w-full max-w-[735px] flex-col overflow-hidden rounded-xl bg-editor shadow-pop ring-1 ring-line">
+    <div className={`fixed inset-0 z-[75] flex justify-center px-4 ${isDesktop ? 'bg-black/40 pt-[19vh]' : 'bg-black/30 pt-[13vh] backdrop-blur-[3px]'}`} role="dialog" aria-label={newTab ? '새 탭에서 열기' : '검색'} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className={`flex max-h-[76vh] w-full flex-col ${isDesktop ? 'h-[660px] max-w-[900px]' : 'h-[540px] max-w-[735px]'} overflow-hidden rounded-xl bg-editor shadow-pop ring-1 ring-line`}>
         <form className="flex h-[46px] shrink-0 items-center gap-2.5 border-b border-line px-4" onSubmit={(e) => { e.preventDefault(); if (term) close(() => { rememberSearch(term); actions.search(term); }); }}>
           <Search size={14} className="text-ink-2" />
           <input ref={input} value={q} onChange={(e) => setQ(e.target.value)} placeholder={newTab ? '새 탭에서 열기…' : '검색하거나 질문하기…'} aria-label={newTab ? '새 탭에서 열기' : '검색어'}
@@ -115,13 +139,14 @@ export function SearchDialog({ initial = '', actions, onClose, shared, newTab }:
               if (e.key === 'Escape') { e.preventDefault(); onClose(); }
               else if (e.key === 'ArrowDown') { e.preventDefault(); setIdx((i) => Math.min(rows.length - 1, i + 1)); }
               else if (e.key === 'ArrowUp') { e.preventDefault(); setIdx((i) => Math.max(0, i - 1)); }
-              else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && rows[idx]) { e.preventDefault(); rows[idx].run(); }
+              else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && rows[idx]) { e.preventDefault(); openInWindow(rows[idx]); }
+              else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.code === 'KeyL' && rows[idx]?.note) { e.preventDefault(); copyLink(rows[idx].note!); }
               else if (e.key === 'Enter' && (idx > 0 || !term) && rows[idx]) { e.preventDefault(); rows[idx].run(); }
             }}
             className="min-w-0 flex-1 bg-transparent text-[14px] text-ink outline-none placeholder:text-ink-3" />
           {q && <button type="button" onClick={() => setQ('')} aria-label="검색어 지우기" className="rounded p-1 text-ink-2 hover:bg-surface"><X size={16} /></button>}
         </form>
-        {!term && !newTab && (
+        {!term && (
           <div className="flex shrink-0 flex-wrap gap-0.5 bg-surface/50 px-3 py-1" aria-label="범위">
             {SCOPES.filter((s) => shared || s.view.type !== 'shared').map((s) => (
               <button key={s.label} type="button" onClick={() => close(() => actions.setView(s.view))} className="flex h-6 items-center gap-1 rounded px-1.5 text-[12px] font-medium text-ink-2 hover:bg-surface hover:text-ink [&_svg]:h-3 [&_svg]:w-3">{s.icon}{s.label}</button>
@@ -139,6 +164,7 @@ export function SearchDialog({ initial = '', actions, onClose, shared, newTab }:
                   <span className="shrink-0 text-ink-2 [&_svg]:h-[14px] [&_svg]:w-[14px]">{r.icon}</span>
                   <span className="min-w-0 truncate text-[14px] font-medium text-ink">{r.title}</span>
                   {r.sub && <span className="flex shrink-0 items-center gap-1 truncate text-[12px] text-ink-3"><BookOpen size={12} />{r.sub}</span>}
+                  {r.hint && <span className="ml-auto shrink-0 text-ink-2">{r.hint}</span>}
                 </button>
               </div>
             ))}
@@ -160,7 +186,7 @@ export function SearchDialog({ initial = '', actions, onClose, shared, newTab }:
           )}
         </div>
         <div className="flex h-[34px] shrink-0 items-center gap-4 border-t border-line px-4 text-[11px] text-ink-3">
-          <span>↑↓ 고르기</span><span>↵ 열기{newTab ? ' (새 탭)' : ' · 검색'}</span><span>{keyLabel('⌘↵', 'Ctrl+↵')} 고른 것 열기</span><span className="ml-auto">Esc 닫기</span>
+          <span>↑↓ 선택</span><span>↵ 열기</span><span>{keyLabel('⌘L', 'Ctrl+L')} 링크 복사</span><span>{keyLabel('⌘↵', 'Ctrl+↵')} 새 창에서 열기</span><span className="ml-auto">Esc 닫기</span>
         </div>
       </div>
     </div>,
