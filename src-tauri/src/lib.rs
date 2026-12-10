@@ -8,6 +8,7 @@
 //!
 //! 화면 쪽과는 이벤트 이름 `desktop://…`로 주고받는다 (src/desktop/bridge.ts).
 
+mod folders;
 mod menu;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -186,6 +187,41 @@ fn on_menu(app: &AppHandle, id: &str) {
     }
 }
 
+/// 내부 링크 `note-app://note/<guid>` (Evernote '내부 링크 복사'): 다른 앱에서 누르면 이 앱이 그 노트를 연다
+const NOTE_SCHEME: &str = "note-app";
+
+/// 앱이 링크로 켜졌을 때 화면이 아직 듣기 전이면 여기 두었다가 화면이 가져간다
+#[derive(Default)]
+struct PendingNote(std::sync::Mutex<Option<String>>);
+
+fn note_guid_of(url: &tauri::Url) -> Option<String> {
+    if url.scheme() != NOTE_SCHEME || url.host_str() != Some("note") {
+        return None;
+    }
+    let g = url.path().trim_matches('/');
+    (!g.is_empty() && g.len() <= 64 && g.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')).then(|| g.to_string())
+}
+
+fn open_note_links(app: &AppHandle, urls: Vec<tauri::Url>) {
+    for url in urls {
+        let Some(guid) = note_guid_of(&url) else { continue };
+        if let Some(p) = app.try_state::<PendingNote>() {
+            if let Ok(mut g) = p.0.lock() {
+                *g = Some(guid.clone());
+            }
+        }
+        if let Some(w) = show_main(app) {
+            let _ = w.emit("desktop://open-note", guid);
+        }
+    }
+}
+
+/// 화면이 시작할 때·링크 알림을 받을 때 열 노트를 가져간다 (한 번만)
+#[tauri::command]
+fn take_pending_note(state: tauri::State<'_, PendingNote>) -> Option<String> {
+    state.0.lock().ok().and_then(|mut g| g.take())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let mut builder = tauri::Builder::default();
@@ -218,6 +254,8 @@ pub fn run() {
     }
 
     builder
+        .plugin(tauri_plugin_deep_link::init())
+        .manage(PendingNote::default())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
@@ -232,8 +270,35 @@ pub fn run() {
                 .with_state_flags(tauri_plugin_window_state::StateFlags::all() & !tauri_plugin_window_state::StateFlags::VISIBLE)
                 .build(),
         )
-        .invoke_handler(tauri::generate_handler![open_note_window, set_global_shortcuts, menu::set_menu_state, menu::set_menu_bar_visible])
+        .manage(folders::SyncFolders::default())
+        .invoke_handler(tauri::generate_handler![
+            open_note_window,
+            set_global_shortcuts,
+            menu::set_menu_state,
+            menu::set_menu_bar_visible,
+            folders::folder_sync_pick,
+            folders::folder_sync_roots,
+            folders::folder_sync_forget,
+            folders::folder_sync_scan,
+            folders::folder_sync_read,
+            take_pending_note
+        ])
         .setup(|app| {
+            // 내부 링크(note-app://): 켜져 있을 때 누르면 on_open_url, 링크로 켜졌으면 get_current
+            #[cfg(desktop)]
+            {
+                use tauri_plugin_deep_link::DeepLinkExt;
+                // 윈도우·리눅스는 설치본이 아니어도(개발·휴대용) 이 실행 파일을 링크 처리기로 등록
+                #[cfg(any(windows, target_os = "linux"))]
+                if let Err(e) = app.deep_link().register_all() {
+                    eprintln!("내부 링크 처리기를 등록하지 못했습니다: {e}");
+                }
+                if let Ok(Some(urls)) = app.deep_link().get_current() {
+                    open_note_links(app.handle(), urls);
+                }
+                let h = app.handle().clone();
+                app.deep_link().on_open_url(move |e| open_note_links(&h, e.urls()));
+            }
             // 트레이를 못 만드는 환경(일부 리눅스 데스크톱)에서도 앱은 뜨게 한다
             if let Err(e) = build_tray(app.handle()) {
                 eprintln!("트레이 아이콘을 만들지 못했습니다: {e}");

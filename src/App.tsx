@@ -14,6 +14,10 @@ import { PublicNotePage, SharedPane } from './ui/SharedNotes';
 import { ShareDialog } from './ui/ShareDialog';
 import { SendMailDialog } from './ui/SendMailDialog';
 import { db } from './db/db';
+import Dexie from 'dexie';
+import { startFolderSync } from './desktop/folderSync';
+import { folderSyncDeps, folderSyncMessage } from './desktop/FolderSync';
+import { DEFAULT_DB, activateAccount, addingAccount, beginAddAccount, cancelAddAccount, forgetAccount, listAccounts, otherAccounts, rememberAccount, settleLogin, type SavedAccount } from './db/accounts';
 import { DialogProvider, useDialogs, useSafe } from './ui/dialogs';
 import { AuthScreen } from './ui/AuthScreen';
 import type { Account } from './ui/Account';
@@ -28,7 +32,8 @@ import { authMessage, confirmEmail, finishGoogleWeb, mailAvailable, resendConfir
 import { GOOGLE_ERROR_PARAM } from './core/googleLogin';
 import type { ListMode, SortKey, View } from './ui/view';
 import { isDesktop, isMac, windowKind } from './desktop/platform';
-import { applyZoom, minimizeWindow, onDesktopEvent, onMenuCommand, openExternal, openNoteWindow, setGlobalShortcuts, setMenuBarVisible, setMenuState, setWindowTheme, setWindowTitle, toggleFullscreen, zoom, type MenuState } from './desktop/bridge';
+import { applyZoom, minimizeWindow, onDesktopEvent, onMenuCommand, onOpenNoteLink, openExternal, openNoteWindow, setGlobalShortcuts, setMenuBarVisible, setMenuState, setWindowTheme, setWindowTitle, toggleFullscreen, zoom, type MenuState } from './desktop/bridge';
+import { OPEN_NOTE_EVENT } from './desktop/links';
 import { isNoteCommand, menuCommandFor, runOnce, sendNoteCommand } from './desktop/menu';
 import { ShortcutsPanel } from './ui/ShortcutsPanel';
 import { useOrgMenus } from './ui/orgMenus';
@@ -168,9 +173,29 @@ function Gate() {
   useEffect(() => {
     if (!userId) return setClaimed(null);
     let live = true;
+    // 여러 계정: 이미 더해 둔 계정으로 다시 로그인했으면 그 계정 사본으로 옮긴다
+    const cur = auth.session;
+    const settled = cur ? settleLogin(cur) : { reload: false, dropDb: null };
+    if (settled.reload) {
+      const drop = settled.dropDb;
+      db.close();
+      void (drop && drop !== DEFAULT_DB ? Dexie.delete(drop) : Promise.resolve()).finally(() => location.reload());
+      return;
+    }
     claimLocalData(userId).then(() => live && setClaimed(userId));
     return () => { live = false; };
   }, [userId]);
+  // 데스크톱 폴더 동기화: 메인 창에서만, 계정 사본이 준비된 뒤
+  const folderReady = isDesktop && windowKind().kind === 'main' && !auth.loading && (auth.configured ? !!userId && claimed === userId : true);
+  useEffect(() => {
+    if (!folderReady) return;
+    return startFolderSync(folderSyncDeps(), (r) => { const m = folderSyncMessage(r); if (m) toast(m); });
+  }, [folderReady, toast]);
+
+  // 계정 목록의 세션(토큰·이메일 확인)을 새로 고친다
+  useEffect(() => {
+    if (auth.session && listAccounts().length) rememberAccount(auth.session);
+  }, [auth.session]);
 
   const controller = useMemo(() => (userId ? new SyncController(syncServer, db, fileApi, (onData, onState) => openLive('/api/sync/events', onData, onState)) : null), [userId]);
   useEffect(() => {
@@ -195,11 +220,39 @@ function Gate() {
     controller.stop();
     try {
       await clearLocalData();
+      const me = auth.session?.user.id;
       await signOut();
       setGuest(false);
+      // 여러 계정: 이 계정 사본을 버리고 남은 계정으로 바꾼다
+      const multi = listAccounts().length > 0;
+      const next = me ? forgetAccount(me) : null;
+      if (multi && db.name !== DEFAULT_DB) {
+        db.close();
+        await Dexie.delete(db.name).catch(() => undefined);
+      }
+      if (next) {
+        activateAccount(next);
+        location.reload();
+      } else if (db.name !== DEFAULT_DB) location.reload();
     } catch (e) {
       toast(authMessage(e));
     }
+  };
+
+  /** 계정 전환: 올릴 변경은 이 계정 사본에 남아 다음에 돌아오면 올라간다 */
+  const switchTo = async (a: SavedAccount) => {
+    if (auth.session) rememberAccount(auth.session);
+    await Promise.race([controller?.syncNow(), new Promise((r) => setTimeout(r, 1500))]).catch(() => undefined);
+    controller?.stop();
+    activateAccount(a);
+    location.reload();
+  };
+  const addAccount = async () => {
+    if (!auth.session) return;
+    await Promise.race([controller?.syncNow(), new Promise((r) => setTimeout(r, 1500))]).catch(() => undefined);
+    controller?.stop();
+    beginAddAccount(auth.session);
+    location.reload();
   };
 
   const toggleTheme = () => setTheme(theme === 'dark' ? 'light' : 'dark');
@@ -209,8 +262,21 @@ function Gate() {
   if (auth.loading || (userId && claimed !== userId)) return <Splash />;
   if (resetToken) return <AuthScreen initial="newPassword" resetToken={resetToken} onDone={() => { setResetToken(null); toast('비밀번호를 바꿨습니다.'); }} />;
   if (!auth.session || !controller) {
-    if (guest) return <Shell theme={theme} toggleTheme={toggleTheme} account={{ kind: 'guest', onSignIn: () => setGuest(false) }} />;
-    return <AuthScreen onGuest={() => setGuest(true)} onNotice={toast} footer={isDesktop ? <DesktopServerLine /> : undefined} />;
+    const adding = addingAccount();
+    if (guest && !adding) return <Shell theme={theme} toggleTheme={toggleTheme} account={{ kind: 'guest', onSignIn: () => setGuest(false) }} />;
+    return (
+      <AuthScreen
+        onGuest={adding ? undefined : () => setGuest(true)}
+        onNotice={toast}
+        title={adding ? '계정 추가' : undefined}
+        footer={
+          <>
+            {isDesktop && <DesktopServerLine />}
+            {adding && <CancelAddLine />}
+          </>
+        }
+      />
+    );
   }
   const { user } = auth.session;
   const onResendConfirm = () =>
@@ -219,8 +285,21 @@ function Gate() {
     <Shell
       theme={theme}
       toggleTheme={toggleTheme}
-      account={{ kind: 'user', userId: user.id, email: user.email, emailConfirmed: user.emailConfirmed, controller, onSignOut: doSignOut, onResendConfirm }}
+      account={{ kind: 'user', userId: user.id, email: user.email, emailConfirmed: user.emailConfirmed, controller, onSignOut: doSignOut, onResendConfirm, others: otherAccounts(user.id), onSwitch: (a) => void switchTo(a), onAddAccount: () => void addAccount() }}
     />
+  );
+}
+
+/** 계정 추가 중인 로그인 화면 아래: 그만두고 원래 계정으로 */
+function CancelAddLine() {
+  const prev = listAccounts().find((a) => a.userId === localStorage.getItem('note.adding'));
+  if (!prev) return null;
+  return (
+    <p className="mt-3 text-[12px] text-ink-3">
+      <button onClick={() => { const d = db.name; if (cancelAddAccount()) { db.close(); void Dexie.delete(d).finally(() => location.reload()); } }} className="text-link hover:underline">
+        취소하고 {prev.email}(으)로 돌아가기
+      </button>
+    </p>
   );
 }
 
@@ -719,6 +798,19 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
     setTabs((s) => updateActive(s, { view: { type: 'all' }, selected: guid }));
     setQuery('');
   };
+  // 내부 링크(note-app://note/<guid>): 다른 앱에서 누르거나 노트 안 링크를 누르면 그 노트를 연다
+  const openNoteRef = useRef(openNote);
+  openNoteRef.current = openNote;
+  useEffect(() => {
+    const open = async (g: string) => {
+      if (await db.notes.get(g)) openNoteRef.current(g);
+      else toast('이 계정에 없는 노트입니다. 다른 계정의 링크이거나 지운 노트일 수 있습니다.');
+    };
+    const onEv = (e: Event) => void open((e as CustomEvent<string>).detail);
+    window.addEventListener(OPEN_NOTE_EVENT, onEv);
+    const off = windowKind().kind === 'main' ? onOpenNoteLink((g) => void open(g)) : () => {};
+    return () => { window.removeEventListener(OPEN_NOTE_EVENT, onEv); off(); };
+  }, [toast]);
   // 웹 클리퍼의 '웹에서 열기'(?note=guid): 동기화로 노트가 들어오면 연다 (최대 30초 기다림)
   useEffect(() => {
     const g = NOTE_PARAM;

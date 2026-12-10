@@ -29,7 +29,7 @@ import { AttachmentNode, FileDrop, ImageNode, insertFiles, insertSketch } from '
 import { linkToCard } from './editorExtras';
 import { localFileSource, type FileSource } from './fileSource';
 import { fileApi, getSession } from '../db/server';
-import { noteWebUrl } from './noteLink';
+import { noteInternalUrl, noteWebUrl } from './noteLink';
 import { TableBar } from './TableBar';
 import { exportNotesToEnex, saveText } from '../db/enexIO';
 import { HistoryDialog } from './HistoryDialog';
@@ -76,7 +76,7 @@ const SLASH_HINT = '요소를 삽입하려면 "/"를 누르세요';
 /** 노트 본문 에디터 확장 (내 노트·공유 노트·링크 페이지가 같은 모양으로 그린다) */
 export function noteExtensions(placeholder: string | ((p: { editor: { isEmpty: boolean } }) => string), files: { source: FileSource | null; onError(message: string): void; ai?: boolean } = { source: null, onError: () => {} }, rich: RichOptions = {}) {
   return [
-    StarterKit.configure({ link: { openOnClick: false, autolink: true } }),
+    StarterKit.configure({ link: { openOnClick: false, autolink: true, protocols: ['note-app'] } }),
     TaskList,
     TaskItem.configure({ nested: true }),
     Placeholder.configure({ placeholder }),
@@ -143,6 +143,17 @@ export function Backlinks({ guid, onOpen }: { guid: string; onOpen(guid: string)
 }
 
 /** 노트 링크를 클립보드에 (다른 노트에 붙여 넣으면 링크 칩이 된다) */
+/** 내부 링크 복사 (데스크톱): 다른 앱에는 note-app:// 주소, 노트에 붙이면 노트 링크 */
+export async function copyInternalLink(guid: string, title: string) {
+  const t = title || '제목 없음';
+  const url = noteInternalUrl(guid);
+  const esc = (x: string) => x.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+  const html = `<a data-note-link="" data-guid="${esc(guid)}" data-title="${esc(t)}" href="${esc(url)}">${esc(t)}</a>`;
+  if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+    await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([url], { type: 'text/plain' }) })]);
+  } else await navigator.clipboard.writeText(url);
+}
+
 export async function copyNoteLink(guid: string, title: string) {
   const t = title || '제목 없음';
   const esc = (x: string) => x.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
@@ -511,7 +522,9 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
       case 'note-shortcut': safe(() => repo.toggleShortcut({ kind: 'note', id: note.guid })); return;
       case 'note-template': void saveAsTemplate(); return;
       case 'note-link': copyWebLink(); return;
-      case 'note-internal-link': void copyLink(); return;
+      case 'note-internal-link':
+        void copyInternalLink(note.guid, title).then(() => toast('내부 링크를 복사했습니다. 다른 앱에 붙여 넣고 누르면 이 앱에서 노트가 열립니다.'), () => toast('클립보드에 쓰지 못했습니다.'));
+        return;
       case 'note-find': setFind({ replace: true, key: Date.now() }); return;
       case 'note-info': void flush(); setInfo(true); return;
       case 'note-history': if (getSession()) { void flush(); setHistory(true); } else toast('노트 기록은 서버에 로그인했을 때 볼 수 있습니다.'); return;
