@@ -21,8 +21,6 @@ export async function storeFile(data: ArrayBuffer, mime: string, uploaded: 0 | 1
   return hash;
 }
 
-export const getLocalFile = (hash: string, d: NoteDB = defaultDb): Promise<FileRow | undefined> => d.files.get(hash);
-
 /** 노트(휴지통 포함)·템플릿 본문에 들어 있는 파일 해시 */
 export async function referencedHashes(d: NoteDB = defaultDb): Promise<Set<string>> {
   const out = new Set<string>();

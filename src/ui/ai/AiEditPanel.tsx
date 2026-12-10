@@ -9,7 +9,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AI_EDIT_GROUPS, AI_LABEL, htmlHashes, type AiAction } from '../../core/ai';
 import { aiApi } from '../../db/server';
 import { useAi } from './AiContext';
-import { saveSettings, useAppSettings } from '../Settings';
+import { saveSettings, useAppSettings } from '../settingsStore';
 import { upsertPrompt } from '../../core/settings';
 
 interface Result {

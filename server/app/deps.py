@@ -22,11 +22,19 @@ def settings(request: Request) -> Settings:
 
 
 def conn(request: Request) -> Iterator[sqlite3.Connection]:
-    c = db.connect(request.app.state.settings.database)
+    pool: db.Pool | None = getattr(request.app.state, "pool", None)
+    if pool is None:
+        c = db.connect(request.app.state.settings.database)
+        try:
+            yield c
+        finally:
+            c.close()
+        return
+    c = pool.get()
     try:
         yield c
     finally:
-        c.close()
+        pool.put(c)
 
 
 @dataclass

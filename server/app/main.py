@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import mimetypes
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
@@ -45,8 +46,12 @@ class SecurityHeaders:
             return await self.app(scope, receive, send)
         is_api = scope.get("path", "").startswith("/api/")
 
+        started = False
+
         async def wrapped(message):
+            nonlocal started
             if message["type"] == "http.response.start":
+                started = True
                 headers = list(message.get("headers", []))
                 have = {k.lower() for k, _ in headers}
 
@@ -66,7 +71,15 @@ class SecurityHeaders:
                 message["headers"] = headers
             await send(message)
 
-        await self.app(scope, receive, wrapped)
+        try:
+            await self.app(scope, receive, wrapped)
+        except Exception:
+            # 처리 못 한 오류도 보안 머리글을 붙인 짧은 500으로 (서버 안 정보는 기록에만 남긴다)
+            log.exception("처리하지 못한 오류: %s %s", scope.get("method"), scope.get("path"))
+            if started:
+                raise
+            await wrapped({"type": "http.response.start", "status": 500, "headers": [(b"content-type", b"application/json")]})
+            await send({"type": "http.response.body", "body": '{"detail":"서버 오류가 났습니다. 잠시 뒤 다시 시도하세요."}'.encode()})
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -76,6 +89,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     dev = not s.public_url.startswith("https://")
     app = FastAPI(title="note server", docs_url="/api/docs" if dev else None, openapi_url="/api/openapi.json" if dev else None, redoc_url=None)
     app.state.settings = s
+    app.state.pool = db.Pool(s.database)
+    app.router.on_shutdown.append(app.state.pool.close)
     app.add_middleware(SecurityHeaders, hsts=s.public_url.startswith("https://"))
 
     if s.cors_origins:
@@ -85,7 +100,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.exception_handler(RequestValidationError)
     async def _invalid(_: Request, exc: RequestValidationError):
-        return JSONResponse({"detail": "요청 형식이 올바르지 않습니다.", "errors": exc.errors()[:5]}, status_code=422)
+        # 보낸 값(input·ctx)은 되돌려 주지 않는다: NaN 등은 JSON으로 못 써서 500이 났고, 큰 본문을 그대로 메아리치게 된다
+        errors = [{"type": e.get("type"), "loc": [str(x) for x in e.get("loc", ())], "msg": e.get("msg")} for e in exc.errors()[:5]]
+        return JSONResponse({"detail": "요청 형식이 올바르지 않습니다.", "errors": errors}, status_code=422)
 
     @app.get("/api/health")
     def health():
@@ -127,14 +144,27 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         root = s.static_dir.resolve()
         index = root / "index.html"
 
+        def _send(f: Path, cache: str, request: Request) -> FileResponse:
+            # 빌드 때 미리 압축해 둔 .br·.gz가 있고 브라우저가 받으면 그것을 보낸다 (vite.config.ts precompress)
+            headers = {"cache-control": cache}
+            accept = request.headers.get("accept-encoding", "").lower()
+            media = mimetypes.guess_type(f.name)[0] or "application/octet-stream"
+            for enc, ext in (("br", ".br"), ("gzip", ".gz")):
+                z = f.with_name(f.name + ext)
+                if enc in accept and z.is_file():
+                    return FileResponse(z, media_type=media, headers={**headers, "content-encoding": enc, "vary": "accept-encoding"})
+            if f.with_name(f.name + ".gz").is_file():
+                headers["vary"] = "accept-encoding"
+            return FileResponse(f, media_type=media, headers=headers)
+
         @app.get("/{path:path}", include_in_schema=False)
-        def _static(path: str):
+        def _static(path: str, request: Request):
             # 파일이 있으면 그 파일, 없으면 index.html (공유 링크 /?share=… 등은 화면이 처리)
             f = (root / path).resolve()
             if path and f.is_file() and root in f.parents:
                 cache = "public, max-age=31536000, immutable" if path.startswith("assets/") else "public, max-age=86400" if path.startswith("vendor/") else "no-cache"
-                return FileResponse(f, headers={"cache-control": cache})
-            return FileResponse(index, headers={"cache-control": "no-cache"})
+                return _send(f, cache, request)
+            return _send(index, "no-cache", request)
     elif s.static_dir:
         log.warning("NOTE_STATIC_DIR=%s 에 index.html이 없어 화면은 내주지 않습니다 (API만 동작).", s.static_dir)
 

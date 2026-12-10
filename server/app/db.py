@@ -5,13 +5,18 @@
 """
 from __future__ import annotations
 
+import json
+import logging
 import re
 import sqlite3
+import threading
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterator
+from typing import Any, Iterator
 
-SCHEMA_VERSION = 18
+log = logging.getLogger("note")
+
+SCHEMA_VERSION = 19
 ALL_KINDS = ("note", "notebook", "tag", "search", "task", "event", "template", "pref")
 
 SCHEMA = """
@@ -358,6 +363,24 @@ create table if not exists ai_reauth_codes (
 );
 """
 
+# 자주 도는 조회를 빠르게 하는 색인 (v19). 데이터는 그대로이고 없어도 결과는 같다 — 만들다 실패하면 경고만 남긴다.
+INDEXES = (
+    # 공유 노트북·스페이스 화면: 노트북 안 노트만 (예전엔 주인의 노트 전부를 읽어 JSON을 풀었다)
+    "create index if not exists sync_entities_note_nb on sync_entities (user_id, json_extract(data, '$.notebookGuid')) where kind = 'note'",
+    # '나에게 맡겨진 작업': 모든 사람의 작업을 훑지 않게
+    "create index if not exists sync_entities_task_assignee on sync_entities (lower(json_extract(data, '$.assignee.email'))) where kind = 'task'",
+    "create index if not exists users_email_lower on users (lower(email))",
+    "create index if not exists note_comments_parent on note_comments (parent_id)",
+    "create index if not exists ai_calls_source_at on ai_calls (source, at)",
+    "create index if not exists cal_accounts_user on cal_accounts (user_id)",
+    "create index if not exists spaces_owner on spaces (owner_id)",
+)
+
+
+def dumps(obj: Any) -> str:
+    """DB에 넣을 JSON. NaN·Infinity는 JSON이 아니라(브라우저가 못 읽어 그 계정 동기화가 멈춘다) ValueError"""
+    return json.dumps(obj, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+
 
 def connect(path: Path) -> sqlite3.Connection:
     if str(path) != ":memory:":
@@ -376,6 +399,11 @@ def init(path: Path) -> None:
         conn.execute("pragma journal_mode = wal")
         migrate(conn)
         conn.executescript(SCHEMA)
+        for sql in INDEXES:
+            try:
+                conn.execute(sql)
+            except sqlite3.Error as e:  # 예: 아주 옛 SQLite. 색인 없이도 동작은 같다
+                log.warning("색인을 만들지 못했습니다 (%s): %s", e, sql)
         conn.execute(f"pragma user_version = {SCHEMA_VERSION}")
     finally:
         conn.close()
@@ -410,6 +438,41 @@ def migrate(conn: sqlite3.Connection) -> None:
         except BaseException:
             conn.execute("rollback")
             raise
+
+
+class Pool:
+    """요청마다 새로 열고 닫던 연결(라즈베리파이에서 요청당 수 ms)을 재사용한다.
+    연결은 한 번에 한 요청만 쓴다(빌려 갔다 돌려준다). 돌려받을 때 트랜잭션이 열려 있으면 되돌린다."""
+
+    def __init__(self, path: Path, keep: int = 4):
+        self.path, self.keep = path, keep
+        self.idle: list[sqlite3.Connection] = []
+        self.lock = threading.Lock()
+
+    def get(self) -> sqlite3.Connection:
+        with self.lock:
+            if self.idle:
+                return self.idle.pop()
+        return connect(self.path)
+
+    def put(self, c: sqlite3.Connection) -> None:
+        try:
+            if c.in_transaction:
+                c.execute("rollback")
+        except sqlite3.Error:
+            c.close()
+            return
+        with self.lock:
+            if len(self.idle) < self.keep:
+                self.idle.append(c)
+                return
+        c.close()
+
+    def close(self) -> None:
+        with self.lock:
+            idle, self.idle = self.idle, []
+        for c in idle:
+            c.close()
 
 
 @contextmanager

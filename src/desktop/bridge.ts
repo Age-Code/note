@@ -172,12 +172,13 @@ export async function saveFileAs(name: string, blob: Blob): Promise<boolean> {
  * 공유받은 노트의 첨부는 남이 넣은 것일 수 있다. 실행 파일·스크립트는 형식이 끝없이 많아(.py·.chm·.appref-ms·
  * 매크로 든 .docm 등) 막을 목록으로는 다 못 막으므로, 아는 안전한 형식만 열고 나머지는 저장 위치만 묻는다.
  * 앱이 쓴 파일에는 '인터넷에서 받음' 표시(MOTW)가 없어 Office 매크로 보호도 기대할 수 없다.
+ * 그래서 매크로를 담을 수 있는 옛 Office 형식(.doc·.xls·.ppt)도 열지 않고 저장만 한다 (새 형식 .docx 등은 매크로를 못 담음).
  */
 const OPENABLE = new Set([
   'pdf', 'txt', 'md', 'csv', 'tsv', 'rtf', 'json', 'log',
   'png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'heic', 'heif', 'tif', 'tiff', 'avif',
   'mp3', 'm4a', 'aac', 'wav', 'flac', 'ogg', 'oga', 'opus', 'webm', 'mp4', 'm4v', 'mov', 'avi', 'mkv',
-  'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'odt', 'ods', 'odp', 'pages', 'numbers', 'key', 'hwp', 'hwpx',
+  'docx', 'xlsx', 'pptx', 'odt', 'ods', 'odp', 'pages', 'numbers', 'key', 'hwp', 'hwpx',
   'zip', 'epub',
 ]);
 const extOf = (name: string) => {

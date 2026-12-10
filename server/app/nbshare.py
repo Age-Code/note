@@ -17,7 +17,7 @@ from pydantic import BaseModel
 from . import db
 from .deps import User, conn, current_user
 from .security import now_ms
-from .sharing import EMAIL_RE, MAX_PEOPLE, NO_PERMISSION, PERSON, RANK, is_active, owner_email, space_permission
+from .sharing import EMAIL_RE, MAX_PEOPLE, NO_PERMISSION, NOTE_SUMMARY, PERSON, RANK, owner_email, space_permission
 from .sync import bump_usn, check_guid
 
 router = APIRouter(prefix="/api")
@@ -159,13 +159,20 @@ def notebooks_with_me(user: User = Depends(current_user), c: sqlite3.Connection 
     ]
 
 
+def notebook_notes(c: sqlite3.Connection, owner: str, nb: str) -> list[sqlite3.Row]:
+    """노트북 안의 (휴지통이 아닌) 노트 요약. 색인 sync_entities_note_nb로 그 노트북 노트만 읽는다"""
+    return [
+        r for r in c.execute(
+            f"select e.guid, {NOTE_SUMMARY} from sync_entities e"
+            " where e.user_id = ? and e.kind = 'note' and json_extract(e.data, '$.notebookGuid') = ?",
+            (owner, nb),
+        )
+        if r["active"] != 0
+    ]
+
+
 def note_items(c: sqlite3.Connection, owner: str, nb: str) -> list[dict[str, Any]]:
-    out = []
-    for r in c.execute("select guid, data from sync_entities where user_id = ? and kind = 'note'", (owner,)):
-        d = json.loads(r["data"])
-        if d.get("notebookGuid") != nb or not is_active(d):
-            continue
-        out.append({"guid": r["guid"], "title": d.get("title"), "updated": d.get("updated"), "snippet": (d.get("contentText") or "")[:200]})
+    out = [{"guid": r["guid"], "title": r["title"], "updated": r["updated"], "snippet": r["snippet"] or ""} for r in notebook_notes(c, owner, nb)]
     out.sort(key=lambda x: x["updated"] or 0, reverse=True)
     return out
 
@@ -203,7 +210,7 @@ def nb_new_note(owner: str, nb: str, body: NewNoteIn, user: User = Depends(curre
         n = bump_usn(c, owner)
         c.execute(
             "insert into sync_entities (user_id, kind, guid, usn, data) values (?, 'note', ?, ?, ?)",
-            (owner, guid, n, json.dumps(note, ensure_ascii=False, separators=(",", ":"))),
+            (owner, guid, n, db.dumps(note)),
         )
         c.execute("delete from sync_expunged where user_id = ? and kind = 'note' and guid = ?", (owner, guid))
     return {"guid": guid, "usn": n}

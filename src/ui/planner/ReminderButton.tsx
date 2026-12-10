@@ -6,7 +6,7 @@ import { createPortal } from 'react-dom';
 import { ArrowLeft, ArrowRight, Bell, BellRing } from 'lucide-react';
 import type { Note } from '../../core/types';
 import { addDays, dateLabel, fromInputs, startOfDay, timeLabel, toDateInput, toTimeInput } from '../../core/tasks';
-import { monthGrid } from './CalendarPane';
+import { monthGrid } from './calendarGrid';
 import { repo } from '../../db/repo';
 import { useSafe } from '../dialogs';
 import { askNotificationPermission } from './alerts';

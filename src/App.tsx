@@ -1,18 +1,13 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, Loader2, Menu as MenuIcon, Plus, Sparkles } from 'lucide-react';
 import { useAi } from './ui/ai/AiContext';
 import { Sidebar, SidebarRail, importEnexFiles } from './ui/Sidebar';
 import { NoteList, useVisibleNotes } from './ui/NoteList';
-import { MultiNotesPane } from './ui/MultiNotesPane';
 import { useMultiSelect } from './ui/multiSelect';
-import { SearchDialog } from './ui/SearchDialog';
 import { useNoteLayout } from './ui/noteLayout';
 import { NotebooksPane, TagsPane } from './ui/OrgPanes';
 import { Empty, NoteEditor, type ShareHook } from './ui/Editor';
-import { PublicNotePage, SharedPane } from './ui/SharedNotes';
-import { ShareDialog } from './ui/ShareDialog';
-import { SendMailDialog } from './ui/SendMailDialog';
 import { db } from './db/db';
 import Dexie from 'dexie';
 import { startFolderSync } from './desktop/folderSync';
@@ -25,7 +20,6 @@ import { claimLocalData, clearLocalData, pendingChanges, repo } from './db/repo'
 import { assignApi, fileApi, mentionApi, openLive, sendNoteApi, shareApi, spacesApi, syncServer } from './db/server';
 import { completionPatch } from './core/tasks';
 import type { Task } from './core/types';
-import { SpacePane } from './ui/SpacePane';
 import type { SpaceSummary } from './core/spaces';
 import { SyncController } from './db/syncController';
 import { authMessage, confirmEmail, finishGoogleWeb, mailAvailable, resendConfirm, signOut, useAuth } from './db/auth';
@@ -35,36 +29,48 @@ import { isDesktop, isMac, windowKind } from './desktop/platform';
 import { applyZoom, minimizeWindow, onDesktopEvent, onMenuCommand, onOpenNoteLink, openExternal, openNoteWindow, setGlobalShortcuts, setMenuBarVisible, setMenuState, setWindowTheme, setWindowTitle, toggleFullscreen, zoom, type MenuState } from './desktop/bridge';
 import { OPEN_NOTE_EVENT } from './desktop/links';
 import { isNoteCommand, menuCommandFor, runOnce, sendNoteCommand } from './desktop/menu';
-import { ShortcutsPanel } from './ui/ShortcutsPanel';
 import { useOrgMenus } from './ui/orgMenus';
 import { NoteWindow, QuickNoteWindow } from './desktop/Windows';
 import { AppLockGate, lockNow } from './ui/AppLock';
-import { SettingsDialog, saveSettings, useAppSettings, type SettingsTab } from './ui/Settings';
+import { saveSettings, useAppSettings, type SettingsTab } from './ui/settingsStore';
 import { comboFromEvent, effectiveShortcuts, type ShortcutId } from './core/shortcuts';
 import { LATEST_RELEASE } from './core/whatsNew';
 import { PlannerProvider, usePlanner, type PlannerCtx } from './ui/planner/Planner';
 import { AiProvider } from './ui/ai/AiContext';
-import { AssistantPanel } from './ui/ai/AssistantPanel';
-import { TasksPane } from './ui/planner/TasksPane';
-import { CalendarPane } from './ui/planner/CalendarPane';
 import { useAlerts } from './ui/planner/alerts';
 import { HomePane } from './ui/home/HomePane';
-import { TemplatesPane } from './ui/templates/TemplatesPane';
 import { setNoteIntent } from './ui/noteIntent';
-import { FilesPane } from './ui/FilesPane';
 import { TwoFactorPrompt } from './ui/TwoFactor';
 import { TemplatePicker } from './ui/templates/TemplatePicker';
 import { PREF_GUIDS, dailySettings, dayStart } from './core/templates';
 import type { Alert } from './core/tasks';
 import { DesktopSettings, ServerSetup, globalShortcutsOn, menuBarHidden, newTabStart, serverChosen } from './desktop/Settings';
 import { desktopServer } from './db/server';
-import { QuickSwitch } from './desktop/QuickSwitch';
 import { scratchToDoc } from './core/home';
 import { TabBar, useTabTitle, type TabActions } from './desktop/TabBar';
 import {
   activate as activateTab, activeTab, closeOthers as closeOtherTabs, closeTab, cycle as cycleTabs, duplicate as duplicateTab,
   canGoBack, canGoForward, closeRight, goHistory, initialTabs, type StartView, move as moveTab, nth as nthTab, openTab, parseTabs, togglePin, updateActive, type TabsState,
 } from './desktop/tabs';
+
+// 열 때만 쓰는 화면·창은 따로 받아 온다 (첫 화면 묶음을 줄여 라즈베리파이·휴대폰 망에서 빨리 뜨게)
+const MultiNotesPane = lazy(() => import('./ui/MultiNotesPane').then((m) => ({ default: m.MultiNotesPane })));
+const SearchDialog = lazy(() => import('./ui/SearchDialog').then((m) => ({ default: m.SearchDialog })));
+const SharedPane = lazy(() => import('./ui/SharedNotes').then((m) => ({ default: m.SharedPane })));
+const PublicNotePage = lazy(() => import('./ui/SharedNotes').then((m) => ({ default: m.PublicNotePage })));
+const ShareDialog = lazy(() => import('./ui/ShareDialog').then((m) => ({ default: m.ShareDialog })));
+const SendMailDialog = lazy(() => import('./ui/SendMailDialog').then((m) => ({ default: m.SendMailDialog })));
+const SpacePane = lazy(() => import('./ui/SpacePane').then((m) => ({ default: m.SpacePane })));
+const ShortcutsPanel = lazy(() => import('./ui/ShortcutsPanel').then((m) => ({ default: m.ShortcutsPanel })));
+const AssistantPanel = lazy(() => import('./ui/ai/AssistantPanel').then((m) => ({ default: m.AssistantPanel })));
+const TasksPane = lazy(() => import('./ui/planner/TasksPane').then((m) => ({ default: m.TasksPane })));
+const CalendarPane = lazy(() => import('./ui/planner/CalendarPane').then((m) => ({ default: m.CalendarPane })));
+const TemplatesPane = lazy(() => import('./ui/templates/TemplatesPane').then((m) => ({ default: m.TemplatesPane })));
+const FilesPane = lazy(() => import('./ui/FilesPane').then((m) => ({ default: m.FilesPane })));
+const QuickSwitch = lazy(() => import('./desktop/QuickSwitch').then((m) => ({ default: m.QuickSwitch })));
+const SettingsDialog = lazy(() => import('./ui/Settings').then((m) => ({ default: m.SettingsDialog })));
+/** 따로 받는 화면을 받아 오는 동안 */
+const PaneLoading = () => <div className="flex flex-1 items-center justify-center text-ink-3" role="status" aria-label="불러오는 중"><Loader2 size={18} className="animate-spin" /></div>;
 
 type Theme = 'dark' | 'light';
 /** 노트 목록·에디터 대신 자기 화면을 그리는 보기 */
@@ -122,7 +128,7 @@ function PublicPage({ token }: { token: string }) {
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
-  return <PublicNotePage api={shareApi} token={token} />;
+  return <Suspense fallback={<PaneLoading />}><PublicNotePage api={shareApi} token={token} /></Suspense>;
 }
 
 /** 웹 클리퍼가 연 주소의 노트(?note=guid). 모듈을 읽을 때 한 번만 꺼낸다 */
@@ -920,12 +926,13 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
           )}
           {(!narrow || selected) && (
             <div className={`flex min-h-0 min-w-0 flex-1 overflow-hidden bg-editor ${narrow ? '' : mode === 'top' ? 'mx-1.5 mb-1.5 mt-1 rounded-lg border border-line/70 shadow-pop' : 'my-1.5 ml-2 mr-1.5 rounded-lg border border-line/70 shadow-pop'}`}>
-              {multi.length > 1 && !narrow ? <MultiNotesPane guids={multi} onOpen={setSelected} /> : selected ? <NoteEditor guid={selected} focusTitle={selected === freshGuid} onClosed={() => setSelected(null)} share={share} desktop={isDesktop ? { openInNewTab: openNoteInNewTab, openInWindow: openSelectedInWindow } : undefined} /> : view.type === 'trash' ? null : <Empty onNewNote={newNote} />}
+              {multi.length > 1 && !narrow ? <Suspense fallback={<PaneLoading />}><MultiNotesPane guids={multi} onOpen={setSelected} /></Suspense> : selected ? <NoteEditor guid={selected} focusTitle={selected === freshGuid} onClosed={() => setSelected(null)} share={share} desktop={isDesktop ? { openInNewTab: openNoteInNewTab, openInWindow: openSelectedInWindow } : undefined} /> : view.type === 'trash' ? null : <Empty onNewNote={newNote} />}
             </div>
           )}
         </main>
       ) : (
       <main className={`flex min-w-0 flex-1 overflow-hidden ${SPLIT.has(view.type) && !narrow ? '' : `bg-panel ${narrow ? '' : 'my-1.5 ml-2.5 mr-1.5 rounded-lg border border-line/70 shadow-pop'}`}`}>
+        <Suspense fallback={<PaneLoading />}>
           {view.type === 'space' && user ? (
             <SpacePane key={view.id} api={spacesApi} shareApi={shareApi} id={view.id} me={user.userId} myEmail={user.email} onOpenMine={openNote}
               onChanged={() => void refreshSpaces()} onGone={() => setView({ type: 'home' })} beforeAddNotebook={() => user.controller.syncNow().then(() => undefined)} />
@@ -955,12 +962,16 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
           ) : view.type === 'templates' ? (
             <TemplatesPane onUse={(id) => void newFromTemplate(id)} />
           ) : null}
+        </Suspense>
       </main>
       )}
+      <Suspense fallback={null}>
       {shortcutsOpen && !narrow && <ShortcutsPanel onClose={() => setShortcutsOpen(false)} onCustomize={() => { setShortcutsOpen(false); setPrefsOpen('keys'); }} />}
       {assistantOpen && user && !narrow && <AssistantPanel docked key={askText ?? ''} initial={askText} noteGuid={selected} onOpenNote={openNote} onClose={() => { setAssistantOpen(false); setAskText(undefined); }} />}
+      </Suspense>
     </div>
       {org.colorDialog}
+      <Suspense fallback={null}>
       {prefsOpen && <SettingsDialog initial={prefsOpen} email={user?.email ?? null} appearance={{ theme, system: followSystem, setSystem: setFollowSystem, setTheme: (t) => { setFollowSystem(false); if (t !== theme) flipTheme(); } }} onClose={() => setPrefsOpen(null)} />}
       {assistantOpen && user && narrow && <AssistantPanel key={askText ?? ''} initial={askText} noteGuid={selected} onOpenNote={openNote} onClose={() => { setAssistantOpen(false); setAskText(undefined); }} />}
       {quickSwitch && <QuickSwitch onClose={() => setQuickSwitch(false)} openNote={openNote} setView={setView} />}
@@ -998,6 +1009,7 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
       {shareNbFor && user && (
         <ShareDialog kind="notebook" api={shareApi} owner={user.userId} guid={shareNbFor.guid} title={shareNbFor.name} onClose={() => { setShareNbFor(null); void refreshSharedNbs(); }} />
       )}
+      </Suspense>
     </div>
     </PlannerProvider>
     </AiProvider>

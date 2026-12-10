@@ -2,7 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { isDesktop, keyLabel } from '../desktop/platform';
 import { useState, type ReactNode, forwardRef } from 'react';
 import { canRecord } from './ai/Recorder';
-import { useAppSettings } from './Settings';
+import { useAppSettings } from './settingsStore';
 import type { SidebarItem } from '../core/settings';
 import type { NoteIntent } from './noteIntent';
 import { Book, Boxes, BookOpen, Image as ImageIcon, Mic, PenLine, Sparkles, Sun, Tag, CalendarDays, CalendarPlus, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CirclePlus, FilePlus2, FileText, Hash, House, Layers, LayoutTemplate, ListPlus, MoreHorizontal, CircleX, CircleEllipsis, AudioLines, SlidersHorizontal, Trash2, Paperclip, Plus, Search, Star, Users, X, PanelLeftOpen } from 'lucide-react';

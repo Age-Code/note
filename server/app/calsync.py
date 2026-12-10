@@ -40,12 +40,13 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 from typing import Any, Callable
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from fastapi.concurrency import run_in_threadpool
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
 from . import db
@@ -745,8 +746,13 @@ def callback(request: Request, state: str = "", code: str = "", error: str = "",
 
 @router.post("/approve")
 async def approve(request: Request, c: sqlite3.Connection = Depends(conn), s: Settings = Depends(settings)):
-    form = urllib.parse.parse_qs((await request.body()).decode())
+    form = urllib.parse.parse_qs((await request.body()).decode(errors="replace"))
     state, pending = (form.get("state") or [""])[0], (form.get("pending") or [""])[0]
+    # 아래는 DB 쓰기와 구글·아웃룩 첫 동기화(네트워크, 수 초)라 이벤트 루프 밖에서 돌린다 (그동안 다른 요청이 멈추지 않게)
+    return await run_in_threadpool(_approve, c, s, state, pending)
+
+
+def _approve(c: sqlite3.Connection, s: Settings, state: str, pending: str):
     with db.write(c):
         st = c.execute("select * from cal_states where state = ?", (state,)).fetchone()
         if st is None or not st["pending"] or not secrets.compare_digest(st["pending"], hashlib.sha256(pending.encode()).hexdigest()) or st["created_at"] < now_ms() - STATE_TTL:

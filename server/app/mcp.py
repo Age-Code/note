@@ -17,6 +17,7 @@ import sqlite3
 import uuid
 from typing import Any
 
+from fastapi.concurrency import run_in_threadpool
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
@@ -421,10 +422,16 @@ async def mcp(request: Request, c: sqlite3.Connection = Depends(conn), s: Settin
     if origin and origin not in s.cors_origins and origin != (s.public_url or "").rstrip("/"):
         # 웹 페이지가 사용자의 브라우저로 이 주소를 부르지 못하게 (DNS rebinding 막기)
         return _err(None, -32600, "Origin not allowed", 403)
+    body = await request.body()
+    # 토큰 확인(DB 쓰기)과 도구 실행(DB·노트 처리)은 이벤트 루프 밖에서: 그동안 실시간 알림 등 다른 요청이 멈추지 않게
+    return await run_in_threadpool(_dispatch, request, c, s, body)
+
+
+def _dispatch(request: Request, c: sqlite3.Connection, s: Settings, body: bytes) -> Response:
     user_id, can_write, tid = _auth(request, c)
     limit.check(tid)
     try:
-        msg = json.loads(await request.body())
+        msg = json.loads(body)
     except ValueError:
         return _err(None, -32700, "Parse error", 400)
     if not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0" or not isinstance(msg.get("method"), str):

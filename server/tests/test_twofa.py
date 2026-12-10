@@ -35,15 +35,18 @@ def test_enable_login_disable(client):
     # 켜기 전에는 로그인이 바로 된다
     assert "token" in c.post("/api/auth/login", json={"email": "t@example.com", "password": "password1234"}).json()
     assert c.post("/api/auth/2fa/enable", json={"code": "123"}, headers=h(tok)).status_code == 400
-    on = c.post("/api/auth/2fa/enable", json={"code": now_code(secret)}, headers=h(tok)).json()
+    # 켤 때 쓴 시간 칸을 기억한다: 아래 '같은 칸 다시 쓰기' 확인 사이에 30초 경계를 넘으면 now_code()가 다음 칸이 되어
+    # 가끔(약 1%) 실패하던 시험이었다
+    step = int(time.time() // 30)
+    on = c.post("/api/auth/2fa/enable", json={"code": twofa.totp(secret, step)}, headers=h(tok)).json()
     assert on["enabled"] and len(on["recoveryCodes"]) == 10
     assert c.post("/api/auth/2fa/setup", headers=h(tok)).status_code == 409
     # 로그인: 비밀번호 뒤 표를 받고, 코드로 세션
     r = c.post("/api/auth/login", json={"email": "t@example.com", "password": "password1234"}).json()
     assert r["twoFactor"] and "token" not in r
     # 같은 시간 칸의 코드(켤 때 쓴 것)는 다시 못 쓴다
-    assert c.post("/api/auth/login/2fa", json={"ticket": r["ticket"], "code": now_code(secret)}).status_code == 400
-    ok = c.post("/api/auth/login/2fa", json={"ticket": r["ticket"], "code": now_code(secret, 1)}).json()
+    assert c.post("/api/auth/login/2fa", json={"ticket": r["ticket"], "code": twofa.totp(secret, step)}).status_code == 400
+    ok = c.post("/api/auth/login/2fa", json={"ticket": r["ticket"], "code": twofa.totp(secret, step + 1)}).json()
     assert ok["token"] and ok["user"]["email"] == "t@example.com"
     # 표는 한 번만
     assert c.post("/api/auth/login/2fa", json={"ticket": r["ticket"], "code": now_code(secret, 1)}).status_code == 401
