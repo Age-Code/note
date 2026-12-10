@@ -1,10 +1,12 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { AlertCircle, Check, CircleHelp, CloudOff, Info, Keyboard, LockKeyhole, LogIn, LogOut, MailCheck, Megaphone, Monitor, RefreshCw, Settings, UserPlus } from 'lucide-react';
+import { AlertCircle, Check, CircleHelp, CloudOff, Info, Keyboard, LockKeyhole, LogIn, LogOut, MailCheck, Megaphone, Monitor, MonitorDown, RefreshCw, Settings, UserPlus } from 'lucide-react';
 import type { SavedAccount } from '../db/accounts';
 import type { SyncController, SyncStatus } from '../db/syncController';
 import { Menu, type MenuItem } from './Menu';
 import { isDesktop } from '../desktop/platform';
 import { lockNow, useAppLock } from './AppLock';
+import { useDialogs } from './dialogs';
+import { installHelp, promptInstall, useInstallState } from '../pwa/register';
 
 /** 사이드바 맨 아래 계정 영역에 넘기는 정보 */
 export type Account =
@@ -82,6 +84,13 @@ export function AccountBar({ account, extras }: { account: Account; extras: Acco
   useTick();
   const status = useSyncStatus(account.kind === 'user' ? account.controller : null);
   const lock = useAppLock();
+  const dialogs = useDialogs();
+  const installState = useInstallState();
+  /** 웹 브라우저에서: 앱으로 설치 (브라우저가 설치 창을 줄 수 있으면 바로, 아니면 방법 안내) */
+  const install = async () => {
+    if (installState === 'ready' && (await promptInstall())) return;
+    await dialogs.confirm({ title: 'note를 앱으로 설치', body: installHelp(), confirmText: '확인' });
+  };
 
   /** Evernote 계정 메뉴: 계정 정보… · 설정 │ 도움말 › │ 로그아웃 — 테마·2단계 인증·앱 잠금은 설정 창에 있다 */
   const help = (syncNow?: () => void): MenuItem => ({
@@ -96,6 +105,7 @@ export function AccountBar({ account, extras }: { account: Account; extras: Acco
     ...(extras.onPrefs ? [{ label: '설정', icon: <Settings />, onSelect: () => extras.onPrefs!() }] : []),
     ...(extras.onSettings ? [{ label: '데스크톱 설정…', icon: <Monitor />, onSelect: extras.onSettings }] : []),
     ...(lock.config ? [{ label: '지금 잠그기', icon: <LockKeyhole />, onSelect: lockNow }] : []),
+    ...(installState !== 'hidden' ? [{ label: '앱으로 설치…', icon: <MonitorDown />, onSelect: () => void install() }] : []),
   ];
 
   let avatar: ReactNode;

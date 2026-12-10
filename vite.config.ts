@@ -2,6 +2,7 @@ import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import type { Plugin } from 'vite';
@@ -49,6 +50,37 @@ function precompress(): Plugin {
   };
 }
 
+/**
+ * 브라우저 '앱 설치'(PWA)용 서비스 워커(src/pwa/sw.js)를 dist/sw.js로 낸다. 이번 빌드의 판 번호와
+ * 첫 화면에 필요한 파일(오프라인 시작용 미리 받기)·전체 해시 파일 목록(옛 캐시 정리용)을 넣는다.
+ * 데스크톱 앱(Tauri)은 자기 창에서 파일을 바로 읽으므로 만들지 않는다 (src/pwa/register.ts도 데스크톱에선 등록하지 않음).
+ */
+function pwaServiceWorker(): Plugin {
+  return {
+    name: 'note-pwa-sw',
+    apply: 'build',
+    generateBundle(_opts, bundle) {
+      if (process.env.TAURI_ENV_PLATFORM) return;
+      const entry = new Set<string>();
+      const visit = (name: string) => {
+        const c = bundle[name];
+        if (!c || entry.has(name)) return;
+        entry.add(name);
+        if (c.type !== 'chunk') return;
+        c.imports.forEach(visit);
+        c.viteMetadata?.importedCss.forEach((f) => entry.add(f));
+      };
+      for (const [name, c] of Object.entries(bundle)) if (c.type === 'chunk' && c.isEntry) visit(name);
+      const assets = Object.keys(bundle).filter((f) => f.startsWith('assets/')).sort();
+      const pub = ['/index.html', '/manifest.webmanifest', '/logo.svg', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/maskable-192.png', '/icons/maskable-512.png', '/icons/apple-touch-icon.png'];
+      const template = readFileSync(fileURLToPath(new URL('./src/pwa/sw.js', import.meta.url)), 'utf8');
+      const version = createHash('sha256').update(assets.join('\n')).update(template).digest('hex').slice(0, 12);
+      const build = { version, precache: [...pub, ...[...entry].filter((f) => f.startsWith('assets/')).sort().map((f) => `/${f}`)], assets: assets.map((f) => `/${f}`) };
+      this.emitFile({ type: 'asset', fileName: 'sw.js', source: `self.__NOTE_SW__ = ${JSON.stringify(build)};\n${template}` });
+    },
+  };
+}
+
 /** Tiptap 수식 확장이 가져오는 KaTeX를 필요할 때 받는 대역(src/ui/katexLazy.ts)으로 바꾼다 — 첫 화면 묶음 -240KB */
 function lazyKatex(): Plugin {
   const shim = fileURLToPath(new URL('./src/ui/katexLazy.ts', import.meta.url));
@@ -63,7 +95,7 @@ function lazyKatex(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), mermaidVendor(), precompress(), lazyKatex()],
+  plugins: [react(), tailwindcss(), mermaidVendor(), precompress(), lazyKatex(), pwaServiceWorker()],
   // npm run dev 중에는 /api 요청을 로컬 서버(server/, 기본 8000번)로 넘긴다
   // 데스크톱 개발 실행(npm run desktop)은 src-tauri/tauri.conf.json의 devUrl 5173번에 붙으므로 포트를 고정한다
   server: { proxy: { '/api': process.env.NOTE_API_PROXY ?? 'http://127.0.0.1:8000' }, strictPort: !!process.env.TAURI_ENV_PLATFORM },
