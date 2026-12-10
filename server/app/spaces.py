@@ -28,9 +28,9 @@ from pydantic import BaseModel
 
 from . import db
 from .deps import User, conn, current_user
-from .nbshare import nb_access, nb_name
+from .nbshare import nb_access, nb_name, notebook_notes
 from .security import now_ms
-from .sharing import EMAIL_RE, NO_PERMISSION, PERSON, RANK, is_active, owner_email
+from .sharing import EMAIL_RE, NO_PERMISSION, NOTE_SUMMARY, PERSON, RANK, owner_email
 from .sync import check_guid
 
 router = APIRouter(prefix="/api/spaces")
@@ -156,21 +156,21 @@ def get_space(sid: str, user: User = Depends(current_user), c: sqlite3.Connectio
             if not name and c.execute("select 1 from sync_entities where user_id = ? and kind = 'notebook' and guid = ?", (o, nb)).fetchone() is None:
                 continue  # 주인이 지운 노트북
             nb_keys.add((o, nb))
-            count = 0
-            for e in c.execute("select guid, data from sync_entities where user_id = ? and kind = 'note'", (o,)):
-                d = json.loads(e["data"])
-                if d.get("notebookGuid") != nb or not is_active(d):
-                    continue
-                count += 1
-                recent.append({"owner": o, "guid": e["guid"], "title": d.get("title") or "", "updated": d.get("updated") or 0,
-                               "snippet": (d.get("contentText") or "")[:160], "notebook": name, "editedBy": (d.get("attributes") or {}).get("lastEditedBy")})
+            rows = notebook_notes(c, o, nb)
+            count = len(rows)
+            for e in rows:
+                recent.append({"owner": o, "guid": e["guid"], "title": e["title"] or "", "updated": e["updated"] or 0,
+                               "snippet": (e["snippet"] or "")[:160], "notebook": name, "editedBy": e["edited_by"]})
             notebooks.append({"owner": o, "guid": nb, "name": name, "ownerEmail": owner_email(c, o), "notes": count, "mine": o == user.id})
         recent.sort(key=lambda x: x["updated"], reverse=True)
         pins = []
         for p in c.execute("select owner_id, note_guid from space_pins where space_id = ? order by created_at", (sid,)).fetchall():
-            d = _note(c, p["owner_id"], p["note_guid"])
-            if d and is_active(d) and (p["owner_id"], d.get("notebookGuid")) in nb_keys:
-                pins.append({"owner": p["owner_id"], "guid": p["note_guid"], "title": d.get("title") or "", "snippet": (d.get("contentText") or "")[:160], "updated": d.get("updated") or 0})
+            d = c.execute(
+                f"select json_extract(e.data, '$.notebookGuid') as nb, {NOTE_SUMMARY} from sync_entities e where e.user_id = ? and e.kind = 'note' and e.guid = ?",
+                (p["owner_id"], p["note_guid"]),
+            ).fetchone()
+            if d and d["active"] != 0 and (p["owner_id"], d["nb"]) in nb_keys:
+                pins.append({"owner": p["owner_id"], "guid": p["note_guid"], "title": d["title"] or "", "snippet": (d["snippet"] or "")[:160], "updated": d["updated"] or 0})
         return {
             "id": sid, "name": s["name"], "description": s["description"], "role": role, "ownerEmail": owner_email(c, s["owner_id"]),
             "members": members, "notebooks": notebooks, "pins": pins, "recent": recent[:30],

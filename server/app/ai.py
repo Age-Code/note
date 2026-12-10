@@ -983,7 +983,7 @@ def search(body: SearchIn, user: User = Depends(current_user), c: sqlite3.Connec
         day = datetime.fromtimestamp(d.updated / 1000).strftime("%Y-%m-%d") if d.updated else ""
         body_txt = re.sub(r"\s+", " ", d.text)[:SNIPPET]
         lines.append(f'<note id="{i}">제목: {d.title} · 수정 {day}\n{body_txt}</note>')
-    prompt = f"<notes>\n" + "\n".join(lines) + f"\n</notes>\n\n<question>\n{q}\n</question>\n\n오늘은 {datetime.now():%Y-%m-%d}입니다."
+    prompt = "<notes>\n" + "\n".join(lines) + f"\n</notes>\n\n<question>\n{q}\n</question>\n\n오늘은 {datetime.now():%Y-%m-%d}입니다."
     raw = run(system=SYSTEM_SEARCH, content=[{"type": "text", "text": prompt}], effort="medium", schema=_SEARCH_SCHEMA)
     try:
         data = json.loads(raw)

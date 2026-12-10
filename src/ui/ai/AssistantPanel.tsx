@@ -14,7 +14,7 @@ import { addMemory } from '../../core/settings';
 import { textToDoc } from '../../core/textDoc';
 import { aiApi, getSession } from '../../db/server';
 import { repo } from '../../db/repo';
-import { saveSettings, useAppSettings } from '../Settings';
+import { saveSettings, useAppSettings } from '../settingsStore';
 import { useAi } from './AiContext';
 
 // 대화는 로그인한 사람별로만 남긴다 — 로그아웃 뒤 같은 기기의 다른 계정에 보이지 않게

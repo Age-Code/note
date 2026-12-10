@@ -5,11 +5,11 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, MoreHorizontal, Search } from 'lucide-react';
-import { APP_SHORTCUTS, comboFromEvent, conflicts, EDITOR_SHORTCUTS, effectiveShortcuts, showCombo, type ShortcutId } from '../core/shortcuts';
+import { APP_SHORTCUTS, conflicts, EDITOR_SHORTCUTS, effectiveShortcuts, showCombo, type ShortcutId } from '../core/shortcuts';
 import { isDesktop, isMac } from '../desktop/platform';
 import { MENU_KEYS } from '../desktop/menu';
 import { GLOBAL_KEYS } from '../desktop/Settings';
-import { saveSettings, useAppSettings } from './Settings';
+import { saveSettings, useAppSettings, useShortcutRecorder } from './settingsStore';
 
 /** [이름, 조합, 바꿀 수 있는 앱 단축키면 그 id] */
 type Row = [string, string, ShortcutId?];
@@ -48,24 +48,7 @@ export function ShortcutsPanel({ onClose, onCustomize }: { onClose(): void; onCu
   const [menu, setMenu] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const clash = new Set(conflicts(effectiveShortcuts(settings.keys)));
-  useEffect(() => {
-    if (!recording) return;
-    const onKey = (e: KeyboardEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-      if (e.key === 'Escape') return setRecording(null);
-      if (e.key === 'Backspace' || e.key === 'Delete') {
-        void saveSettings((c) => ({ ...c, keys: { ...c.keys, [recording]: '' } }));
-        return setRecording(null);
-      }
-      const combo = comboFromEvent(e, isMac);
-      if (!combo) return;
-      void saveSettings((c) => ({ ...c, keys: { ...c.keys, [recording]: combo } }));
-      setRecording(null);
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [recording]);
+  useShortcutRecorder(recording, setRecording);
   useEffect(() => {
     if (!menu) return;
     const out = (e: MouseEvent) => !menuRef.current?.contains(e.target as Node) && setMenu(false);

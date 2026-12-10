@@ -23,7 +23,7 @@ from fastapi.responses import StreamingResponse
 
 from . import comments, db
 from .deps import User, client_ip, conn, current_user, lenient_user
-from .sharing import LINK_GONE, access, is_active, note_row
+from .sharing import LINK_GONE, access
 from .sync import check_guid
 
 router = APIRouter(prefix="/api")
@@ -113,11 +113,24 @@ async def sync_events(request: Request, user: User = Depends(current_user)):
     return StreamingResponse(stream(request, c, read, still, key=f"u:{user.id}"), media_type="text/event-stream", headers=HEADERS)
 
 
-def _note_state(c: sqlite3.Connection, owner: str, guid: str) -> dict | None:
-    row = note_row(c, owner, guid)
+def _note_state(c: sqlite3.Connection, owner: str, guid: str, memo: dict | None = None) -> dict | None:
+    # 1초마다 부르므로 노트 본문(수 MB일 수 있음)은 풀지 않는다: USN만 읽고, USN이 바뀌었을 때만 휴지통 여부를 다시 본다
+    row = c.execute("select usn from sync_entities where user_id = ? and kind = 'note' and guid = ?", (owner, guid)).fetchone()
     if row is None:
         return None
-    return {"usn": row["usn"], "active": is_active(json.loads(row["data"])), "comments": comments.state(c, owner, guid)}
+    usn = row[0]
+    if memo is None or memo.get("usn") != usn:
+        r = c.execute(
+            "select json_type(data, '$.active') is not 'false' from sync_entities where user_id = ? and kind = 'note' and guid = ?", (owner, guid)
+        ).fetchone()
+        if r is None:
+            return None
+        active = bool(r[0])
+        if memo is not None:
+            memo.update(usn=usn, active=active)
+    else:
+        active = memo["active"]
+    return {"usn": usn, "active": active, "comments": comments.state(c, owner, guid)}
 
 
 @router.get("/notes/{owner}/{guid}/events")
@@ -127,8 +140,9 @@ async def shared_events(owner: str, guid: str, request: Request, user: User = De
         raise HTTPException(403, "이 노트를 열 권한이 없습니다.")
     _check_room(f"u:{user.id}")
     c = own_conn(request)
+    memo: dict = {}
     return StreamingResponse(
-        stream(request, c, lambda: _note_state(c, owner, guid), lambda: access(c, owner, guid, user) is not None, key=f"u:{user.id}"),
+        stream(request, c, lambda: _note_state(c, owner, guid, memo), lambda: access(c, owner, guid, user) is not None, key=f"u:{user.id}"),
         media_type="text/event-stream",
         headers=HEADERS,
     )
@@ -147,4 +161,5 @@ async def public_events(token: str, request: Request, user: User | None = Depend
     def still():
         return c.execute("select 1 from note_links where token = ?", (token,)).fetchone() is not None
 
-    return StreamingResponse(stream(request, c, lambda: _note_state(c, owner, guid), still, key=key), media_type="text/event-stream", headers=HEADERS)
+    memo: dict = {}
+    return StreamingResponse(stream(request, c, lambda: _note_state(c, owner, guid, memo), still, key=key), media_type="text/event-stream", headers=HEADERS)

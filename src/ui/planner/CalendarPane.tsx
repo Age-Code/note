@@ -11,6 +11,7 @@ import { CalendarConnect } from './CalendarConnect';
 import { db } from '../../db/db';
 import type { CalEvent, Task } from '../../core/types';
 import { addDays, occurrences, startOfDay, timeLabel, type Occurrence } from '../../core/tasks';
+import { mondayOf, monthGrid } from './calendarGrid';
 import { usePlanner } from './Planner';
 import { TaskCheck } from './TaskRow';
 import { Menu } from '../Menu';
@@ -24,19 +25,7 @@ const WEEK = ['월', '화', '수', '목', '금', '토', '일'];
 const HOUR_PX = 80;
 const DAY = 86_400_000;
 
-/** 그 주 월요일 0시 */
-export function mondayOf(t: number): number {
-  const d = new Date(startOfDay(t));
-  const back = (d.getDay() + 6) % 7;
-  return addDays(d.getTime(), -back);
-}
-/** 월 보기 격자: 1일이 든 주 월요일부터 6주 */
-export function monthGrid(t: number): number[] {
-  const d = new Date(t);
-  const first = new Date(d.getFullYear(), d.getMonth(), 1).getTime();
-  const start = mondayOf(first);
-  return Array.from({ length: 42 }, (_, i) => addDays(start, i));
-}
+export { mondayOf, monthGrid } from './calendarGrid';
 
 type Item =
   | { kind: 'event'; key: string; occ: Occurrence; allDay: boolean; start: number; end: number }

@@ -16,6 +16,7 @@ import sqlite3
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import Response
 from pydantic import BaseModel
 
 from . import db, history
@@ -35,6 +36,12 @@ MAX_PEOPLE = 100
 
 NO_ACCESS = "이 노트를 열 권한이 없습니다."
 NO_PERMISSION = "이 작업을 할 권한이 없습니다."
+
+
+def raw_json(obj: Any) -> Response:
+    """큰 노트를 돌려줄 때: FastAPI의 jsonable_encoder(본문 노드를 하나하나 훑어 json.dumps보다 몇 배 느림)를 건너뛴다.
+    obj는 이미 JSON으로 읽은 값(dict·list·str·숫자)만 담아야 한다."""
+    return Response(json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode(), media_type="application/json")
 
 
 def note_row(c: sqlite3.Connection, owner: str, guid: str) -> sqlite3.Row | None:
@@ -63,7 +70,13 @@ def space_permission(c: sqlite3.Connection, owner: str, nb: str | None, user: Us
 
 def access(c: sqlite3.Connection, owner: str, guid: str, user: User | None) -> str | None:
     """이 사용자의 권한: owner / full / modify / read / None"""
-    if user is None or note_row(c, owner, guid) is None:
+    if user is None:
+        return None
+    # 노트 전체(수 MB일 수 있음)를 파이썬에서 풀지 않고 노트북 번호만 꺼낸다
+    row = c.execute(
+        "select json_extract(data, '$.notebookGuid') from sync_entities where user_id = ? and kind = 'note' and guid = ?", (owner, guid)
+    ).fetchone()
+    if row is None:
         return None
     if owner == user.id:
         return "owner"
@@ -72,7 +85,7 @@ def access(c: sqlite3.Connection, owner: str, guid: str, user: User | None) -> s
     r = c.execute("select permission from note_shares where owner_id = ? and note_guid = ? and email = ?", (owner, guid, user.confirmed_email)).fetchone()
     best = r["permission"] if r else None
     # 노트가 든 노트북을 공유받았으면 그 권한도 (둘 중 큰 것)
-    nb = json.loads(note_row(c, owner, guid)["data"]).get("notebookGuid")
+    nb = row[0] if isinstance(row[0], str) else None
     if nb:
         n = c.execute(
             "select permission from notebook_shares where owner_id = ? and notebook_guid = ? and email = ?", (owner, nb, user.confirmed_email)
@@ -96,6 +109,15 @@ def require(c: sqlite3.Connection, owner: str, guid: str, user: User, need: tupl
 
 def owner_email(c: sqlite3.Connection, owner: str) -> str:
     return c.execute("select email from users where id = ?", (owner,)).fetchone()["email"]
+
+
+# 노트 목록용 요약 열 (e = sync_entities). active는 false일 때만 0 (없거나 true면 1)
+NOTE_SUMMARY = (
+    "json_extract(e.data, '$.title') as title, json_extract(e.data, '$.updated') as updated, "
+    "substr(coalesce(json_extract(e.data, '$.contentText'), ''), 1, 200) as snippet, "
+    "(json_type(e.data, '$.active') is not 'false') as active, "
+    "json_extract(e.data, '$.attributes.lastEditedBy') as edited_by"
+)
 
 
 def is_active(d: dict[str, Any]) -> bool:
@@ -130,7 +152,11 @@ def apply_patch(c: sqlite3.Connection, s: Settings, owner: str, guid: str, patch
         raise HTTPException(422, "본문이 올바르지 않습니다.")
     if "resources" in clean and not isinstance(clean["resources"], list):
         raise HTTPException(422, "첨부 목록이 올바르지 않습니다.")
-    if len(json.dumps(clean, ensure_ascii=False).encode()) > MAX_ENTITY_BYTES:
+    try:
+        size = len(db.dumps(clean).encode())
+    except ValueError:
+        raise HTTPException(422, "숫자가 아닌 값(NaN·Infinity)은 저장할 수 없습니다.") from None
+    if size > MAX_ENTITY_BYTES:
         raise HTTPException(413, "노트가 너무 큽니다.")
     cur = note_row(c, owner, guid)
     if cur is None:
@@ -147,7 +173,7 @@ def apply_patch(c: sqlite3.Connection, s: Settings, owner: str, guid: str, patch
     d["attributes"] = {**(d.get("attributes") or {}), "lastEditedBy": editor}
     c.execute(
         "update sync_entities set usn = ?, data = ? where user_id = ? and kind = 'note' and guid = ?",
-        (n, json.dumps(d, ensure_ascii=False, separators=(",", ":")), owner, guid),
+        (n, db.dumps(d), owner, guid),
     )
     return {"ok": True, "usn": n}
 
@@ -262,9 +288,10 @@ def shared_with_me(user: User = Depends(current_user), c: sqlite3.Connection = D
     em = user.confirmed_email
     if em is None:
         return []
+    # 목록에 필요한 값만 SQLite에서 꺼낸다 (노트 본문 전체를 파이썬 dict로 풀지 않음)
     rows = c.execute(
-        """
-        select s.owner_id, u.email as owner_email, s.note_guid, s.permission, e.data
+        f"""
+        select s.owner_id, u.email as owner_email, s.note_guid, s.permission, {NOTE_SUMMARY}
           from note_shares s
           join sync_entities e on e.user_id = s.owner_id and e.kind = 'note' and e.guid = s.note_guid
           join users u on u.id = s.owner_id
@@ -274,12 +301,11 @@ def shared_with_me(user: User = Depends(current_user), c: sqlite3.Connection = D
     ).fetchall()
     out = []
     for r in rows:
-        d = json.loads(r["data"])
-        if not is_active(d):
+        if r["active"] == 0:
             continue
         out.append({
             "owner": r["owner_id"], "ownerEmail": r["owner_email"], "guid": r["note_guid"], "permission": r["permission"],
-            "title": d.get("title"), "updated": d.get("updated"), "snippet": (d.get("contentText") or "")[:200],
+            "title": r["title"], "updated": r["updated"], "snippet": r["snippet"] or "",
         })
     out.sort(key=lambda x: x["updated"] or 0, reverse=True)
     return out
@@ -291,7 +317,7 @@ def shared_get(owner: str, guid: str, user: User = Depends(current_user), c: sql
     with db.read(c):
         a = require(c, owner, guid, user, ("owner", "full", "modify", "read"))
         row = note_row(c, owner, guid)
-        return {"permission": a, "ownerEmail": owner_email(c, owner), "note": public_view(row["data"], row["usn"])}
+        return raw_json({"permission": a, "ownerEmail": owner_email(c, owner), "note": public_view(row["data"], row["usn"])})
 
 
 class SaveIn(BaseModel):
@@ -329,7 +355,7 @@ def public_get(token: str, c: sqlite3.Connection = Depends(conn)):
             raise HTTPException(404, LINK_GONE)
         view = public_view(row["data"], row["usn"])
     view.pop("lastEditedBy")  # 링크 방문자에게는 함께 고친 사람의 이메일을 보이지 않는다
-    return {"permission": link["permission"], "note": view}
+    return raw_json({"permission": link["permission"], "note": view})
 
 
 @router.put("/public/{token}")

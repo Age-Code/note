@@ -38,6 +38,7 @@ const EDIT_DELAY = 2000;
 const POLL = 30_000;
 const SLOW_POLL = 5 * 60_000;
 const MAX_BACKOFF = 5 * 60_000;
+const GC_EVERY = 60 * 60_000;
 
 export class SyncController {
   status: SyncStatus = { phase: 'idle', lastSync: null, pending: 0, error: null, lastReport: null };
@@ -49,6 +50,7 @@ export class SyncController {
   private failures = 0;
   private stopped = true;
   private cleanups: (() => void)[] = [];
+  private lastGc = 0;
 
   /** 실시간 알림 연결 중인지 */
   live = false;
@@ -170,7 +172,11 @@ export class SyncController {
         const report = await runSync(dexieSyncStore(this.d), this.server);
         // 받는 동안 새로 들어온 노트에 든 파일(이 기기에서 넣었던 것)도 올린다
         if (this.files) await uploadPendingFiles(this.files, this.d);
-        await gcLocalFiles(this.d).catch(() => 0);
+        // 안 쓰는 첨부 정리는 모든 노트 본문을 훑는다(노트가 많으면 무거움). 한 시간 지나야 지울 수 있으니 한 시간에 한 번만
+        if (Date.now() - this.lastGc >= GC_EVERY) {
+          this.lastGc = Date.now();
+          await gcLocalFiles(this.d).catch(() => 0);
+        }
         this.failures = 0;
         this.set({ phase: 'idle', lastSync: Date.now(), error: null, lastReport: report, pending: await pendingChanges(this.d) });
       } catch (e) {

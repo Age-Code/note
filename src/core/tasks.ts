@@ -34,13 +34,6 @@ export const PRIORITY_LABEL: Record<Priority, string> = { high: '높음', medium
 export const PRIORITY_RANK: Record<Priority, number> = { high: 0, medium: 1, low: 2 };
 
 export const REPEAT_LABEL: Record<Repeat['freq'], string> = { daily: '매일', weekly: '매주', monthly: '매월', yearly: '매년' };
-export function repeatLabel(r: Repeat | null): string {
-  if (!r) return '반복 안 함';
-  if (r.interval <= 1) return REPEAT_LABEL[r.freq];
-  const unit = { daily: '일', weekly: '주', monthly: '개월', yearly: '년' }[r.freq];
-  return `${r.interval}${unit}마다`;
-}
-
 function cleanReminders(list: number[] | undefined): number[] {
   const out = [...new Set((list ?? []).filter((m) => Number.isFinite(m) && m >= 0).map((m) => Math.round(m)))].sort((a, b) => a - b);
   if (out.length > REMINDERS_MAX) throw new ValidationError(`알림은 ${REMINDERS_MAX}개까지입니다.`);
@@ -226,10 +219,6 @@ export function dueBucket(t: Task, now = Date.now()): DueBucket {
   if (t.due < addDays(today, 2)) return 'tomorrow';
   if (t.due < addDays(today, 8)) return 'week';
   return 'later';
-}
-
-export function isOverdue(t: Task, now = Date.now()) {
-  return dueBucket(t, now) === 'overdue';
 }
 
 /** 기본 정렬: 미완료 먼저 → 마감 빠른 순(없으면 뒤) → 플래그 → 우선순위 → 만든 순 */

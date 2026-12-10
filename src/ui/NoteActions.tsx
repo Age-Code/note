@@ -7,7 +7,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { createPortal } from 'react-dom';
 import { ChevronDown, ChevronRight, Minus, MoreHorizontal, Plus, Search, Settings2, Trash2, Type, ALargeSmall, Palette } from 'lucide-react';
 import { FONTS } from './formatKit';
-import { saveSettings, useAppSettings } from './Settings';
+import { saveSettings, useAppSettings } from './settingsStore';
 import { DEFAULT_SETTINGS } from '../core/settings';
 
 export interface NoteAction {

@@ -22,7 +22,7 @@ import { useDialogs, useSafe } from './dialogs';
 import { useAi } from './ai/AiContext';
 import { AiSearchCard } from './ai/AiSearchCard';
 import { SemanticSearchCard } from './SemanticNotes';
-import { useAppSettings } from './Settings';
+import { useAppSettings } from './settingsStore';
 import { OrganizeDialog } from './ai/OrganizeDialog';
 import { relTime, type ListMode, type SortKey, type View } from './view';
 

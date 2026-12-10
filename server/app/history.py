@@ -24,15 +24,16 @@ def record(c: sqlite3.Connection, s: Settings, user_id: str, guid: str, old_data
     """쓰기 트랜잭션 안에서, 노트를 덮어쓰기 직전에 부른다. 남겼으면 True."""
     if s.version_keep <= 0:
         return False
+    # 간격 안이면 남기지 않으므로 옛 노트(수 MB일 수 있음)를 풀기 전에 먼저 본다 (자동 저장마다 도는 길)
+    now = now_ms()
+    last = c.execute("select max(saved_at) from note_versions where user_id = ? and note_guid = ?", (user_id, guid)).fetchone()[0]
+    if last is not None and now - last < s.version_minutes * 60_000:
+        return False
     old = json.loads(old_data)
     if old.get("title") == new.get("title") and old.get("content") == new.get("content"):
         return False
     if _blank(old):
         return False  # 막 만든 빈 노트는 남길 것이 없다
-    now = now_ms()
-    last = c.execute("select max(saved_at) from note_versions where user_id = ? and note_guid = ?", (user_id, guid)).fetchone()[0]
-    if last is not None and now - last < s.version_minutes * 60_000:
-        return False
     c.execute(
         "insert into note_versions (user_id, note_guid, usn, saved_at, updated, title, content_length, data) values (?, ?, ?, ?, ?, ?, ?, ?)",
         (user_id, guid, old_usn, now, old.get("updated"), old.get("title") or "", int(old.get("contentLength") or 0), old_data),

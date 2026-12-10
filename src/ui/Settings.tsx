@@ -8,13 +8,12 @@ import { Bell, CalendarDays, CalendarSync, CircleCheck, Clock, Download, Eye, Ey
 import { DailySettingsBody } from './home/HomePane';
 import { exportNotesToEnex, importEnex } from '../db/enexIO';
 import { useDialogs, useSafe } from './dialogs';
-import { addMemory, AI_LABELS, appSettings, DEFAULT_SETTINGS, EDITOR_LABELS, TASK_REMINDER_CHOICES, upsertPrompt, type AppSettings } from '../core/settings';
+import { addMemory, AI_LABELS, DEFAULT_SETTINGS, EDITOR_LABELS, TASK_REMINDER_CHOICES, upsertPrompt, type AppSettings } from '../core/settings';
 import { FONTS, FONT_SIZES } from './formatKit';
 import { ConnectTab } from './ConnectTab';
 import { AiKeySection } from './ai/AiKeySection';
-import { APP_SHORTCUTS, comboFromEvent, conflicts, EDITOR_SHORTCUTS, effectiveShortcuts, showCombo, type ShortcutId } from '../core/shortcuts';
+import { APP_SHORTCUTS, conflicts, EDITOR_SHORTCUTS, effectiveShortcuts, showCombo, type ShortcutId } from '../core/shortcuts';
 import { LATEST_RELEASE, RELEASES } from '../core/whatsNew';
-import { PREF_GUIDS } from '../core/templates';
 import { db } from '../db/db';
 import { repo } from '../db/repo';
 import { isDesktop, isMac } from '../desktop/platform';
@@ -27,6 +26,7 @@ import { TwoFactorDialog } from './TwoFactor';
 import { AppLockDialog } from './AppLock';
 import { CalendarConnect } from './planner/CalendarConnect';
 import { sendPasswordReset, authMessage } from '../db/auth';
+import { useAppSettings, saveSettings, useShortcutRecorder, type SettingsTab as Tab } from './settingsStore';
 
 /** 단축키를 키 하나씩 작은 상자로 (Evernote 단축키 목록처럼) */
 function Keys({ combo }: { combo: string }) {
@@ -139,18 +139,6 @@ function PasswordReset({ email }: { email: string }) {
   );
 }
 
-export function useAppSettings(): AppSettings {
-  const pref = useLiveQuery(() => db.prefs.get(PREF_GUIDS.settings), []);
-  return appSettings(pref?.value);
-}
-
-export async function saveSettings(patch: (cur: AppSettings) => AppSettings) {
-  const cur = appSettings((await db.prefs.get(PREF_GUIDS.settings))?.value);
-  await repo.setPref('settings', patch(cur));
-}
-
-export type SettingsTab = Tab;
-type Tab = 'folders' | 'app' | 'templates' | 'calendar' | 'sidebar' | 'editor' | 'notebooks' | 'tasks' | 'security' | 'import' | 'ai' | 'personal' | 'keys' | 'connect' | 'news';
 type Cat = 'prefs' | 'import' | 'folders' | 'ai' | 'security' | 'keys' | 'connect' | 'news';
 
 /** Evernote 설정 창 구성: 왼쪽 분류 → (하위 탭이 있으면) 가운데 탭 → 오른쪽 내용 */
@@ -249,25 +237,7 @@ export function SettingsDialog({ onClose, initial = 'app', appearance, email }: 
     return () => window.removeEventListener('keydown', onEsc);
   }, [recording, picking, sub, onClose]);
 
-  // 단축키 바꾸기: 누른 조합을 받는다 (Esc 취소, Backspace 끔)
-  useEffect(() => {
-    if (!recording) return;
-    const onKey = (e: KeyboardEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-      if (e.key === 'Escape') return setRecording(null);
-      if (e.key === 'Backspace' || e.key === 'Delete') {
-        void saveSettings((c) => ({ ...c, keys: { ...c.keys, [recording]: '' } }));
-        return setRecording(null);
-      }
-      const combo = comboFromEvent(e, isMac);
-      if (!combo) return;
-      void saveSettings((c) => ({ ...c, keys: { ...c.keys, [recording]: combo } }));
-      setRecording(null);
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [recording]);
+  useShortcutRecorder(recording, setRecording);
 
   const hits = q.trim() ? SEARCH_INDEX.filter(([w]) => w.toLowerCase().includes(q.trim().toLowerCase())) : [];
   const tabLabel = (t: Tab) => catOf(t).tabs.find(([id]) => id === t)![1];

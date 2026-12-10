@@ -169,11 +169,6 @@ export async function signOut() {
 }
 
 /** 서버 연결을 끊고 이 기기에서만 쓰기로 (로그인 중이면 먼저 로그아웃해야 함) */
-export function disconnectServer() {
-  store.setSetting('serverUrl', null);
-  store.setSetting('mode', 'local');
-}
-
 // ── 첨부 파일 ───────────────────────────────────────
 const authHeaders = (): Record<string, string> => {
   const t = getSession()?.token;

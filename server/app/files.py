@@ -14,7 +14,6 @@ GET|PUT /api/public/{token}/files/{hash}         링크로 연 노트의 첨부
 from __future__ import annotations
 
 import hashlib
-import json
 import logging
 import os
 import re
@@ -23,6 +22,7 @@ import sqlite3
 import tempfile
 from pathlib import Path
 
+from fastapi.concurrency import run_in_threadpool
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
@@ -31,7 +31,7 @@ from . import db, history
 from .config import Settings
 from .deps import User, conn, current_user, lenient_user, settings
 from .security import now_ms
-from .sharing import LINK_GONE, is_active, limit_public_write, note_row, require
+from .sharing import LINK_GONE, limit_public_write, note_row, require
 from .sync import check_guid
 
 log = logging.getLogger("note.files")
@@ -89,18 +89,23 @@ async def store(request: Request, s: Settings, c: sqlite3.Connection, user_id: s
                 f.write(chunk)
         if md5.hexdigest() != h:
             raise HTTPException(422, "파일 내용이 해시와 맞지 않습니다. 다시 올려 주세요.")
-        if s.user_quota_mb:
-            used = c.execute("select coalesce(sum(size), 0) from files where user_id = ? and hash <> ?", (user_id, h)).fetchone()[0]
-            if used + size > s.user_quota_mb * 1024 * 1024:
-                raise HTTPException(507, f"저장 공간({s.user_quota_mb} MB)을 다 썼습니다. 필요 없는 첨부가 든 노트를 영구 삭제하세요.")
-        os.replace(tmp, dest)
-        tmp = ""
         mime = clean_mime(request.headers.get("content-type"))
-        with db.write(c):
-            c.execute(
-                "insert into files (user_id, hash, size, mime, created_at) values (?, ?, ?, ?, ?) on conflict (user_id, hash) do nothing",
-                (user_id, h, size, mime, now_ms()),
-            )
+
+        def save() -> None:
+            # DB(쓰기 잠금을 기다릴 수 있음)·파일 옮기기는 이벤트 루프 밖에서
+            if s.user_quota_mb:
+                used = c.execute("select coalesce(sum(size), 0) from files where user_id = ? and hash <> ?", (user_id, h)).fetchone()[0]
+                if used + size > s.user_quota_mb * 1024 * 1024:
+                    raise HTTPException(507, f"저장 공간({s.user_quota_mb} MB)을 다 썼습니다. 필요 없는 첨부가 든 노트를 영구 삭제하세요.")
+            os.replace(tmp, dest)
+            with db.write(c):
+                c.execute(
+                    "insert into files (user_id, hash, size, mime, created_at) values (?, ?, ?, ?, ?) on conflict (user_id, hash) do nothing",
+                    (user_id, h, size, mime, now_ms()),
+                )
+
+        await run_in_threadpool(save)
+        tmp = ""
     finally:
         if tmp:
             Path(tmp).unlink(missing_ok=True)
@@ -213,8 +218,11 @@ async def shared_upload(owner: str, guid: str, h: str, request: Request, user: U
 
 def link_of(c: sqlite3.Connection, token: str) -> sqlite3.Row:
     link = c.execute("select owner_id, note_guid, permission from note_links where token = ?", (token,)).fetchone()
-    row = link and note_row(c, link["owner_id"], link["note_guid"])
-    if not row or not is_active(json.loads(row["data"])):
+    row = link and c.execute(
+        "select json_type(data, '$.active') is not 'false' from sync_entities where user_id = ? and kind = 'note' and guid = ?",
+        (link["owner_id"], link["note_guid"]),
+    ).fetchone()
+    if not row or not row[0]:
         raise HTTPException(404, LINK_GONE)
     return link
 

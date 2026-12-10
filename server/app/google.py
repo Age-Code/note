@@ -25,6 +25,7 @@ import urllib.parse
 import urllib.request
 import uuid
 
+from fastapi.concurrency import run_in_threadpool
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel
@@ -303,11 +304,16 @@ async def approve(request: Request, c: sqlite3.Connection = Depends(conn)):
     # python-multipart 없이 읽도록 폼 본문을 직접 푼다 (값은 ticket 하나)
     raw = (await request.body())[:2048].decode("ascii", "ignore")
     ticket = urllib.parse.parse_qs(raw).get("ticket", [""])[0]
-    with db.write(c):
-        n = c.execute(
-            "update oauth_grants set status = 'approved', ticket_hash = null where ticket_hash = ? and status = 'pending' and expires_at >= ?",
-            (token_hash(ticket), now_ms()),
-        ).rowcount if ticket else 0
+
+    def use() -> int:
+        with db.write(c):
+            return c.execute(
+                "update oauth_grants set status = 'approved', ticket_hash = null where ticket_hash = ? and status = 'pending' and expires_at >= ?",
+                (token_hash(ticket), now_ms()),
+            ).rowcount
+
+    # DB 쓰기(다른 쓰기를 기다릴 수 있음)는 이벤트 루프 밖에서: 기다리는 동안 서버 전체가 멈추지 않게
+    n = await run_in_threadpool(use) if ticket else 0
     if not n:
         return _page("로그인 시간이 지났습니다", "<p>앱에서 다시 Google 로그인을 눌러 주세요.</p>", 400)
     return _page("로그인했습니다", "<p>이제 note 앱으로 돌아가세요. 이 창은 닫아도 됩니다.</p>")

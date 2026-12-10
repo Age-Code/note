@@ -16,7 +16,5 @@ export function relDate(t: number, now = Date.now()): string {
   return `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}.`;
 }
 
-export const countLabel = (n: number, unit = '노트') => `${unit} ${n.toLocaleString('ko-KR')}개`;
-
 /** 노트 기록 버전 시각: 2026년 12월 8일 오후 03:20 */
 export const versionWhen = (ms: number) => new Date(ms).toLocaleString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' });

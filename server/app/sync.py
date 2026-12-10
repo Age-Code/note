@@ -13,6 +13,7 @@ import uuid
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import Response
 from pydantic import BaseModel
 
 from . import db, history
@@ -56,6 +57,16 @@ def with_usn(data: str, usn: int) -> dict[str, Any]:
     return d
 
 
+def _entity_json(data: str, usn: int) -> str:
+    """with_usn과 같은 결과를 JSON 글로 (풀지 않고 끝에 usn·dirty를 붙인다)"""
+    t = data.rstrip()
+    if not t.endswith("}") or not t.startswith("{"):
+        return json.dumps(with_usn(data, usn), ensure_ascii=False)
+    body = t[:-1].rstrip()
+    sep = "" if body.endswith("{") else ","
+    return f'{body}{sep}"usn":{int(usn)},"dirty":false}}'
+
+
 def delete_shares(c: sqlite3.Connection, owner_id: str, guid: str) -> None:
     c.execute("delete from note_shares where owner_id = ? and note_guid = ?", (owner_id, guid))
     c.execute("delete from note_links where owner_id = ? and note_guid = ?", (owner_id, guid))
@@ -88,14 +99,14 @@ def chunk(afterUsn: int = 0, maxEntries: int = 100, kinds: str | None = None, us
             """,
             (user.id, afterUsn, *wanted, user.id, afterUsn, *wanted, lim),
         ).fetchall()
-    items = [{"kind": r["kind"], "entity": with_usn(r["data"], r["usn"])} for r in rows if r["data"] is not None]
-    expunged = [{"kind": r["kind"], "guid": r["guid"], "usn": r["usn"]} for r in rows if r["data"] is None]
-    return {
-        "chunkHighUSN": rows[-1]["usn"] if rows else afterUsn,
-        "updateCount": total["update_count"] if total else 0,
-        "items": items,
-        "expunged": expunged,
-    }
+    # 저장된 JSON 글을 풀었다 다시 만들지 않고 그대로 이어 붙인다 (한 번에 수 MB라 라즈베리파이에서 가장 무거운 요청이었다).
+    # usn·dirty는 끝에 덧붙인다: 저장본에는 없고(upload가 뺌), 혹시 있어도 JSON은 뒤의 값이 이긴다.
+    items = ['{"kind":"%s","entity":%s}' % (r["kind"], _entity_json(r["data"], r["usn"])) for r in rows if r["data"] is not None]
+    expunged = [json.dumps({"kind": r["kind"], "guid": r["guid"], "usn": r["usn"]}) for r in rows if r["data"] is None]
+    body = '{"chunkHighUSN":%d,"updateCount":%d,"items":[%s],"expunged":[%s]}' % (
+        rows[-1]["usn"] if rows else afterUsn, total["update_count"] if total else 0, ",".join(items), ",".join(expunged)
+    )
+    return Response(body.encode(), media_type="application/json")
 
 
 class UploadIn(BaseModel):
@@ -111,7 +122,10 @@ def upload(kind: str, guid: str, body: UploadIn, user: User = Depends(current_us
     if str(entity.get("guid", "")).lower() != guid:
         raise HTTPException(422, "주소의 guid와 내용의 guid가 다릅니다.")
     entity["guid"] = guid
-    data = json.dumps(entity, ensure_ascii=False, separators=(",", ":"))
+    try:
+        data = db.dumps(entity)
+    except ValueError:
+        raise HTTPException(422, "숫자가 아닌 값(NaN·Infinity)은 저장할 수 없습니다.") from None
     if len(data.encode()) > MAX_ENTITY_BYTES:
         raise HTTPException(413, "노트가 너무 큽니다.")
     with db.write(c):

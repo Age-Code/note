@@ -5,7 +5,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AiTextIndex, type AiStatus, type AiText } from '../../core/ai';
 import { aiApi, getSession, onSession } from '../../db/server';
-import { useAppSettings } from '../Settings';
+import { useAppSettings } from '../settingsStore';
 import type { AppSettings } from '../../core/settings';
 
 interface AiCtx {

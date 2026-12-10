@@ -17,7 +17,7 @@ import { repo } from '../db/repo';
 import type { Note } from '../core/types';
 import { useDialogs, useSafe } from './dialogs';
 import { RelatedNotes } from './SemanticNotes';
-import { useAppSettings } from './Settings';
+import { useAppSettings } from './settingsStore';
 import { PeerAvatars, usePresence } from './presence';
 import { headingsOf, type Heading as TocHeading } from './editorKit';
 import { linkPreviewApi } from '../db/server';

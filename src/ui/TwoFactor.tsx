@@ -3,7 +3,6 @@
  * 인증 앱(Google Authenticator, 1Password, iPhone 암호 등)에 QR을 찍거나 키를 넣고, 앱이 보여 주는 6자리 코드를 쓴다.
  */
 import { useEffect, useState } from 'react';
-import QRCode from 'qrcode';
 import { Copy, Download, Loader2, ShieldCheck, X } from 'lucide-react';
 import { authMessage, setTwoFactorAsker, twoFactorApi } from '../db/auth';
 import type { Session } from '../db/server';
@@ -97,6 +96,7 @@ export function TwoFactorDialog({ email, onClose }: { email: string; onClose(): 
   };
   const start = () => run(async () => {
     const s = await twoFactorApi.setup();
+    const QRCode = (await import('qrcode')).default; // QR 만들기(21KB)는 2단계 인증을 켤 때만 받는다
     const qr = await QRCode.toDataURL(s.uri, { margin: 1, width: 220, errorCorrectionLevel: 'M' });
     setSetup({ ...s, qr });
     setCode('');
