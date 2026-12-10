@@ -168,6 +168,13 @@ def write_note(title: str, lines: list[str]) -> None:
 sh('settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0')
 sh('ime enable com.android.adbkeyboard/.AdbIME')
 sh('ime set com.android.adbkeyboard/.AdbIME')
+# 입력기가 실제로 바뀔 때까지 기다린다(안 바뀐 채 시작하면 글자가 안 들어가 뒤 단계가 다 빈 화면이 됨)
+for _ in range(20):
+    if 'adbkeyboard' in sh('settings get secure default_input_method'):
+        break
+    sh('ime set com.android.adbkeyboard/.AdbIME')
+    time.sleep(1)
+time.sleep(2)
 sh('cmd uimode night no')
 
 
