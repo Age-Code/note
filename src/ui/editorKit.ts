@@ -16,6 +16,7 @@ import 'katex/dist/katex.min.css';
 import { Mermaid } from './diagram';
 import { TableTools } from './tableTools';
 import { extraExtensions, type ExtraOptions } from './editorExtras';
+import { NoteTask, type NoteTaskOptions } from './noteTaskNode';
 
 export interface NoteRef {
   guid: string;
@@ -29,7 +30,7 @@ export interface Person {
   hint?: string;
 }
 
-export interface RichOptions extends ExtraOptions {
+export interface RichOptions extends ExtraOptions, NoteTaskOptions {
   /** [[ 뒤에 쓴 글로 노트 찾기 */
   findNotes?(query: string): Promise<NoteRef[]> | NoteRef[];
   /** 노트 링크를 눌렀을 때 */
@@ -649,6 +650,7 @@ export function richExtensions(rich: RichOptions = {}) {
     Callout,
     Toc,
     Encrypted,
+    NoteTask.configure({ renderTask: rich.renderTask, openTask: rich.openTask, toggleTask: rich.toggleTask }),
     Mermaid,
     TableTools,
     ...formatExtensions(),

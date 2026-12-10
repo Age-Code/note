@@ -58,6 +58,8 @@ function block(n: PMNode, indent = ''): string {
     }
     case 'toc':
       return '';
+    case 'noteTask':
+      return `- [ ] ${String(n.attrs?.title || '제목 없는 작업')}`;
     case 'encrypted':
       return '🔒 (암호화된 글 — note 앱에서 풀 수 있습니다)';
     case 'callout':
@@ -69,7 +71,8 @@ function block(n: PMNode, indent = ''): string {
     case 'image': {
       const name = String(n.attrs?.fileName ?? n.attrs?.alt ?? '이미지');
       const src = typeof n.attrs?.src === 'string' ? n.attrs.src : name;
-      return `${indent}![${name}](${encodeURI(src)})`;
+      const cap = n.attrs?.caption ? `\n${indent}*${String(n.attrs.caption).replace(/[*_]/g, '\\$&')}*` : '';
+      return `${indent}![${name}](${encodeURI(src)})${cap}`;
     }
     case 'attachment': {
       const name = String(n.attrs?.fileName ?? '파일');

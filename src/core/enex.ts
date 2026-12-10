@@ -526,6 +526,8 @@ function blockEnml(n: PMNode, have: Set<string>): string {
     }
     case 'toc':
       return '';
+    case 'noteTask':
+      return `<div><en-todo checked="false"/>${esc(xmlSafe(String(n.attrs?.title || '제목 없는 작업')))}</div>`;
     case 'encrypted':
       return '<div><i>[암호화된 글 — note 앱에서 풀 수 있습니다]</i></div>';
     case 'callout':
@@ -548,7 +550,8 @@ function blockEnml(n: PMNode, have: Set<string>): string {
       const hash = typeof a.hash === 'string' ? a.hash : '';
       if (hash && have.has(hash)) {
         const size = n.type === IMAGE_NODE && a.width && a.height ? ` width="${Number(a.width)}" height="${Number(a.height)}"` : '';
-        return `<div><en-media hash="${hash}" type="${esc(String(a.mime || 'application/octet-stream'))}"${size}/></div>`;
+        const cap = n.type === IMAGE_NODE && a.caption ? `<div style="text-align:center;color:#837f7e;font-size:13px;">${esc(String(a.caption))}</div>` : '';
+        return `<div><en-media hash="${hash}" type="${esc(String(a.mime || 'application/octet-stream'))}"${size}/></div>${cap}`;
       }
       if (typeof a.src === 'string' && /^https?:\/\//i.test(a.src)) return `<div><img src="${esc(a.src)}"/></div>`;
       return `<div><i>[첨부를 찾지 못함: ${esc(String(a.fileName || '파일'))}]</i></div>`;

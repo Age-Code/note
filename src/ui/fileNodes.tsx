@@ -14,6 +14,14 @@ import type { FileSource } from './fileSource';
 import { isDesktop } from '../desktop/platform';
 import { openWithDefaultApp, saveFileAs } from '../desktop/bridge';
 import { AiFileTools } from './ai/AiFileTools';
+import { ImageCrop, type CropResult } from './ImageCrop';
+
+/** 자른 그림 파일 이름: '사진.jpg' → '사진 (자름).jpg' */
+export function croppedName(name: string | null | undefined, mime: string): string {
+  const ext = mime === 'image/jpeg' ? 'jpg' : mime.split('/')[1] || 'png';
+  const base = (name || '그림').replace(/\.[a-z0-9]{1,5}$/i, '').replace(/ \(자름\)$/, '');
+  return `${base} (자름).${ext}`;
+}
 
 export interface FileNodeOptions {
   source: FileSource | null;
@@ -69,7 +77,7 @@ function SketchButton({ onClick, busy, label = '위에 그리기' }: { onClick()
 }
 
 function ImageView(props: ReactNodeViewProps) {
-  const a = props.node.attrs as { hash: string | null; src: string | null; mime: string | null; fileName: string | null; width: number | null; height: number | null; alt: string | null; align: 'left' | 'right' | null };
+  const a = props.node.attrs as { hash: string | null; src: string | null; mime: string | null; fileName: string | null; width: number | null; height: number | null; alt: string | null; align: 'left' | 'right' | null; caption: string | null };
   const ext = a.src && /^https?:\/\//i.test(a.src) ? a.src : null;
   const { url, loading } = useFileUrl(ext ? null : sourceOf(props), a.hash, a.mime ?? undefined);
   const src = ext ?? url;
@@ -123,6 +131,16 @@ function ImageView(props: ReactNodeViewProps) {
   }, [url, a.hash]);
   const editable = props.editor.isEditable;
   const setAlign = (align: 'left' | 'right' | null) => props.updateAttributes({ align });
+  const [cropping, setCropping] = useState(false);
+  const saveCrop = async (r: CropResult) => {
+    const hash = await sourceOf(props)!.add!(r.data, r.mime);
+    props.updateAttributes({ hash, mime: r.mime, size: r.data.byteLength, fileName: croppedName(a.fileName, r.mime), width: r.width, height: r.height });
+    setCropping(false);
+  };
+  // 캡션: 고칠 수 있는 노트에선 그림을 고르거나 이미 캡션이 있으면 칸이 보인다
+  const [capOpen, setCapOpen] = useState(false);
+  const caption = a.caption ?? '';
+  const showCaption = !!caption || (editable && (props.selected || capOpen));
   return (
     <NodeViewWrapper className={`sn-image ${props.selected ? 'is-selected' : ''} ${a.align ? `sn-float-${a.align}` : ''}`} data-drag-handle="">
       {src && !ext && canSketch(props) && <SketchButton onClick={() => void openSketch()} busy={opening} label="그림 위에 그리기" />}
@@ -131,8 +149,15 @@ function ImageView(props: ReactNodeViewProps) {
           <button type="button" aria-pressed={a.align === 'left'} title="왼쪽에 띄우고 글이 오른쪽으로 감싸기" onMouseDown={(e) => e.preventDefault()} onClick={() => setAlign('left')}>왼쪽</button>
           <button type="button" aria-pressed={!a.align} title="한 줄을 다 쓰기" onMouseDown={(e) => e.preventDefault()} onClick={() => setAlign(null)}>가운데</button>
           <button type="button" aria-pressed={a.align === 'right'} title="오른쪽에 띄우고 글이 왼쪽으로 감싸기" onMouseDown={(e) => e.preventDefault()} onClick={() => setAlign('right')}>오른쪽</button>
+          {src && !ext && canSketch(props) && (
+            <>
+              <span className="sn-image-sep" />
+              <button type="button" title="사진 자르기·돌리기" onMouseDown={(e) => e.preventDefault()} onClick={() => setCropping(true)}>자르기</button>
+            </>
+          )}
         </div>
       )}
+      {cropping && url && <ImageCrop url={url} mime={a.mime} title={a.fileName || '그림'} onSave={saveCrop} onClose={() => setCropping(false)} />}
       {sketch && <Annotator title={sketch.title} pages={sketch.pages} onSave={(sh) => sketch.save(sh).catch((e) => onError(`저장하지 못했습니다: ${e instanceof Error ? e.message : String(e)}`))} onClose={closeSketch} />}
       {src ? (
         <img src={src} alt={a.alt ?? a.fileName ?? ''} width={a.width ?? undefined} height={a.height ?? undefined} draggable={false} />
@@ -142,6 +167,29 @@ function ImageView(props: ReactNodeViewProps) {
           <span>{loading ? '이미지를 불러오는 중…' : '이미지를 불러오지 못했습니다 (오프라인이거나 아직 올라가지 않음)'}</span>
         </div>
       )}
+      {showCaption &&
+        (editable ? (
+          <input
+            className="sn-image-caption"
+            aria-label="그림 캡션"
+            placeholder="캡션 넣기"
+            value={caption}
+            maxLength={500}
+            onFocus={() => setCapOpen(true)}
+            onBlur={() => setCapOpen(false)}
+            onChange={(e) => props.updateAttributes({ caption: e.target.value || null })}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === 'Escape') {
+                e.preventDefault();
+                // 그림 다음 자리로 돌아가 이어 쓰기
+                const pos = props.getPos();
+                if (typeof pos === 'number') props.editor.chain().focus().setTextSelection(pos + props.node.nodeSize).run();
+              }
+            }}
+          />
+        ) : (
+          <p className="sn-image-caption">{caption}</p>
+        ))}
       {aiOn(props) && <AiFileTools props={props} hash={a.hash} mime={a.mime} />}
     </NodeViewWrapper>
   );
@@ -281,38 +329,56 @@ function AudioPlayer({ source, hash, mime }: { source: FileSource | null; hash: 
   return url ? <audio controls preload="metadata" src={url} className="sn-audio" /> : null;
 }
 
+/** <img>에서 그림 속성 읽기 (노트 첨부면 hash, 웹 그림이면 주소) */
+function imageAttrsOf(e: HTMLElement): Record<string, unknown> | false {
+  const hash = e.getAttribute('data-hash');
+  const src = e.getAttribute('src');
+  const al = e.getAttribute('data-align');
+  const align = al === 'left' || al === 'right' ? al : null;
+  if (hash && /^[0-9a-f]{32}$/.test(hash)) return { hash, mime: e.getAttribute('data-mime'), fileName: e.getAttribute('data-file-name'), align };
+  // 웹에서 복사한 그림은 주소만 둔다 (data:, blob: 주소는 버림)
+  if (src && /^https?:\/\//i.test(src)) return { src, alt: e.getAttribute('alt') };
+  return false;
+}
+
 export const ImageNode = Node.create<FileNodeOptions>({
   name: IMAGE_NODE,
   group: 'block',
   atom: true,
   draggable: true,
   addOptions: () => ({ source: null, onError: () => {}, ai: false }),
-  addAttributes: () => ({ ...ATTRS, width: { default: null }, height: { default: null }, src: { default: null }, alt: { default: null }, align: { default: null } }),
+  addAttributes: () => ({ ...ATTRS, width: { default: null }, height: { default: null }, src: { default: null }, alt: { default: null }, align: { default: null }, caption: { default: null } }),
   parseHTML: () => [
     {
-      tag: 'img',
+      // 캡션이 있는 그림: <figure data-sn-image><img …><figcaption>…</figcaption></figure>
+      tag: 'figure[data-sn-image]',
+      priority: 60,
       getAttrs: (el) => {
         const e = el as HTMLElement;
-        const hash = e.getAttribute('data-hash');
-        const src = e.getAttribute('src');
-        const al = e.getAttribute('data-align');
-        const align = al === 'left' || al === 'right' ? al : null;
-        if (hash && /^[0-9a-f]{32}$/.test(hash)) return { hash, mime: e.getAttribute('data-mime'), fileName: e.getAttribute('data-file-name'), align };
-        // 웹에서 복사한 그림은 주소만 둔다 (data:, blob: 주소는 버림)
-        if (src && /^https?:\/\//i.test(src)) return { src, alt: e.getAttribute('alt') };
-        return false;
+        const img = e.querySelector('img');
+        const attrs = img ? imageAttrsOf(img) : false;
+        if (!attrs) return false;
+        const caption = e.querySelector('figcaption')?.textContent?.trim() || null;
+        return { ...attrs, caption };
       },
     },
+    {
+      tag: 'img',
+      getAttrs: (el) => imageAttrsOf(el as HTMLElement),
+    },
   ],
-  renderHTML: ({ node, HTMLAttributes }) => [
-    'img',
-    mergeAttributes(
-      { 'data-hash': node.attrs.hash, 'data-mime': node.attrs.mime, 'data-file-name': node.attrs.fileName, alt: node.attrs.alt ?? node.attrs.fileName ?? '' },
-      node.attrs.src ? { src: node.attrs.src } : {},
-      node.attrs.align ? { 'data-align': node.attrs.align } : {},
-      { width: HTMLAttributes.width, height: HTMLAttributes.height },
-    ),
-  ],
+  renderHTML: ({ node, HTMLAttributes }) => {
+    const img = [
+      'img',
+      mergeAttributes(
+        { 'data-hash': node.attrs.hash, 'data-mime': node.attrs.mime, 'data-file-name': node.attrs.fileName, alt: node.attrs.alt ?? node.attrs.caption ?? node.attrs.fileName ?? '' },
+        node.attrs.src ? { src: node.attrs.src } : {},
+        node.attrs.align ? { 'data-align': node.attrs.align } : {},
+        { width: HTMLAttributes.width, height: HTMLAttributes.height },
+      ),
+    ] as const;
+    return node.attrs.caption ? ['figure', { 'data-sn-image': '', ...(node.attrs.align ? { 'data-align': node.attrs.align } : {}) }, img, ['figcaption', String(node.attrs.caption)]] : img;
+  },
   addNodeView() {
     return ReactNodeViewRenderer(ImageView);
   },

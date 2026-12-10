@@ -12,7 +12,7 @@ import { repo } from '../../db/repo';
 import type { CalEvent, Priority, Repeat, Task } from '../../core/types';
 import {
   addDays, dateLabel, editPatch, fromInputs, makeEvent, makeTask, normalizeEvent, normalizeTask, PRIORITY_LABEL, REMINDER_OPTIONS, REMINDERS_MAX, REPEAT_LABEL,
-  startOfDay, timeLabel, toDateInput, toTimeInput,
+  startOfDay, timeLabel, toDateInput, toTimeInput, quickRemind,
 } from '../../core/tasks';
 
 const dueLabel = (at: number, allDay: boolean) => (allDay ? dateLabel(at) : `${dateLabel(at)} ${timeLabel(at)}`);
@@ -136,6 +136,37 @@ function RepeatField({ value, onChange, disabled }: { value: Repeat | null; onCh
   );
 }
 
+/** 정해진 시각 알림 — Evernote 작업 창 'Reminder': [1시간 뒤] [4시간 뒤] [✎ 직접]. 고르면 그 시각 칩 하나와 ✕ */
+function RemindAtField({ value, onChange }: { value: number | null; onChange(v: number | null): void }) {
+  if (value != null) {
+    return (
+      <span className={`${chipCls(true)} flex items-center gap-1`}>
+        <Bell size={12} /> {dateLabel(value)} {timeLabel(value)}
+        <label className="relative ml-0.5 flex cursor-pointer items-center" title="시각 바꾸기">
+          <Pencil size={11} />
+          <input type="datetime-local" aria-label="알림 시각 바꾸기" className="absolute inset-0 cursor-pointer opacity-0 [color-scheme:inherit]"
+            value={`${toDateInput(value)}T${toTimeInput(value)}`}
+            onClick={(e) => { try { (e.currentTarget as HTMLInputElement).showPicker?.(); } catch { /* 지원 안 함 */ } }}
+            onChange={(e) => e.target.value && onChange(new Date(e.target.value).getTime())} />
+        </label>
+        <button type="button" aria-label="알림 지우기" onClick={() => onChange(null)} className="ml-0.5 rounded-full hover:text-ink"><X size={12} /></button>
+      </span>
+    );
+  }
+  return (
+    <>
+      <button type="button" className={chipCls(false)} onClick={() => onChange(quickRemind(1))}>1시간 뒤</button>
+      <button type="button" className={chipCls(false)} onClick={() => onChange(quickRemind(4))}>4시간 뒤</button>
+      <label className={`${chipCls(false)} relative flex cursor-pointer items-center gap-1`}>
+        <Pencil size={12} /> 직접
+        <input type="datetime-local" aria-label="알림 시각" className="absolute inset-0 cursor-pointer opacity-0 [color-scheme:inherit]" value=""
+          onClick={(e) => { try { (e.currentTarget as HTMLInputElement).showPicker?.(); } catch { /* 지원 안 함 */ } }}
+          onChange={(e) => e.target.value && onChange(new Date(e.target.value).getTime())} />
+      </label>
+    </>
+  );
+}
+
 function RemindersField({ value, onChange, disabled }: { value: number[]; onChange(v: number[]): void; disabled?: boolean }) {
   // Evernote처럼 칩 두 개 + '직접' — 나머지 선택지는 '직접' 목록에, 고른 것은 칩으로 보인다
   const main = [60, 1440];
@@ -243,7 +274,7 @@ function TaskForm({ initial, isNew, onClose, openNote, assign }: { initial: Task
       return true;
     });
     if (ok) {
-      if (t.reminders.length) void askNotificationPermission();
+      if (t.reminders.length || t.remindAt != null) void askNotificationPermission();
       if (changedTo && assign) void assign.notify(t.guid).then(toast, (e) => toast(e instanceof Error ? e.message : String(e)));
       onClose();
     }
@@ -338,8 +369,13 @@ function TaskForm({ initial, isNew, onClose, openNote, assign }: { initial: Task
         )}
       </Row>
       <Row icon={<Bell size={16} />} label="알림">
-        <RemindersField value={t.reminders} onChange={(reminders) => set({ reminders })} disabled={!hasDue} />
-        {!hasDue && <span className="w-full text-[12px] text-ink-3">마감일을 정하면 알림을 달 수 있습니다</span>}
+        <RemindAtField value={t.remindAt ?? null} onChange={(remindAt) => set({ remindAt })} />
+        {hasDue && (
+          <div className="flex w-full flex-wrap items-center gap-2" role="group" aria-label="마감 기준 알림">
+            <span className="text-[12px] text-ink-3">마감 기준</span>
+            <RemindersField value={t.reminders} onChange={(reminders) => set({ reminders })} />
+          </div>
+        )}
       </Row>
       {(assign || initial.assignee) && (
         <Row icon={<UserRound size={16} />} label="담당자">

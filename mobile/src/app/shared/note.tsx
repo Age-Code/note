@@ -167,7 +167,7 @@ export default function SharedNoteScreen() {
   const insert = async (fn: () => Promise<InsertNode[]>) => {
     try {
       const nodes = await fn();
-      for (const n of nodes) await uploadFileNow(n.attrs.hash, scope);
+      for (const n of nodes) if ('hash' in n.attrs) await uploadFileNow(n.attrs.hash, scope);
       if (nodes.length) editor.current?.post({ type: 'insert', nodes });
     } catch (e) {
       toast(authMessage(e));

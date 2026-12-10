@@ -34,6 +34,7 @@ import { TableBar } from './TableBar';
 import { exportNotesToEnex, saveText } from '../db/enexIO';
 import { HistoryDialog } from './HistoryDialog';
 import { NoteTasks } from './planner/NoteTasks';
+import { BodyTaskPortals, createTaskSlots } from './planner/BodyTask';
 import { ReminderButton } from './planner/ReminderButton';
 import { nextHour, usePlanner } from './planner/Planner';
 import { TemplatePicker } from './templates/TemplatePicker';
@@ -79,7 +80,7 @@ export function noteExtensions(placeholder: string | ((p: { editor: { isEmpty: b
     TaskList,
     TaskItem.configure({ nested: true }),
     Placeholder.configure({ placeholder }),
-    TableKit.configure({ table: { resizable: false } }),
+    TableKit.configure({ table: { resizable: false, renderWrapper: true } }),
     ImageNode.configure(files),
     AttachmentNode.configure(files),
     FileDrop.configure(files),
@@ -299,7 +300,26 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
   // 노트 속 작업·일정 (툴바 '작업 추가'·'일정 추가', /작업 · /일정)
   const planner = usePlanner();
   const [taskFocus, setTaskFocus] = useState(0);
-  const addTask = () => setTaskFocus((n) => n + 1);
+  // Evernote: Task 단추 = 커서가 있는 줄을 작업 줄로 (빈 줄이면 그 자리에서 제목 입력)
+  const addTask = () => {
+    const ed = editorRef.current;
+    if (!ed || !ed.isEditable) { setTaskFocus((n) => n + 1); return; }
+    void (async () => {
+      const { $from } = ed.state.selection;
+      const para = $from.parent;
+      const plain = para.isTextblock && (para.type.name === 'paragraph' || para.type.name === 'heading');
+      const text = plain ? para.textContent.trim() : '';
+      const t = await safe(() => repo.createTask({ title: text.slice(0, 255), noteGuid: note.guid }));
+      if (!t || ed.isDestroyed) return;
+      const node = { type: 'noteTask', attrs: { guid: t.guid, title: t.title } };
+      if (plain && $from.depth >= 1) {
+        const from = $from.before();
+        ed.chain().focus().insertContentAt({ from, to: from + para.nodeSize }, node).run();
+      } else {
+        ed.chain().focus().insertContent(node).run();
+      }
+    })();
+  };
   const addEvent = () => { void flush(); planner?.newEvent({ start: nextHour(), noteGuid: note.guid, title: title || '' }); };
 
   // 노트 링크·멘션·수식 (명세 ② 노트 링크, @멘션)
@@ -313,7 +333,9 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
   const usnRef = useRef(note.usn);
   usnRef.current = note.usn;
   const people = useMemo(() => peopleFinder(() => (getSession() && usnRef.current > 0 ? getSession()!.user.id : null), note.guid, () => getSession()?.user.email ?? null), [note.guid]);
+  const taskSlots = useMemo(createTaskSlots, []);
   const rich = useMemo<RichOptions>(() => ({
+    renderTask: taskSlots.render,
     findNotes: (q) => findMyNotes(q, note.guid),
     openNote: (g) => openNoteRef.current(g),
     get findPeople() { return settingsRef.current.editor.mention !== false ? people : undefined; },
@@ -792,8 +814,9 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
             }}
             className="mb-2 w-full resize-none bg-transparent py-2 text-[30px] font-semibold leading-10 text-ink outline-none placeholder:text-ink-3"
           />
-          <NoteTasks noteGuid={note.guid} readOnly={readOnly} focusKey={taskFocus} />
+          <NoteTasks noteGuid={note.guid} readOnly={readOnly} focusKey={taskFocus} editor={editor} />
           <EditorContent editor={editor} className={!readOnly && !title.trim() && note.contentLength === 0 && !note.resources?.length ? 'sn-blank' : undefined} />
+          <BodyTaskPortals slots={taskSlots} readOnly={readOnly} />
           {!readOnly && !title.trim() && note.contentLength === 0 && !note.resources?.length && (
             <div className="mt-6 text-[13px]">
               {settings.ai.assistant && getSession() && (

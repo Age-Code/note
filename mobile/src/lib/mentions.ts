@@ -62,5 +62,6 @@ export function moreSheet(post: (m: ToEditor) => void, noteLink = true) {
     { label: '표: 이 열 오름차순 정렬', onPress: cmd('tableSortAsc') },
     { label: '표: 이 열 내림차순 정렬', onPress: cmd('tableSortDesc') },
     { label: '표: 이 열로 거르기', onPress: cmd('tableFilter') },
+    { label: '표: 이 열까지 고정·풀기', onPress: cmd('tableFreeze') },
   ], '넣기');
 }
