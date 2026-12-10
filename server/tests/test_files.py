@@ -119,3 +119,55 @@ def test_shared_and_public_files(client):
     assert client.put(f"/api/public/{tok}/files/{md5(late)}", content=late).status_code == 200
     client.put(f"/api/notes/{oid}/{g}/share/link", json={"permission": "none"}, headers=h(ot))
     assert client.get(f"/api/public/{tok}/files/{md5(pic)}").status_code == 404
+
+
+def test_editor_cannot_pull_owner_files_by_md5(client):
+    """편집자가 주인의 다른(공유 안 한) 파일 MD5를 본문에 넣어 공유 경로로 받아 가지 못한다. 직접 올린 파일은 넣을 수 있다."""
+    owner = signup(client, "owner@example.com")
+    ot, oid = owner["token"], owner["user"]["id"]
+    confirmed(client, "ed@example.com")
+    et = client.post("/api/auth/login", json={"email": "ed@example.com", "password": "secret123"}).json()["token"]
+    secret_file, pic = b"owner private file", b"picture in shared note"
+    for d in (secret_file, pic):
+        client.put(f"/api/files/{md5(d)}", content=d, headers=h(ot))
+    put_note(client, ot, str(uuid.uuid4()), [md5(secret_file)], title="비공개")
+    g = str(uuid.uuid4())
+    usn = put_note(client, ot, g, [md5(pic)])
+    client.put(f"/api/notes/{oid}/{g}/share/people", json={"email": "ed@example.com", "permission": "modify"}, headers=h(ot))
+
+    def content(*hs):
+        return {"type": "doc", "content": [{"type": "image", "attrs": {"hash": x, "mime": "image/png"}} for x in hs]}
+
+    def save(tok_headers, url, hs, expected):
+        return client.put(url, json={"patch": {"content": content(*hs)}, "expectedUsn": expected}, headers=tok_headers)
+
+    # 주인의 비공개 파일 MD5를 넣으면 거부, 노트는 그대로
+    r = save(h(et), f"/api/notes/{oid}/{g}", [md5(pic), md5(secret_file)], usn)
+    assert r.status_code == 403
+    assert client.get(f"/api/notes/{oid}/{g}/files/{md5(secret_file)}", headers=h(et)).status_code == 404
+    # 이미 노트에 있던 첨부는 그대로 두거나 옮겨도 된다
+    r = save(h(et), f"/api/notes/{oid}/{g}", [md5(pic), md5(pic)], usn)
+    assert r.status_code == 200 and r.json()["ok"]
+    usn = r.json()["usn"]
+    # 내용을 직접 올린 파일은 넣을 수 있다 (내용을 가진 것이 확인됨)
+    mine = b"editor's own picture"
+    assert client.put(f"/api/notes/{oid}/{g}/files/{md5(mine)}", content=mine, headers=h(et)).status_code == 200
+    r = save(h(et), f"/api/notes/{oid}/{g}", [md5(pic), md5(mine)], usn)
+    assert r.status_code == 200 and r.json()["ok"]
+    usn = r.json()["usn"]
+    # 주인은 공유 경로로도 무엇이든 넣을 수 있다
+    r = save(h(ot), f"/api/notes/{oid}/{g}", [md5(pic), md5(secret_file)], usn)
+    assert r.status_code == 200 and r.json()["ok"]
+    usn = r.json()["usn"]
+
+    # 편집 링크 방문자도 같은 규칙
+    g2 = str(uuid.uuid4())
+    u2 = put_note(client, ot, g2, [md5(pic)])
+    tok = client.put(f"/api/notes/{oid}/{g2}/share/link", json={"permission": "edit"}, headers=h(ot)).json()["token"]
+    assert save({}, f"/api/public/{tok}", [md5(secret_file)], u2).status_code == 403
+    late = b"from link editor"
+    assert client.put(f"/api/public/{tok}/files/{md5(late)}", content=late).status_code == 200
+    r = save({}, f"/api/public/{tok}", [md5(pic), md5(late)], u2)
+    assert r.status_code == 200 and r.json()["ok"]
+    # 같은 파일이라도 다른 편집자(u:)가 올린 기록은 링크 방문자에게 쓰이지 않는다
+    assert save({}, f"/api/public/{tok}", [md5(mine)], r.json()["usn"]).status_code == 403

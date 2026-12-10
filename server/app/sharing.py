@@ -139,8 +139,9 @@ def public_view(data: str, usn: int) -> dict[str, Any]:
     }
 
 
-def apply_patch(c: sqlite3.Connection, s: Settings, owner: str, guid: str, patch: Any, expected_usn: int, editor: str) -> dict[str, Any]:
-    """제목·본문만 골라 소유자 행에 합친다. 쓰기 트랜잭션 안에서 부른다."""
+def apply_patch(c: sqlite3.Connection, s: Settings, owner: str, guid: str, patch: Any, expected_usn: int, editor: str, actor: str | None = None) -> dict[str, Any]:
+    """제목·본문만 골라 소유자 행에 합친다. 쓰기 트랜잭션 안에서 부른다.
+    actor: 주인이 아닌 편집자('u:<id>' 또는 'link:<토큰>'). 새 첨부는 그 사람이 직접 올린 것만 허락한다."""
     if not isinstance(patch, dict):
         raise HTTPException(422, "잘못된 요청입니다.")
     clean = {k: v for k, v in patch.items() if k in PATCH_KEYS}
@@ -166,14 +167,20 @@ def apply_patch(c: sqlite3.Connection, s: Settings, owner: str, guid: str, patch
         raise HTTPException(409, "휴지통에 있는 노트는 고칠 수 없습니다.")
     if cur["usn"] != expected_usn:
         return {"ok": False, "note": public_view(cur["data"], cur["usn"])}
-    history.record(c, s, owner, guid, cur["data"], cur["usn"], {**d, **clean})
-    n = bump_usn(c, owner)
+    old = cur["data"]
     d.update(clean)
     d["updated"] = now_ms()
     d["attributes"] = {**(d.get("attributes") or {}), "lastEditedBy": editor}
+    data = db.dumps(d)
+    if actor is not None:
+        from .files import check_new_refs  # files가 이 모듈을 가져온다
+
+        check_new_refs(c, owner, actor, old, data)
+    history.record(c, s, owner, guid, old, cur["usn"], d)
+    n = bump_usn(c, owner)
     c.execute(
         "update sync_entities set usn = ?, data = ? where user_id = ? and kind = 'note' and guid = ?",
-        (n, db.dumps(d), owner, guid),
+        (n, data, owner, guid),
     )
     return {"ok": True, "usn": n}
 
@@ -329,8 +336,9 @@ class SaveIn(BaseModel):
 def shared_save(owner: str, guid: str, body: SaveIn, user: User = Depends(current_user), c: sqlite3.Connection = Depends(conn), s: Settings = Depends(settings)):
     owner, guid = check_guid(owner), check_guid(guid)
     with db.write(c):
-        require(c, owner, guid, user, ("owner", "full", "modify"))
-        return apply_patch(c, s, owner, guid, body.patch, body.expectedUsn, user.confirmed_email or "공유받은 사람")
+        role = require(c, owner, guid, user, ("owner", "full", "modify"))
+        actor = None if role == "owner" else f"u:{user.id}"
+        return apply_patch(c, s, owner, guid, body.patch, body.expectedUsn, user.confirmed_email or "공유받은 사람", actor)
 
 
 # ───── 링크 방문자 (로그인 없이) ─────
@@ -368,4 +376,4 @@ def public_save(token: str, body: SaveIn, request: Request, user: User | None = 
         if link["permission"] != "edit":
             raise HTTPException(403, "보기만 할 수 있는 링크입니다.")
         editor = (user.confirmed_email if user else None) or "링크로 연 사람"
-        return apply_patch(c, s, link["owner_id"], link["note_guid"], body.patch, body.expectedUsn, editor)
+        return apply_patch(c, s, link["owner_id"], link["note_guid"], body.patch, body.expectedUsn, editor, f"link:{token}")

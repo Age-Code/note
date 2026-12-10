@@ -16,7 +16,7 @@ from typing import Any, Iterator
 
 log = logging.getLogger("note")
 
-SCHEMA_VERSION = 19
+SCHEMA_VERSION = 20
 ALL_KINDS = ("note", "notebook", "tag", "search", "task", "event", "template", "pref")
 
 SCHEMA = """
@@ -215,6 +215,15 @@ create table if not exists note_reactions (
   created integer not null
 );
 create index if not exists note_reactions_note on note_reactions (owner_id, note_guid, created);
+-- 공유 편집자·링크 방문자가 주인 저장소에 실제로 올린 파일 (files.py). 편집자가 본문에 새 첨부를 넣을 때
+-- 이 표에 있는(내용을 가진 것이 확인된) 파일만 허락한다: 주인의 다른 파일 MD5만 알아서 받아 가지 못하게 (v20)
+create table if not exists shared_uploads (
+  owner_id text not null references users (id) on delete cascade,
+  actor text not null,
+  hash text not null,
+  created_at integer not null,
+  primary key (owner_id, actor, hash)
+);
 
 create table if not exists cal_feeds (
   user_id text primary key references users (id) on delete cascade,
