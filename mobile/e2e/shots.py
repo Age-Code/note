@@ -74,12 +74,24 @@ def find(pattern: str, last: bool = False, cls: str | None = None) -> ET.Element
     return max(hits, key=lambda h: bounds(h)[1]) if last else hits[0]
 
 
+def dismiss_anr() -> bool:
+    # 느린 에뮬레이터에서 'Pixel Launcher isn't responding' 같은 시스템 창이 앱을 가리면 'Wait'를 누른다
+    w = find(r'Wait|기다리기')
+    if w is not None and find(r".*(isn't responding|응답하지 않음).*") is not None:
+        x1, y1, x2, y2 = bounds(w)
+        tap_xy((x1 + x2) // 2, (y1 + y2) // 2)
+        return True
+    return False
+
+
 def wait_for(pattern: str, timeout: float = 20, last: bool = False) -> ET.Element:
     end = time.time() + timeout
     while time.time() < end:
         n = find(pattern, last=last)
         if n is not None:
             return n
+        if dismiss_anr():
+            end += 5
         time.sleep(1)
     raise TimeoutError(f'화면에서 못 찾음: {pattern}')
 
@@ -165,6 +177,13 @@ def write_note(title: str, lines: list[str]) -> None:
 
 
 # ---------------------------------------------------------------- 시작
+# 부팅 직후엔 런처가 바빠 '응답 없음' 창이 뜨기 쉬워서 조금 쉬었다 시작
+for _ in range(60):
+    if sh('getprop sys.boot_completed').strip() == '1':
+        break
+    time.sleep(2)
+time.sleep(20)
+sh('settings put global hide_error_dialogs 1')
 sh('settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0')
 sh('ime enable com.android.adbkeyboard/.AdbIME')
 sh('ime set com.android.adbkeyboard/.AdbIME')
