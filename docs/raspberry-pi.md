@@ -407,7 +407,7 @@ sudo crontab -e
 ## 데이터를 USB 등 다른 디스크에 두기
 
 기본 데이터는 Docker 볼륨 `note-data`(SD카드)에 있습니다. 저장소 맨 위 `.env` 에 `NOTE_DATA=/mnt/note-usb/data` 처럼 폴더를 적으면 그 폴더를 `/data` 로 씁니다.
-폴더 주인은 컨테이너 계정(uid 10001)이어야 합니다. 디스크를 `/etc/fstab` 에 `nofail` 로 넣어 두면 USB가 빠져도 Pi는 부팅되고, 서버는 쓸 수 없는 빈 폴더 때문에 뜨지 않습니다(SD에 새 데이터가 생기지 않음). 이때 Docker가 SD카드 쪽에 root 소유의 빈 `/mnt/note-usb/data` 폴더를 만드는데, USB를 다시 꽂고 `sudo rmdir /mnt/note-usb/data; sudo mount -a; ./deploy/note-up.sh` 하면 됩니다.
+폴더 주인은 컨테이너 계정(uid 10001)이어야 합니다. 디스크를 `/etc/fstab` 에 `nofail` 로 넣어 두면 USB가 빠져도 Pi는 부팅되고, 서버는 쓸 수 없는 빈 폴더 때문에 뜨지 않습니다(SD에 새 데이터가 생기지 않음). 이때 Docker가 SD카드 쪽에 root 소유의 빈 `/mnt/note-usb/data` 폴더를 만드는데, USB를 다시 꽂고 `docker compose stop note; sudo rmdir /mnt/note-usb/data; sudo mount -a; ./deploy/note-up.sh` 하면 됩니다.
 옮기는 순서: 자동 업데이트 타이머 멈춤 → `docker compose stop note` → `sudo rsync -aHX /var/lib/docker/volumes/note_note-data/_data/ /mnt/note-usb/data/` → `.env` 에 `NOTE_DATA` → `./deploy/note-up.sh` → 타이머 다시 켬. 예전 볼륨은 며칠 확인한 뒤 `docker volume rm note_note-data` 로 지웁니다.
 
 ## 첨부 파일
