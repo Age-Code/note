@@ -6,7 +6,7 @@ import uuid
 from test_auth import h, signup
 from test_files import put_note
 
-from app import auth, deps, sharing
+from app import auth, deps, main, sharing
 
 
 def test_security_headers(tmp_path, make_client):
@@ -21,7 +21,7 @@ def test_security_headers(tmp_path, make_client):
     assert page.headers["x-content-type-options"] == "nosniff"
     assert page.headers["strict-transport-security"].startswith("max-age=")
     api = c.get("/api/health")
-    assert api.headers["x-content-type-options"] == "nosniff" and "content-security-policy" not in api.headers
+    assert api.headers["x-content-type-options"] == "nosniff" and api.headers["content-security-policy"] == main.API_CSP
 
 
 def test_file_download_keeps_its_own_sandbox_csp(client):
