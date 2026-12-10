@@ -21,6 +21,9 @@ router = APIRouter(prefix="/api/auth")
 
 PASSWORD_MIN, PASSWORD_MAX = 8, 64  # 새로 정하는 비밀번호만 본다(로그인은 길이를 따지지 않아 옛 6~7자 계정도 그대로 들어옴)
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+# 새로 가입할 때는 더 엄격하게: 꺾쇠·따옴표·쉼표·세미콜론·제어 문자는 메일 머리글이나 화면에서 말썽이 되므로 받지 않는다
+# (이미 있는 계정의 로그인·재설정은 위 느슨한 형식 그대로라 막히지 않는다)
+SIGNUP_EMAIL_RE = re.compile(r"^[^@\s<>,;\"`()\[\]\\\x00-\x1f\x7f]+@[a-z0-9\u00a1-\uffff](?:[a-z0-9\u00a1-\uffff-]*[a-z0-9\u00a1-\uffff])?(?:\.[a-z0-9\u00a1-\uffff](?:[a-z0-9\u00a1-\uffff-]*[a-z0-9\u00a1-\uffff])?)+$")
 CONFIRM_TTL = 3 * DAY_MS
 RESET_TTL = 3_600_000
 
@@ -156,6 +159,8 @@ def signup(body: Credentials, request: Request, c: sqlite3.Connection = Depends(
     if not s.allow_signup:
         raise HTTPException(403, "지금은 새 가입을 받지 않습니다.")
     email = norm_email(body.email)
+    if not SIGNUP_EMAIL_RE.match(email):
+        raise HTTPException(422, "이메일 주소 형식을 확인하세요.")
     check_password(body.password)
     if s.rate_limit:
         signup_ip.check(client_ip(request))

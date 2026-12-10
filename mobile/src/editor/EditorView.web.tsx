@@ -9,6 +9,8 @@ import { getMode, getServerUrl } from '../lib/server';
 const withServer = (m: ToEditor): ToEditor => (m.type === 'load' ? { ...m, serverUrl: getMode() === 'server' ? getServerUrl() || null : null } : m);
 import type { EditorHandle } from './EditorView';
 
+const TARGET = typeof window !== 'undefined' && window.location.origin && window.location.origin !== 'null' ? window.location.origin : '*';
+
 export const EditorView = forwardRef<EditorHandle, EditorEvents & { background: string }>(function EditorView(props, ref) {
   const frame = useRef<HTMLIFrameElement>(null);
   const propsRef = useRef(props);
@@ -16,7 +18,8 @@ export const EditorView = forwardRef<EditorHandle, EditorEvents & { background: 
   const post = (m: ToEditor) => {
     // 툴바 버튼을 누르면 포커스가 바깥으로 나오므로 iframe으로 돌려준다
     if (m.type === 'command' || m.type === 'link' || m.type === 'insert') frame.current?.focus();
-    frame.current?.contentWindow?.postMessage({ __noteIn: JSON.stringify(withServer(m)) }, '*');
+    // srcdoc iframe는 이 화면과 같은 출처다: 출처를 정해 두면 iframe이 다른 곳으로 넘어가도 노트 내용이 새지 않는다
+    frame.current?.contentWindow?.postMessage({ __noteIn: JSON.stringify(withServer(m)) }, TARGET);
   };
   useImperativeHandle(ref, () => ({ post }));
   useEffect(() => {

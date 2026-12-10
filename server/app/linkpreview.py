@@ -26,6 +26,9 @@ router = APIRouter(prefix="/api")
 limit = RateLimiter(120, 60 * 60)
 MAX_BYTES = 512 * 1024
 TIMEOUT = 8
+# 한 번 미리보기에 쓰는 전체 시간 (넘겨주기 포함). 소켓 시간 제한은 받을 때마다 다시 세므로,
+# 한 바이트씩 흘려 보내는 페이지가 작업자 하나를 오래 붙잡지 못하게 따로 둔다
+DEADLINE = 15
 UA = "Mozilla/5.0 (compatible; note-link-preview/1.0)"
 _cache: dict[str, tuple[float, dict]] = {}
 _lock = threading.Lock()
@@ -61,9 +64,28 @@ class _HTTPSConn(http.client.HTTPSConnection):
         self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
 
 
+def _read(r: http.client.HTTPResponse, conn: http.client.HTTPConnection, deadline: float) -> bytes:
+    """MAX_BYTES까지, 전체 시간 안에서만 읽는다"""
+    buf = bytearray()
+    while len(buf) < MAX_BYTES:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise Blocked("페이지가 너무 늦게 답했습니다.")
+        if conn.sock is not None:
+            conn.sock.settimeout(min(TIMEOUT, left))
+        chunk = r.read1(min(65536, MAX_BYTES - len(buf)))
+        if not chunk:
+            break
+        buf += chunk
+    return bytes(buf)
+
+
 def fetch(url: str) -> tuple[str, str]:
     """(최종 주소, html 앞부분)"""
+    deadline = time.monotonic() + DEADLINE
     for _ in range(4):
+        if time.monotonic() > deadline:
+            raise Blocked("페이지가 너무 늦게 답했습니다.")
         u = urllib.parse.urlsplit(url)
         if u.scheme not in ("http", "https") or not u.hostname or u.username or u.password:
             raise Blocked("http·https 주소만 됩니다.")
@@ -84,7 +106,7 @@ def fetch(url: str) -> tuple[str, str]:
             ctype = (r.getheader("content-type") or "").lower()
             if "html" not in ctype:
                 return url, ""
-            raw = r.read(MAX_BYTES)
+            raw = _read(r, conn, deadline)
             charset = re.search(r"charset=([\w-]+)", ctype)
             try:
                 text = raw.decode(charset.group(1) if charset else "utf-8", "replace")
