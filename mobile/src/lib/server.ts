@@ -16,6 +16,7 @@ import * as Linking from 'expo-linking';
 import { isChallenge, TwoFactorApi } from '@core/twofa';
 import { prompt } from '../ui/dialogs';
 import { blobs } from './blobs';
+import { readToken, SECURE, writeToken } from './secret';
 import { startWidgetSync } from './widget';
 import * as store from './store';
 
@@ -33,7 +34,28 @@ export type Mode = 'server' | 'local';
 
 export const getMode = () => store.getSetting<Mode>('mode') ?? null;
 export const getServerUrl = () => store.getSetting<string>('serverUrl') ?? '';
-export const getSession = () => store.getSetting<Session>('session') ?? null;
+/**
+ * 로그인 정보. 토큰은 휴대폰 암호화 저장소(secret.ts)에, 계정 정보(이메일 등)만 앱 설정에 둔다.
+ * 예전 판처럼 설정에 토큰이 남아 있으면 처음 읽을 때 암호화 저장소로 옮기고 설정에서는 지운다.
+ */
+export function getSession(): Session | null {
+  const s = store.getSetting<Session>('session');
+  if (!s) return null;
+  if (!SECURE) return s;
+  if (s.token) {
+    writeToken(s.token);
+    store.setSetting('session', { ...s, token: '' });
+    return s;
+  }
+  const token = readToken();
+  return token ? { ...s, token } : null;
+}
+
+function saveSession(s: Session | null) {
+  if (!SECURE) return store.setSetting('session', s);
+  writeToken(s?.token ?? null);
+  store.setSetting('session', s ? { ...s, token: '' } : null);
+}
 
 /** 'http://' 생략, 끝의 / 제거 */
 export function normalizeUrl(raw: string): string {
@@ -77,7 +99,7 @@ export function setServer(url: string) {
 }
 
 function setSession(s: Session | null) {
-  store.setSetting('session', s);
+  saveSession(s);
   if (s) {
     store.claimLocalData(s.user.id);
     sync.start();
@@ -332,7 +354,7 @@ export function bootstrap() {
     http('GET', '/api/auth/me').then(
       (user) => {
         const cur = getSession();
-        if (cur) store.setSetting('session', { ...cur, user });
+        if (cur) saveSession({ ...cur, user: user as SessionUser });
       },
       () => undefined,
     );
