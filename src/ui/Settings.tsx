@@ -18,7 +18,7 @@ import { PREF_GUIDS } from '../core/templates';
 import { db } from '../db/db';
 import { repo } from '../db/repo';
 import { isDesktop, isMac } from '../desktop/platform';
-import { FolderSyncSection } from '../desktop/FolderSync';
+import { FolderSyncSection } from '../desktop/FolderSyncPane';
 import { applyServer, globalShortcutsOn, menuBarHidden, NEW_TAB_LABEL, newTabStart, saveGlobalShortcuts, saveMenuBarHidden, saveNewTabStart, ServerForm, type NewTabStart } from '../desktop/Settings';
 import { autostartEnabled, setAutostart } from '../desktop/bridge';
 import { desktopServer } from '../db/server';

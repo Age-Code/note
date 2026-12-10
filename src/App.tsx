@@ -16,7 +16,7 @@ import { SendMailDialog } from './ui/SendMailDialog';
 import { db } from './db/db';
 import Dexie from 'dexie';
 import { startFolderSync } from './desktop/folderSync';
-import { folderSyncDeps, folderSyncMessage } from './desktop/FolderSync';
+import { folderSyncDeps, folderSyncMessage } from './desktop/FolderSyncPane';
 import { DEFAULT_DB, activateAccount, addingAccount, beginAddAccount, cancelAddAccount, forgetAccount, listAccounts, otherAccounts, rememberAccount, settleLogin, type SavedAccount } from './db/accounts';
 import { DialogProvider, useDialogs, useSafe } from './ui/dialogs';
 import { AuthScreen } from './ui/AuthScreen';
