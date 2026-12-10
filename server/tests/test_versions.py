@@ -40,12 +40,20 @@ def test_versions_recorded_listed_and_pruned(make_client):
     assert c.get(base, headers=h(b["token"])).status_code == 403
     assert c.get(f"{base}/999999", headers=h(t)).status_code == 404
     # 공유받으면 볼 수 있고, 받은 사람이 고쳐도 기록이 남는다
+    old_id = lst[0]["id"]
     c.put(f"/api/notes/{owner}/{g}/share/people", json={"email": "b@example.com", "permission": "modify"}, headers=h(t))
-    assert len(c.get(base, headers=h(b["token"])).json()) == 3
+    # 공유 전 기록(주인이 쓰고 지운 내용)은 받은 사람에게 보이지 않는다
+    assert c.get(base, headers=h(b["token"])).json() == []
+    assert c.get(f"{base}/{old_id}", headers=h(b["token"])).status_code == 404
     cur = c.get(f"/api/notes/{owner}/{g}", headers=h(b["token"])).json()["note"]
     r = c.put(f"/api/notes/{owner}/{g}", json={"patch": {"title": "B가 고침"}, "expectedUsn": cur["usn"]}, headers=h(b["token"]))
     assert r.json()["ok"]
     assert c.get(base, headers=h(t)).json()[0]["title"] == "계획"
+    # 공유 뒤에 남은 버전은 받은 사람도 본다 (권한을 바꿔도 공유받은 때는 그대로)
+    c.put(f"/api/notes/{owner}/{g}/share/people", json={"email": "b@example.com", "permission": "read"}, headers=h(t))
+    seen = c.get(base, headers=h(b["token"])).json()
+    assert len(seen) == 1 and seen[0]["title"] == "계획"
+    assert len(c.get(base, headers=h(t)).json()) == 3
     # 영구 삭제하면 기록도 사라진다
     assert c.delete(f"/api/sync/note/{g}", headers=h(t)).status_code == 200
     assert c.get(base, headers=h(t)).status_code == 403
@@ -73,3 +81,20 @@ def test_interval_and_files_kept(make_client):
     conn = appdb.connect(s.database)
     assert files.gc_user(conn, s, owner, grace_ms=-1) == 0
     assert c.get(f"/api/files/{hx}", headers=h(t)).content == data
+
+
+def test_notebook_share_hides_earlier_versions(make_client):
+    c = make_client(version_minutes=0)
+    a = confirmed(c, "a@example.com")
+    b = confirmed(c, "b@example.com")
+    t, owner = a["token"], a["user"]["id"]
+    nb, g = str(uuid.uuid4()), str(uuid.uuid4())
+    put(c, t, "notebook", nb, {"name": "함께"})
+    usn = put(c, t, "note", g, note(nb, "비밀 초안", "지운 내용"))
+    usn = put(c, t, "note", g, note(nb, "공개본", "보여 줄 내용"), usn)
+    base = f"/api/notes/{owner}/{g}/versions"
+    assert len(c.get(base, headers=h(t)).json()) == 1
+    c.put(f"/api/notebooks/{owner}/{nb}/share/people", json={"email": "b@example.com", "permission": "read"}, headers=h(t))
+    assert c.get(base, headers=h(b["token"])).json() == []
+    put(c, t, "note", g, note(nb, "공개본 2", "더 고침"), usn)
+    assert [v["title"] for v in c.get(base, headers=h(b["token"])).json()] == ["공개본"]
