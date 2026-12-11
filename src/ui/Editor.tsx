@@ -48,6 +48,8 @@ import type { AiAction } from '../core/ai';
 import { encryptSelection, insertMath, insertToggle, richExtensions, type NoteRef, type Person, type RichOptions } from './editorKit';
 import { noteLinkGuids } from '../core/content';
 import { personLabel } from '../core/comments';
+import { startsWithSource } from '../core/clip';
+import type { PMNode } from '../core/enex';
 import { commentApi, mentionApi } from '../db/server';
 import { ReactionButton, useQuoteReactions } from './reactions';
 import { Link2, Lock, PanelTop } from 'lucide-react';
@@ -796,8 +798,8 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
         >
           <div className="mb-1 flex min-w-0 items-center gap-1.5 text-[13px] text-ink-2">
             {!canEdit && <span className="shrink-0">{relTime(note.updated)} 수정</span>}
-            {note.attributes.sourceURL && /^https?:\/\//i.test(note.attributes.sourceURL) && (
-              // 웹 클리퍼로 저장한 노트: 원본 페이지 링크
+            {note.attributes.sourceURL && /^https?:\/\//i.test(note.attributes.sourceURL) && !startsWithSource(note.content as PMNode, note.attributes.sourceURL) && (
+              // 웹 클리퍼로 저장한 노트: 원본 페이지 링크 (새 클리퍼는 본문 첫 줄, 제목 바로 밑에 넣으므로 그때는 숨김)
               <a href={note.attributes.sourceURL} target="_blank" rel="noreferrer noopener" title={note.attributes.sourceURL} className="min-w-0 truncate text-link hover:underline">
                 · 원본 {hostOf(note.attributes.sourceURL)}
               </a>

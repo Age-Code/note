@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "note 웹 클리퍼",
   "short_name": "note 클리퍼",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "보고 있는 웹 페이지를 내 note 서버에 노트로 저장합니다. 본문만, 전체 페이지, 선택 영역, 북마크, 화면 캡처.",
   "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" },
   "action": { "default_popup": "popup.html", "default_title": "note에 저장", "default_icon": { "16": "icons/16.png", "32": "icons/32.png" } },
