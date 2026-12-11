@@ -1,0 +1,42 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>리액트 상태 관리 정리 (useState부터 Zustand까지)</title>
+<meta property="og:title" content="리액트 상태 관리 정리 (useState부터 Zustand까지)">
+<meta property="og:site_name" content="코딩하는 고양이">
+<style>body{font-family:sans-serif}.area_view{max-width:760px;margin:auto}blockquote[data-ke-style="style2"]{border-left:4px solid #333;padding-left:14px}figure.imageblock img{max-width:100%}</style>
+</head><body id="tt-body-page">
+<div id="header"><h1><a href="/">코딩하는 고양이</a></h1><nav><a href="/category">분류 전체보기</a> <a href="/guestbook">방명록</a></nav></div>
+<div id="content"><div class="inner">
+<div class="hgroup"><div class="category">프론트엔드/React</div><h1 class="title-article">리액트 상태 관리 정리 (useState부터 Zustand까지)</h1><div class="box-info"><span class="date">2026. 11. 30. 14:02</span></div></div>
+<div class="entry-content" id="article-view">
+<div class="tt_article_useless_p_margin contents_style">
+<p data-ke-size="size16">리액트로 앱을 만들다 보면 <b>상태 관리</b>를 어떻게 할지 늘 고민하게 됩니다. 이번 글에서는 가장 기본인 <code>useState</code>부터 많이 쓰는 라이브러리까지 차례로 정리해 봅니다.</p>
+<p data-ke-size="size16">&nbsp;</p>
+<h2 data-ke-size="size26">1. useState와 useReducer</h2>
+<p data-ke-size="size16">컴포넌트 안에서만 쓰는 값이라면 <i>useState</i>로 충분합니다. 상태 변화 규칙이 복잡해지면 useReducer가 낫습니다.</p>
+<pre class="javascript" data-ke-language="javascript"><code>const [count, setCount] = useState(0);
+setCount((c) =&gt; c + 1);</code></pre>
+<figure class="imageblock alignCenter" data-ke-mobilestyle="widthOrigin" data-origin-width="960" data-origin-height="640"><span data-url="http://blog.kakaocdn.net/dn/a.jpg" data-lightbox="lightbox"><img src="http://blog.kakaocdn.net/dn/a.jpg" srcset="http://blog.kakaocdn.net/dn/a.jpg" data-filename="state.png" data-origin-width="960" data-origin-height="640"></span><figcaption>상태가 흐르는 방향</figcaption></figure>
+<h3 data-ke-size="size23">언제 전역 상태가 필요할까?</h3>
+<ol style="list-style-type: decimal;" data-ke-list-type="decimal">
+<li>여러 화면이 같은 값을 볼 때</li>
+<li>props를 세 단계 이상 내려야 할 때</li>
+<li>서버에서 받은 값을 캐시할 때 (이건 React Query 추천)</li>
+</ol>
+<blockquote data-ke-style="style2">전역 상태는 꼭 필요한 만큼만 두는 것이 좋다.</blockquote>
+<h2 data-ke-size="size26">2. 라이브러리 비교</h2>
+<table style="border-collapse: collapse; width: 100%;" border="1" data-ke-align="alignLeft"><tbody>
+<tr><td><b>이름</b></td><td><b>특징</b></td></tr>
+<tr><td>Redux</td><td>규칙이 엄격, 도구가 많음</td></tr>
+<tr><td>Zustand</td><td>가볍고 쓰기 쉬움</td></tr>
+</tbody></table>
+<figure class="imagegridblock"><div class="image-container"><span data-url="http://blog.kakaocdn.net/dn/b.jpg" style="width:49.5%"><img src="http://blog.kakaocdn.net/dn/b.jpg" width="960" height="720"></span><span data-url="http://blog.kakaocdn.net/dn/c.jpg" style="width:49.5%"><img src="http://blog.kakaocdn.net/dn/c.jpg"></span></div></figure>
+<figure id="og_1701" contenteditable="false" data-ke-type="opengraph" data-ke-align="alignCenter" data-og-type="website" data-og-title="Zustand 공식 문서" data-og-url="https://zustand.docs.pmnd.rs/"><a href="https://zustand.docs.pmnd.rs/" target="_blank" rel="noopener" data-source-url="https://zustand.docs.pmnd.rs/"><div class="og-image" style="background-image: url('http://blog.kakaocdn.net/og.jpg');">&nbsp;</div><div class="og-text"><p class="og-title" data-ke-size="size16">Zustand 공식 문서</p><p class="og-desc" data-ke-size="size16">Bear necessities for state management in React</p><p class="og-host" data-ke-size="size16">zustand.docs.pmnd.rs</p></div></a></figure>
+<p data-ke-size="size16">끝까지 읽어 주셔서 감사합니다. 궁금한 점은 댓글로 남겨 주세요!</p>
+</div>
+<div class="container_postbtn #post_button_group"><div class="postbtn_like"><button class="btn_post uoc-icon"><span class="txt_like">공감</span></button><button class="btn_post sns_btn btn_share">공유하기</button></div></div>
+<div class="another_category another_category_color_gray"><h4>'프론트엔드 > React' 카테고리의 다른 글</h4><table><tr><th><a href="/40">리액트 쿼리 입문</a></th><td>2026.11.20</td></tr><tr><th><a href="/39">useEffect 다시 보기</a></th><td>2026.11.12</td></tr></table></div>
+</div>
+<div class="tags">태그 <a href="/tag/react">react</a>, <a href="/tag/zustand">zustand</a></div>
+<div class="comments"><h3>댓글</h3><textarea placeholder="댓글 쓰기"></textarea></div>
+</div></div>
+<div id="footer">Designed by 티스토리</div>
+</body></html>

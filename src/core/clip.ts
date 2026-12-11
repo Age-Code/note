@@ -169,12 +169,37 @@ export function hostOf(url: string): string {
   }
 }
 
-/** 노트 맨 위에 붙이는 메모 (빈 줄로 나눈 문단 + 구분선) */
-function withComment(doc: PMNode, comment?: string): PMNode {
+/** 화면에 보일 주소 (한글 주소는 풀어서) */
+export function displayUrl(url: string): string {
+  try {
+    return decodeURI(url);
+  } catch {
+    return url;
+  }
+}
+
+/** 원본 링크 한 줄 (노트 맨 위, 제목 바로 밑에 보인다) */
+export const sourceLine = (url: string): PMNode => ({ type: 'paragraph', content: [{ type: 'text', text: displayUrl(url), marks: [{ type: 'link', attrs: { href: url } }] }] });
+
+/** 문서 어딘가에 이 주소로 가는 링크가 있나 (북마크·PDF·링크 저장은 이미 들어 있다) */
+export function hasLinkTo(doc: PMNode, url: string): boolean {
+  const walk = (n: PMNode): boolean => !!n.marks?.some((m) => m.type === 'link' && m.attrs?.href === url) || !!n.content?.some(walk);
+  return walk(doc);
+}
+
+/** 문서 첫 줄이 원본 링크인가 (그러면 편집기 위쪽의 '원본' 표시는 겹치므로 숨긴다) */
+export function startsWithSource(doc: PMNode | null | undefined, url: string | undefined): boolean {
+  const first = doc?.content?.[0];
+  return !!url && first?.type === 'paragraph' && !!first.content?.length && first.content.every((c) => c.marks?.some((m) => m.type === 'link' && m.attrs?.href === url));
+}
+
+/** 맨 위: 원본 링크(없을 때만) → 메모(빈 줄로 나눈 문단 + 구분선) → 본문 */
+function withHead(doc: PMNode, url?: string, comment?: string): PMNode {
+  const head: PMNode[] = [];
+  if (url && !hasLinkTo(doc, url)) head.push(sourceLine(url));
   const text = comment?.trim();
-  if (!text) return doc;
-  const paras = text.split(/\n+/).map((l) => para(l.trim())).filter((p) => p.content);
-  return { ...doc, content: [...paras, { type: 'horizontalRule' }, ...(doc.content ?? [])] };
+  if (text) head.push(...text.split(/\n+/).map((l) => para(l.trim())).filter((p) => p.content), { type: 'horizontalRule' });
+  return head.length ? { ...doc, content: [...head, ...(doc.content ?? [])] } : doc;
 }
 
 /** 저장할 노트 (서버 동기화 형식, usn·dirty는 서버가 붙인다) */
@@ -189,11 +214,11 @@ export function buildClipNote(o: {
   guid?: string;
 }): Omit<Note, 'usn' | 'dirty'> {
   const now = o.now ?? Date.now();
-  const content = withComment(o.doc.content?.length ? o.doc : { type: 'doc', content: [para()] }, o.comment);
+  const url = o.url && /^https?:\/\//i.test(o.url) ? o.url : undefined;
+  const content = withHead(o.doc.content?.length ? o.doc : { type: 'doc', content: [para()] }, url, o.comment);
   const s = summarize(content);
   if (s.contentLength > LIMITS.NOTE_CONTENT_MAX) throw new ApiError('페이지가 너무 깁니다. 본문만 또는 선택 영역으로 저장해 보세요.', 413);
   if (s.resources.length > LIMITS.NOTE_RESOURCES_MAX) throw new ApiError('이미지가 너무 많습니다.', 413);
-  const url = o.url && /^https?:\/\//i.test(o.url) ? o.url : undefined;
   return {
     guid: o.guid ?? newGuid(),
     notebookGuid: o.notebookGuid,

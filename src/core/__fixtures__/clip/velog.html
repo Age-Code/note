@@ -1,0 +1,25 @@
+<!doctype html><html><head><meta charset="utf-8"><title>TypeScript 제네릭 한 번에 이해하기</title>
+<meta property="og:title" content="TypeScript 제네릭 한 번에 이해하기">
+<meta property="og:description" content="제네릭을 예제로 정리">
+<style>body{font-family:sans-serif}.atom-one{max-width:768px;margin:auto}</style>
+</head><body><div id="root">
+<div class="sc-header"><a href="/">velog</a> <button>로그인</button></div>
+<div class="sc-head"><h1>TypeScript 제네릭 한 번에 이해하기</h1><div class="information"><span class="username"><a href="/@dev">dev</a></span><span class="separator">·</span><span>2026년 12월 1일</span></div><button class="follow">팔로우</button><div class="tags"><a href="/tags/typescript">typescript</a></div></div>
+<div class="sc-toc">목차 · 제네릭이란 · 제약 조건</div>
+<div class="sc-dFRpbK"><div class="sc-hOqqkJ atom-one">
+<h2 id="제네릭이란">제네릭이란</h2>
+<p>제네릭은 <strong>타입을 매개변수처럼</strong> 받는 방법입니다. 같은 함수를 여러 타입에 쓸 수 있습니다. 예를 들어 배열의 첫 값을 돌려주는 함수를 생각해 봅시다.</p>
+<pre><code class="language-ts"><span class="token keyword">function</span> first<span class="token operator">&lt;</span><span class="token constant">T</span><span class="token operator">&gt;</span><span class="token punctuation">(</span>xs<span class="token operator">:</span> <span class="token constant">T</span><span class="token punctuation">[</span><span class="token punctuation">]</span><span class="token punctuation">)</span><span class="token operator">:</span> <span class="token constant">T</span> <span class="token punctuation">{</span>
+  <span class="token keyword">return</span> xs<span class="token punctuation">[</span><span class="token number">0</span><span class="token punctuation">]</span><span class="token punctuation">;</span>
+<span class="token punctuation">}</span></code></pre>
+<h2 id="제약-조건">제약 조건</h2>
+<p><code>extends</code>로 받을 수 있는 타입을 좁힐 수 있습니다.</p>
+<ul><li>객체에만: <code>T extends object</code></li><li>길이가 있는 값만: <code>T extends { length: number }</code></li></ul>
+<blockquote><p>타입은 문서이자 테스트다.</p></blockquote>
+<p><img src="http://velog.velcdn.com/images/dev/post/d.jpg" alt="diagram"></p>
+<p>자세한 내용은 <a href="https://www.typescriptlang.org/docs/handbook/2/generics.html">공식 핸드북</a>을 보세요.</p>
+</div></div>
+<div class="sc-user-card"><img src="http://velog.velcdn.com/profile.png"><div>dev · 프론트엔드 개발자</div></div>
+<div class="sc-comments"><h4>0개의 댓글</h4><textarea></textarea><button>댓글 작성</button></div>
+<div class="sc-related"><h4>관련 채용 정보</h4><a href="/x">프론트엔드 개발자 채용</a></div>
+</div></body></html>
