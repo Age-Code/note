@@ -24,6 +24,8 @@ EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 # 새로 가입할 때는 더 엄격하게: 꺾쇠·따옴표·쉼표·세미콜론·제어 문자는 메일 머리글이나 화면에서 말썽이 되므로 받지 않는다
 # (이미 있는 계정의 로그인·재설정은 위 느슨한 형식 그대로라 막히지 않는다)
 SIGNUP_EMAIL_RE = re.compile(r"^[^@\s<>,;\"`()\[\]\\\x00-\x1f\x7f]+@[a-z0-9\u00a1-\uffff](?:[a-z0-9\u00a1-\uffff-]*[a-z0-9\u00a1-\uffff])?(?:\.[a-z0-9\u00a1-\uffff](?:[a-z0-9\u00a1-\uffff-]*[a-z0-9\u00a1-\uffff])?)+$")
+# 보이지 않는 글자·글자 방향 바꾸기(U+202E 등): 공유 창·메일에서 다른 주소처럼 보이게 꾸밀 수 있다 (가입만 막는다)
+INVISIBLE_RE = re.compile("[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\ufff9-\ufffb]")
 CONFIRM_TTL = 3 * DAY_MS
 RESET_TTL = 3_600_000
 
@@ -159,7 +161,7 @@ def signup(body: Credentials, request: Request, c: sqlite3.Connection = Depends(
     if not s.allow_signup:
         raise HTTPException(403, "지금은 새 가입을 받지 않습니다.")
     email = norm_email(body.email)
-    if not SIGNUP_EMAIL_RE.match(email):
+    if not SIGNUP_EMAIL_RE.match(email) or INVISIBLE_RE.search(email):
         raise HTTPException(422, "이메일 주소 형식을 확인하세요.")
     check_password(body.password)
     if s.rate_limit:

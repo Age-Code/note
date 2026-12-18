@@ -14,6 +14,7 @@ import TaskList from '@tiptap/extension-task-list';
 import TaskItem from '@tiptap/extension-task-item';
 import { TableKit } from '@tiptap/extension-table';
 import { AttachmentNode, ImageNode } from '../../src/ui/fileNodes';
+import { safeDoc } from '../../src/core/safeDoc';
 import type { FileSource } from '../../src/ui/fileSource';
 import type { ActiveState, Command, FoundItem, FromEditor, ToEditor } from '../src/editor/protocol';
 import { setTaskInfo } from '../../src/ui/noteTaskNode';
@@ -233,7 +234,7 @@ function App({ init }: { init: Extract<ToEditor, { type: 'load' }> }) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const editor = useEditor({
     extensions: exts,
-    content: init.content as object,
+    content: safeDoc(init.content) as object,
     editable: init.editable,
     autofocus: init.autofocus ? 'end' : false,
     editorProps: { attributes: { class: 'sn-prose', autocapitalize: 'sentences' } },
@@ -262,7 +263,7 @@ function App({ init }: { init: Extract<ToEditor, { type: 'load' }> }) {
         case 'load':
           setMermaidBase(m.serverUrl ?? null);
           editor.setEditable(m.editable);
-          editor.commands.setContent(m.content as object, { emitUpdate: false });
+          editor.commands.setContent(safeDoc(m.content) as object, { emitUpdate: false });
           document.documentElement.dataset.theme = m.theme;
           break;
         case 'command':

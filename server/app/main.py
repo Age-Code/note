@@ -199,6 +199,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         errors = [{"type": e.get("type"), "loc": [str(x) for x in e.get("loc", ())], "msg": e.get("msg")} for e in exc.errors()[:5]]
         return JSONResponse({"detail": "요청 형식이 올바르지 않습니다.", "errors": errors}, status_code=422)
 
+    @app.exception_handler(OverflowError)
+    async def _overflow(_: Request, __: OverflowError):
+        # SQLite 정수(64비트)를 넘는 숫자(?afterUsn=1e30 등)는 서버 오류(500)가 아니라 잘못된 요청으로
+        return JSONResponse({"detail": "숫자가 너무 큽니다."}, status_code=422)
+
     @app.get("/api/health")
     def health():
         return {"app": "note", "ok": True, "signup": s.allow_signup, "mail": mailer.configured(s) or s.mail_outbox is not None, "maxFileMb": s.max_file_mb, "ai": ai.enabled(s), "aiUserKeys": s.ai_user_keys, "google": google.enabled(s), "calsync": {p: calsync.enabled(s, p) for p in calsync.PROVIDERS}, "mailin": mailin.enabled(s)}

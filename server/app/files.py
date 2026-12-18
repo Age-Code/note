@@ -61,6 +61,16 @@ def blob_path(s: Settings, user_id: str, h: str) -> Path:
     return files_root(s) / user_id / h[:2] / h
 
 
+# 같은 출처에서 스크립트·스타일로 읽힐 수 있는 형식. 화면 CSP(script-src 'self')는 이 서버의 파일을 믿으므로
+# 사용자가 올린 파일이 이 형식으로 나가면 <script src="/api/…/files/…">·서비스 워커 등록의 재료가 될 수 있다.
+# 내려줄 때는 이진 파일로만 보낸다 (화면은 노트에 적힌 형식을 따로 쓰므로 보이는 데는 차이가 없다).
+SCRIPTISH_RE = re.compile(r"(java|ecma|j|live|vb)script|x-javascript|^text/css$|wasm|xslt?\b|^text/xsl")
+
+
+def served_mime(m: str) -> str:
+    return "application/octet-stream" if SCRIPTISH_RE.search(m or "") else (m or "application/octet-stream")
+
+
 def clean_mime(m: str | None) -> str:
     m = (m or "").split(";")[0].strip().lower()
     return m if MIME_RE.match(m) else "application/octet-stream"
@@ -123,7 +133,7 @@ def send(s: Settings, c: sqlite3.Connection, user_id: str, h: str) -> FileRespon
         raise HTTPException(404, "파일이 서버에 없습니다.")
     return FileResponse(
         p,
-        media_type=row["mime"],
+        media_type=served_mime(row["mime"]),
         headers={
             "cache-control": "private, max-age=31536000, immutable",
             "x-content-type-options": "nosniff",

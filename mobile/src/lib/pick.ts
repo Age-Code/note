@@ -25,6 +25,25 @@ async function bytesOf(uri: string, name = '파일'): Promise<Uint8Array> {
   return f.bytes();
 }
 
+/**
+ * 다른 앱이 공유 메뉴로 'file://이 앱의 내부 폴더/…'를 보내면 이 앱 권한으로 읽혀 노트(→ 서버)에 올라갈 수 있다.
+ * 공유받은 파일은 캐시로 복사돼 오므로, 앱 문서 폴더(노트 DB·첨부)나 안드로이드 앱 데이터 폴더의 내부 파일은 거절한다.
+ */
+async function isAppPrivate(uri: string): Promise<boolean> {
+  if (Platform.OS === 'web' || !/^file:/i.test(uri)) return false;
+  let path = uri;
+  try {
+    path = decodeURI(uri);
+  } catch {
+    /* 그대로 */
+  }
+  if (/\/\.\.(\/|$)/.test(path)) return true;
+  if (/\/(shared_prefs|databases|no_backup|SQLite)(\/|$)/i.test(path)) return true;
+  const { Paths } = await import('expo-file-system');
+  const doc = Paths.document.uri;
+  return !!doc && path.startsWith(doc.endsWith('/') ? doc : `${doc}/`);
+}
+
 function toNode(bytes: Uint8Array, name: string, mimeGiven: string | undefined, dim?: { width?: number; height?: number }): InsertNode {
   const tooBig = checkFileSize(bytes.byteLength);
   if (tooBig) throw new Error(`${name}: ${tooBig}`);
@@ -37,6 +56,7 @@ function toNode(bytes: Uint8Array, name: string, mimeGiven: string | undefined, 
 
 /** 다른 앱이 공유한 파일(이 앱 캐시에 복사된 것) → 노드 */
 export async function fileNode(uri: string, name: string, mime?: string): Promise<InsertNode> {
+  if (await isAppPrivate(uri)) throw new Error(`${name}: 이 앱 내부 파일은 받을 수 없습니다.`);
   return toNode(await bytesOf(uri, name), name, mime);
 }
 
