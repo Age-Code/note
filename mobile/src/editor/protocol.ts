@@ -38,7 +38,11 @@ export type ToEditor =
   /** 인쇄용 HTML을 달라 */
   | { type: 'printHtml'; id: number }
   /** 이 노트 작업들의 지금 상태 (본문 작업 줄) */
-  | { type: 'tasks'; list: TaskLineState[] };
+  | { type: 'tasks'; list: TaskLineState[] }
+  /** 노트 안 찾기 (빈 글이면 끝) · 다음/이전 · 바꾸기 */
+  | { type: 'findQuery'; query: string; caseSensitive: boolean }
+  | { type: 'findStep'; dir: 1 | -1 }
+  | { type: 'findReplace'; text: string; all: boolean };
 
 /** [[ 노트 찾기 · @ 사람 찾기 결과 (노트: guid·title, 사람: email·label) */
 export interface FoundItem {
@@ -91,4 +95,6 @@ export type FromEditor =
   /** 새 파일 저장 (그림 위에 그린 결과) */
   | { type: 'addFile'; id: number; base64: string; mime: string }
   /** 인쇄용 HTML (그림은 data: 주소, 스타일 포함) */
-  | { type: 'printHtml'; id: number; html: string };
+  | { type: 'printHtml'; id: number; html: string }
+  /** 찾기 결과: 지금 몇 번째(0부터) / 모두 몇 개 */
+  | { type: 'findState'; index: number; total: number };

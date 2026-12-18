@@ -20,6 +20,7 @@ import { setTaskInfo } from '../../src/ui/noteTaskNode';
 import { domPrompt, encryptSelection, insertMath, insertToggle, richExtensions, type RichOptions } from '../../src/ui/editorKit';
 import { setMermaidBase } from '../../src/ui/mermaidRender';
 import { currentTableFiltered } from '../../src/ui/tableTools';
+import { clearFind, FindInNote, findState, replaceAll, replaceCurrent, setFindQuery, stepFind } from '../../src/ui/findInNote';
 import '../../src/index.css';
 import './mobile.css';
 
@@ -131,6 +132,11 @@ const rich: RichOptions = {
   openUrl: (url) => send({ type: 'openUrl', url }),
 };
 
+function sendFind(editor: Editor) {
+  const s = findState(editor.state);
+  send({ type: 'findState', index: s.index, total: s.matches.length });
+}
+
 function extensions(placeholder: string) {
   return [
     StarterKit.configure({ link: { openOnClick: false, autolink: true } }),
@@ -141,6 +147,7 @@ function extensions(placeholder: string) {
     ImageNode.configure(files),
     AttachmentNode.configure(files),
     ...richExtensions(rich),
+    FindInNote,
   ];
 }
 
@@ -288,6 +295,20 @@ function App({ init }: { init: Extract<ToEditor, { type: 'load' }> }) {
           break;
         case 'tasks':
           setTaskInfo(m.list);
+          break;
+        case 'findQuery':
+          if (m.query) setFindQuery(editor, m.query, m.caseSensitive);
+          else clearFind(editor);
+          sendFind(editor);
+          break;
+        case 'findStep':
+          stepFind(editor, m.dir);
+          sendFind(editor);
+          break;
+        case 'findReplace':
+          if (m.all) replaceAll(editor, m.text);
+          else replaceCurrent(editor, m.text);
+          sendFind(editor);
           break;
         case 'snapshot': {
           const { from, to } = editor.state.selection;

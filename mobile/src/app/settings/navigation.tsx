@@ -72,7 +72,7 @@ function Customize({ onDone }: { onDone(): void }) {
               const d = id ? section(id) : null;
               const on = i === 0;
               return (
-                <View key={id ?? 'more'} style={[st.cell, on && { backgroundColor: t.accentSoft }]}>
+                <View key={id ?? 'more'} style={[st.cell, on && { backgroundColor: t.pill }]}>
                   {d ? d.icon(on ? t.accent : t.ink2, 18) : <MoreHorizontal size={18} color={t.ink2} />}
                   <Text style={{ fontSize: 10, color: on ? t.accent : t.ink2, marginTop: 2 }} numberOfLines={1}>{d ? d.label : '더보기'}</Text>
                 </View>
