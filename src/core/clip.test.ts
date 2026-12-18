@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import { JSDOM } from 'jsdom';
-import { bookmarkDoc, buildClipNote, imageFileName, imageSources, isMailUrl, isPdfUrl, normalizeServerUrl, pdfDoc, pdfFileName, replaceImages, resolveTags, splitTags } from './clip';
+import { bookmarkDoc, buildClipNote, imageFileName, imageSources, isMailUrl, isPdfUrl, normalizeServerUrl, pdfDoc, pdfFileName, readLimited, replaceImages, resolveTags, splitTags } from './clip';
 import { extractPage } from './clipPage';
 import type { PMNode } from './enex';
 
@@ -128,5 +128,39 @@ describe('웹 클리퍼: 메일·PDF', () => {
     expect(pdfFileName('https://a.com/download?id=3')).toBe('문서.pdf');
     const d = pdfDoc({ url: 'https://a.com/r.pdf', hash: 'a'.repeat(32), size: 10, fileName: 'r.pdf' });
     expect(d.content![0].type).toBe('attachment');
+  });
+});
+
+describe('readLimited (그림·PDF 받기 크기 상한)', () => {
+  const stream = (chunks: number[], onCancel?: () => void) =>
+    new ReadableStream<Uint8Array>({
+      pull(c) {
+        const n = chunks.shift();
+        if (n == null) c.close();
+        else c.enqueue(new Uint8Array(n));
+      },
+      cancel: onCancel,
+    });
+
+  it('상한 안이면 모두 읽는다', async () => {
+    const got = await readLimited(new Response(stream([3, 4])), 10);
+    expect(got?.byteLength).toBe(7);
+  });
+
+  it('크기를 미리 알려 주면 본문을 받지 않고 거절한다', async () => {
+    let pulled = false;
+    const body = new ReadableStream({ pull: () => { pulled = true; } });
+    const got = await readLimited(new Response(body, { headers: { 'content-length': '11' } }), 10);
+    expect(got).toBeNull();
+    expect(pulled).toBe(false);
+  });
+
+  it('크기를 모르면 받다가 넘는 순간 끊는다', async () => {
+    let cancelled = false;
+    const chunks = [6, 6, 6, 6];
+    const got = await readLimited(new Response(stream(chunks, () => { cancelled = true; })), 10);
+    expect(got).toBeNull();
+    expect(cancelled).toBe(true);
+    expect(chunks.length).toBeGreaterThan(0); // 남은 조각은 받지 않았다
   });
 });

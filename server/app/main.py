@@ -9,7 +9,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 
 from . import ai, aikeys, assign, assistant, mailin, mcp, presence, auth, calfeed, calsync, linkpreview, clip, comments, db, files, google, live, mailer, mentions, nbshare, semantic, sendnote, spaces, twofa, sharing, sync, versions
 from .config import Settings, load
@@ -239,7 +239,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         root = s.static_dir.resolve()
         index = root / "index.html"
 
-        def _send(f: Path, cache: str, request: Request) -> FileResponse:
+        def _file(f: Path, request: Request, media: str, headers: dict[str, str]) -> Response:
+            # 브라우저가 가진 판과 같으면(If-None-Match) 본문 없이 304 — index.html·sw.js(no-cache)와 하루 지난 vendor를
+            # 다시 열 때 Pi가 같은 파일을 또 보내지 않게 한다 (Starlette FileResponse는 조건부 요청을 보지 않는다)
+            res = FileResponse(f, media_type=media, headers=headers, stat_result=f.stat())
+            etag = res.headers.get("etag")
+            inm = request.headers.get("if-none-match")
+            if etag and inm and (inm.strip() == "*" or etag in (t.strip().removeprefix("W/") for t in inm.split(","))):
+                keep = {k: v for k, v in res.headers.items() if k in ("etag", "cache-control", "vary", "last-modified")}
+                return Response(status_code=304, headers=keep)
+            return res
+
+        def _send(f: Path, cache: str, request: Request) -> Response:
             # 빌드 때 미리 압축해 둔 .br·.gz가 있고 브라우저가 받으면 그것을 보낸다 (vite.config.ts precompress)
             headers = {"cache-control": cache}
             accept = request.headers.get("accept-encoding", "").lower()
@@ -247,18 +258,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             for enc, ext in (("br", ".br"), ("gzip", ".gz")):
                 z = f.with_name(f.name + ext)
                 if enc in accept and z.is_file():
-                    return FileResponse(z, media_type=media, headers={**headers, "content-encoding": enc, "vary": "accept-encoding"})
+                    return _file(z, request, media, {**headers, "content-encoding": enc, "vary": "accept-encoding"})
             if f.with_name(f.name + ".gz").is_file():
                 headers["vary"] = "accept-encoding"
-            return FileResponse(f, media_type=media, headers=headers)
+            return _file(f, request, media, headers)
 
-        @app.get("/{path:path}", include_in_schema=False)
+        @app.api_route("/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)
         def _static(path: str, request: Request):
             # 파일이 있으면 그 파일, 없으면 index.html (공유 링크 /?share=… 등은 화면이 처리)
             f = (root / path).resolve()
             if path and f.is_file() and root in f.parents:
                 cache = "public, max-age=31536000, immutable" if path.startswith("assets/") else "public, max-age=86400" if path.startswith("vendor/") else "no-cache"
                 return _send(f, cache, request)
+            if path.startswith(("assets/", "vendor/")):
+                # 없는 해시 파일에 index.html(200, text/html)을 주면 새 배포 뒤 열려 있던 탭이 '모듈 MIME 오류'로 헷갈리게 실패하고
+                # 프록시·브라우저가 그 HTML을 JS 자리에 저장할 수 있다 → 분명한 404
+                return Response("없는 파일입니다.", status_code=404, media_type="text/plain; charset=utf-8", headers={"cache-control": "no-store"})
             return _send(index, "no-cache", request)
     elif s.static_dir:
         log.warning("NOTE_STATIC_DIR=%s 에 index.html이 없어 화면은 내주지 않습니다 (API만 동작).", s.static_dir)
