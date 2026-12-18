@@ -7,10 +7,22 @@ import { checkFileSize, cleanFileName, guessMime, isImageMime } from '@core/file
 import type { InsertNode } from '../editor/protocol';
 import { storeFile } from './store';
 
-async function bytesOf(uri: string): Promise<Uint8Array> {
-  if (Platform.OS === 'web') return new Uint8Array(await (await fetch(uri)).arrayBuffer());
+/**
+ * 파일 내용. 한도(25 MB)를 넘는 파일은 읽기 전에 거절한다 — 공유 메뉴로 받은 큰 동영상(수 GB)을
+ * 통째로 메모리에 올렸다가 버리면 앱이 멈추거나 꺼진다. name은 오류 글에 쓴다.
+ */
+async function bytesOf(uri: string, name = '파일'): Promise<Uint8Array> {
+  if (Platform.OS === 'web') {
+    const blob = await (await fetch(uri)).blob();
+    const tooBig = checkFileSize(blob.size);
+    if (tooBig) throw new Error(`${name}: ${tooBig}`);
+    return new Uint8Array(await blob.arrayBuffer());
+  }
   const { File } = await import('expo-file-system');
-  return new File(uri).bytes();
+  const f = new File(uri);
+  const tooBig = checkFileSize(f.size ?? 0);
+  if (tooBig) throw new Error(`${name}: ${tooBig}`);
+  return f.bytes();
 }
 
 function toNode(bytes: Uint8Array, name: string, mimeGiven: string | undefined, dim?: { width?: number; height?: number }): InsertNode {
@@ -25,7 +37,7 @@ function toNode(bytes: Uint8Array, name: string, mimeGiven: string | undefined, 
 
 /** 다른 앱이 공유한 파일(이 앱 캐시에 복사된 것) → 노드 */
 export async function fileNode(uri: string, name: string, mime?: string): Promise<InsertNode> {
-  return toNode(await bytesOf(uri), name, mime);
+  return toNode(await bytesOf(uri, name), name, mime);
 }
 
 export async function pickImages(camera = false): Promise<InsertNode[]> {
@@ -49,6 +61,6 @@ export async function pickFiles(): Promise<InsertNode[]> {
   const r = await DocumentPicker.getDocumentAsync({ multiple: true, copyToCacheDirectory: true });
   if (r.canceled) return [];
   const out: InsertNode[] = [];
-  for (const a of r.assets) out.push(toNode(await bytesOf(a.uri), a.name, a.mimeType ?? undefined));
+  for (const a of r.assets) out.push(toNode(await bytesOf(a.uri, a.name), a.name, a.mimeType ?? undefined));
   return out;
 }

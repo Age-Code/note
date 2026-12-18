@@ -9,6 +9,8 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { BookOpen, CalendarDays, CheckCircle2, CornerDownLeft, FileText, Hash, Home, LayoutTemplate, Paperclip, Plus, Search, Sparkles, Trash2, Users, X } from 'lucide-react';
 import { db } from '../db/db';
 import { matchNote, parseQuery } from '../core/search';
+import { taskCounts } from './NoteList';
+import { useAi } from './ai/AiContext';
 import type { View } from './view';
 import { isDesktop, keyLabel } from '../desktop/platform';
 import { noteWebUrl } from './noteLink';
@@ -61,7 +63,11 @@ export function SearchDialog({ initial = '', actions, onClose, shared, newTab }:
     notes: await db.notes.filter((n) => n.active).toArray(),
     notebooks: await db.notebooks.toArray(),
     tags: await db.tags.toArray(),
+    // 'contains:task'·'contains:calendarEvent' 검색이 노트 목록 검색과 같은 결과를 내게
+    tasks: await db.tasks.toArray(),
+    eventNotes: new Set((await db.events.toArray()).map((e) => e.noteGuid).filter(Boolean) as string[]),
   }), []);
+  const ai = useAi();
   useEffect(() => { input.current?.focus(); input.current?.select(); }, []);
   useEffect(() => setIdx(0), [q]);
 
@@ -91,14 +97,15 @@ export function SearchDialog({ initial = '', actions, onClose, shared, newTab }:
     const pq = parseQuery(term);
     const nbMap = new Map(data.notebooks.map((n) => [n.guid, n]));
     const tagMap = new Map(data.tags.map((t) => [t.guid, t]));
+    const taskCount = taskCounts(data.tasks);
     const ctx = {
       now: Date.now(),
       notebookName: (g: string) => nbMap.get(g)?.name ?? '',
       notebookStack: (g: string) => nbMap.get(g)?.stack ?? null,
       tagName: (g: string) => tagMap.get(g)?.name ?? '',
-      tasksOf: () => ({ open: 0, done: 0 }),
-      hasEvent: () => false,
-      attachmentText: () => '',
+      tasksOf: (g: string) => taskCount.get(g) ?? { open: 0, done: 0 },
+      hasEvent: (g: string) => data.eventNotes.has(g),
+      attachmentText: (h: string) => ai.texts.text(h),
     };
     const low = term.toLocaleLowerCase();
     const hits = data.notes.filter((n) => matchNote(pq, n, ctx))
@@ -111,7 +118,7 @@ export function SearchDialog({ initial = '', actions, onClose, shared, newTab }:
       out.push({ key: `nb:${nb.guid}`, icon: <BookOpen size={15} />, title: nb.name, group: '가장 맞는 것', run: () => close(() => actions.setView({ type: 'notebook', guid: nb.guid })) });
     for (const n of hits) out.push({ key: n.guid, note: n.guid, icon: <FileText size={15} />, title: n.title || '제목 없음', sub: nbName(n.notebookGuid), group: '가장 맞는 것', run: () => close(() => actions.openNote(n.guid)) });
     return out;
-  }, [data, term, actions, newTab]);
+  }, [data, term, actions, newTab, ai.texts, ai.version]);
 
   /** Ctrl+L: 고른 노트의 웹 주소 복사 */
   const copyLink = (guid: string) => {

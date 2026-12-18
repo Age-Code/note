@@ -61,6 +61,32 @@ def test_precompressed_static(tmp_path, make_client):
     assert "content-encoding" not in plain.headers and plain.text == "console.log(1)"
 
 
+def test_static_conditional_head_and_missing_asset(tmp_path, make_client):
+    web = tmp_path / "web"
+    (web / "assets").mkdir(parents=True)
+    (web / "index.html").write_text("<!doctype html><title>note</title>")
+    (web / "assets" / "a.js").write_text("console.log(1)")
+    c = make_client(static_dir=web)
+    first = c.get("/", headers={"accept-encoding": "identity"})
+    etag = first.headers["etag"]
+    # 같은 판이면 본문 없이 304 (W/ 약한 표시·여러 값도 알아본다), 다르면 200
+    for inm in (etag, f"W/{etag}", f'"x", {etag}', "*"):
+        r = c.get("/", headers={"if-none-match": inm, "accept-encoding": "identity"})
+        assert r.status_code == 304 and r.content == b"" and r.headers["etag"] == etag and r.headers["cache-control"] == "no-cache"
+        assert "content-security-policy" in r.headers
+    assert c.get("/", headers={"if-none-match": '"other"'}).status_code == 200
+    # HEAD도 받는다 (상태 확인 도구·링크 미리보기)
+    h = c.head("/assets/a.js")
+    assert h.status_code == 200 and h.content == b"" and h.headers["cache-control"].startswith("public, max-age=31536000")
+    # 없는 해시 파일은 index.html이 아니라 404 (새 배포 뒤 열려 있던 탭이 HTML을 JS로 받지 않게)
+    gone = c.get("/assets/old-123.js")
+    assert gone.status_code == 404 and "text/html" not in gone.headers["content-type"] and gone.headers["cache-control"] == "no-store"
+    # 화면 주소·공유 링크는 그대로 index.html
+    for path in ("/", "/?share=abc", "/notes/x", "/assetsx"):
+        r = c.get(path)
+        assert r.status_code == 200 and r.headers["content-type"].startswith("text/html"), path
+
+
 def test_hot_queries_use_indexes(client, tmp_path):
     signup(client)
     c = sqlite3.connect(tmp_path / "note.db")

@@ -4,10 +4,10 @@
  */
 import { ApiError, createBinHttp, createHttp } from '../../src/core/api';
 import {
-  ClipApi, MAX_CLIP_IMAGES, bookmarkDoc, pdfDoc, pdfFileName, buildClipNote, checkImage, imageFileName, imageSources, replaceImages, resolveTags,
+  ClipApi, MAX_CLIP_IMAGES, bookmarkDoc, readLimited, pdfDoc, pdfFileName, buildClipNote, checkImage, imageFileName, imageSources, replaceImages, resolveTags,
   type ClipMode, type PageClip, type StoredImage,
 } from '../../src/core/clip';
-import { IMAGE_NODE } from '../../src/core/files';
+import { IMAGE_NODE, isImageMime } from '../../src/core/files';
 import type { PMNode } from '../../src/core/enex';
 import { loadSettings, saveSettings } from './settings';
 
@@ -79,8 +79,10 @@ export async function storeImages(a: ClipApi, doc: PMNode, fetcher: typeof fetch
       const res = await fetcher(src, { signal: AbortSignal.timeout(20_000) });
       if (!res.ok) throw new Error(String(res.status));
       const mime = (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
-      const bytes = new Uint8Array(await res.arrayBuffer());
-      if (checkImage(bytes, mime)) throw new Error('not image');
+      // 그림이 아니면(로그인 화면 HTML 등) 본문을 받지 않고, 25 MB를 넘으면 받다가 끊는다
+      if (!isImageMime(mime)) throw new Error('not image');
+      const bytes = await readLimited(res);
+      if (!bytes || checkImage(bytes, mime)) throw new Error('not image');
       const hash = await a.uploadFile(bytes, mime);
       stored.set(src, { hash, mime, size: bytes.byteLength, fileName: imageFileName(src, mime, ++n), ...(await dims(bytes, mime)) });
     } catch {
@@ -116,8 +118,8 @@ export async function clip(req: ClipRequest, page?: PageClip): Promise<ClipResul
       const url = tab.url ?? '';
       const res = await fetch(url, { credentials: 'include', signal: AbortSignal.timeout(60_000) });
       if (!res.ok) throw new Error(`PDF를 받지 못했습니다 (${res.status})`);
-      const bytes = new Uint8Array(await res.arrayBuffer());
-      if (bytes.byteLength > 25 * 1024 * 1024) throw new Error('PDF가 25 MB보다 큽니다.');
+      const bytes = await readLimited(res);
+      if (!bytes) throw new Error('PDF가 25 MB보다 큽니다.');
       if (String.fromCharCode(...bytes.subarray(0, 5)) !== '%PDF-') throw new Error('PDF 파일이 아닙니다.');
       const hash = await a.uploadFile(bytes, 'application/pdf');
       const fileName = pdfFileName(url);

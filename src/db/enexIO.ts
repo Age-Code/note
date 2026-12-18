@@ -33,31 +33,39 @@ const cleanTitle = (t: string) => t.replace(CONTROL, ' ').trim().slice(0, LIMITS
  */
 export async function* enexNoteChunks(chunks: AsyncIterable<string> | Iterable<string>): AsyncGenerator<string> {
   let buf = '';
+  // '</note>'가 아직 안 나온 조각은 이어 붙이지 않고 모아 둔다. 큰 첨부가 든 노트를 조각마다 buf += c 하고
+  // indexOf로 찾으면 매번 문자열 전체를 다시 펴서(60 MB 노트에 18초) 제곱 시간이 된다. 이제 노트 하나에 한 번만 합친다.
+  const parts: string[] = [];
+  let tail = '';
   let header = false;
-  let from = 0;
   for await (const c of chunks) {
-    buf += c;
     if (!header) {
+      buf += c;
       if (buf.includes('<en-export')) header = true;
       else if (buf.length > 64 * 1024 || /<(?:html|body)\b/i.test(buf)) throw new EnexError('ENEX 파일이 아닙니다 (en-export 요소가 없음).');
       else continue;
+    } else {
+      // 조각 경계에 걸친 '</note>'도 찾도록 앞 조각의 끝 6글자를 붙여 본다
+      const seen = tail + c;
+      tail = seen.slice(-6);
+      parts.push(c);
+      if (!seen.includes('</note>')) continue;
+      buf += parts.join('');
+      parts.length = 0;
     }
     for (;;) {
-      const end = buf.indexOf('</note>', from);
-      if (end < 0) {
-        from = Math.max(0, buf.length - 7);
-        break;
-      }
+      const end = buf.indexOf('</note>');
+      if (end < 0) break;
       const startAt = buf.lastIndexOf('<note>', end);
       const stop = end + 7;
       if (startAt >= 0) yield buf.slice(startAt, stop);
       buf = buf.slice(stop);
-      from = 0;
     }
     // 노트 밖 글(머리말 등)은 버린다. 다음 <note> 앞부분이 걸칠 수 있어 끝 몇 글자는 남긴다
     const open = buf.indexOf('<note>');
-    if (open > 0) { buf = buf.slice(open); from = 0; }
-    else if (open < 0 && buf.length > 16) { buf = buf.slice(-16); from = 0; }
+    if (open > 0) buf = buf.slice(open);
+    else if (open < 0 && buf.length > 16) buf = buf.slice(-16);
+    tail = buf.slice(-6);
   }
   if (!header) throw new EnexError('ENEX 파일이 아닙니다 (en-export 요소가 없음).');
 }
