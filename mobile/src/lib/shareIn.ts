@@ -3,7 +3,7 @@
  * 규칙(무엇을 어떤 노트로)은 @core/shareIn, 여기는 파일 읽기·이미지 내려받기·저장.
  * 모두 이 기기에 먼저 저장하고(오프라인에서도 됨), 서버 연결이면 평소 동기화가 올린다.
  */
-import { buildClipNote, bookmarkDoc, checkImage, imageFileName, imageSources, MAX_CLIP_IMAGES, replaceImages, type StoredImage } from '@core/clip';
+import { buildClipNote, bookmarkDoc, checkImage, imageFileName, imageSources, MAX_CLIP_IMAGES, readLimited, replaceImages, type StoredImage } from '@core/clip';
 import type { PMNode } from '@core/enex';
 import { sharedDoc, titleFromText, type SharedFile } from '@core/shareIn';
 import type { Note } from '@core/types';
@@ -24,8 +24,10 @@ async function fetchImage(src: string, n: number): Promise<StoredImage | null> {
     const r = await fetch(src, { signal: ctl.signal });
     if (!r.ok) return null;
     const mime = (r.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
-    const bytes = new Uint8Array(await r.arrayBuffer());
-    if (checkImage(bytes, mime)) return null;
+    // 그림이 아니면 본문을 받지 않고, 25 MB를 넘으면 메모리에 올리지 않는다
+    if (!mime.startsWith('image/')) return null;
+    const bytes = await readLimited(r);
+    if (!bytes || checkImage(bytes, mime)) return null;
     return { hash: storeFile(bytes, mime), mime, size: bytes.byteLength, fileName: imageFileName(src, mime, n) };
   } catch {
     return null;

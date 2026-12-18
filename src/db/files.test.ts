@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { NoteDB } from './db';
 import { createRepo, clearLocalData, pendingChanges } from './repo';
 import { fetchMyFile, gcLocalFiles, storeFile, uploadPendingFiles } from './files';
-import { enexPartBase, importEnex, importEnexChunks, notesToEnex } from './enexIO';
+import { enexNoteChunks, enexPartBase, importEnex, importEnexChunks, notesToEnex } from './enexIO';
 import { FileApi } from '../core/fileApi';
 import { md5Bytes } from '../core/files';
 import { bytesToBase64, parseEnex } from '../core/enex';
@@ -137,6 +137,28 @@ describe('ENEX 가져오기·내보내기 (저장소)', () => {
     expect(tasks.map((t) => [t.title, !!t.completed, t.flagged])).toEqual([['청소', true, false], ['장보기', false, true]]);
     const lines = (note.content as { content: { type: string; attrs?: { guid: string } }[] }).content.filter((b) => b.type === 'noteTask');
     expect(lines.map((l) => l.attrs!.guid)).toEqual(tasks.map((t) => t.guid));
+  });
+
+  it('어떤 크기로 나눠 읽어도 노트를 똑같이 자른다', async () => {
+    const xml = '<?xml version="1.0"?>\n<en-export a="1">\n<note><title>가</title></note>\n<note><title>나</title><content><![CDATA[<en-note>x</en-note>]]></content></note><note><title>다</title></note>\n</en-export>';
+    const want = ['<note><title>가</title></note>', '<note><title>나</title><content><![CDATA[<en-note>x</en-note>]]></content></note>', '<note><title>다</title></note>'];
+    for (let size = 1; size <= 12; size++) {
+      const got: string[] = [];
+      for await (const n of enexNoteChunks(xml.match(new RegExp(`[\\s\\S]{1,${size}}`, 'g'))!)) got.push(n);
+      expect(got, `${size}글자씩`).toEqual(want);
+    }
+  });
+
+  it('큰 첨부가 든 노트도 조각 수에 비례한 시간에 자른다', async () => {
+    // 예전에는 조각마다 앞부분 전체를 다시 훑어 40 MB 노트에 수 초~수십 초 걸렸다
+    const big = 'A'.repeat(40 * 1024 * 1024);
+    const xml = `<en-export><note><title>큰</title><resource><data>${big}</data></resource></note><note><title>작은</title></note></en-export>`;
+    function* pieces() { for (let i = 0; i < xml.length; i += 65536) yield xml.slice(i, i + 65536); }
+    const t = performance.now();
+    const sizes: number[] = [];
+    for await (const n of enexNoteChunks(pieces())) sizes.push(n.length);
+    expect(sizes).toEqual([big.length + '<note><title>큰</title><resource><data></data></resource></note>'.length, '<note><title>작은</title></note>'.length]);
+    expect(performance.now() - t).toBeLessThan(3000);
   });
 
   it('ENEX가 아니면 노트북을 만들지 않는다', async () => {

@@ -86,6 +86,8 @@ export function useNoteFilter(key: string) {
 }
 
 export function filterNotes(notes: Note[], f: NoteFilter): Note[] {
+  // 작업 있는 노트: 노트마다 작업 전체를 훑지 않게 처음 물을 때 한 번만 모은다
+  let withTasks: Set<string> | null = null;
   return applyFilter(notes, f, {
     notebookStack: (g) => get('notebook', g)?.stack ?? null,
     withChildren: (g) => {
@@ -94,7 +96,7 @@ export function filterNotes(notes: Note[], f: NoteFilter): Note[] {
       for (let grew = true; grew; ) { grew = false; for (const x of tags) if (x.parentGuid && ids.has(x.parentGuid) && !ids.has(x.guid)) { ids.add(x.guid); grew = true; } }
       return ids;
     },
-    hasTasks: (g) => all('task').some((x) => x.noteGuid === g),
+    hasTasks: (g) => (withTasks ??= new Set(all('task').map((x) => x.noteGuid).filter((x): x is string => !!x))).has(g),
   });
 }
 

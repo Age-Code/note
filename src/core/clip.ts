@@ -123,6 +123,43 @@ export function imageFileName(src: string, mime: string, n: number): string {
   return `이미지 ${n}.${ext}`;
 }
 
+/**
+ * 응답 본문을 max 바이트까지만 읽는다. 넘으면 받다가 끊고 null — 페이지가 가리키는 아주 큰 그림·파일을
+ * 통째로 메모리에 올렸다가 '너무 큼'으로 버리지 않게 (휴대폰은 앱이 꺼질 수 있다).
+ * 크기(content-length)를 미리 알려 주면 본문을 받지도 않는다. 스트림이 없는 환경(React Native)은 크기 확인 뒤 한 번에 읽는다.
+ */
+export async function readLimited(res: Response, max: number = LIMITS.RESOURCE_SIZE_MAX): Promise<Uint8Array | null> {
+  const len = Number(res.headers.get('content-length') ?? '');
+  if (len > max) {
+    await res.body?.cancel().catch(() => undefined);
+    return null;
+  }
+  if (!res.body) {
+    const all = new Uint8Array(await res.arrayBuffer());
+    return all.byteLength > max ? null : all;
+  }
+  const reader = res.body.getReader();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    parts.push(value);
+  }
+  const out = new Uint8Array(size);
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.byteLength;
+  }
+  return out;
+}
+
 /** 이미지 바이트를 첨부로 쓸 수 있는지 (형식·크기) — 쓸 수 없으면 이유 */
 export function checkImage(bytes: Uint8Array, mime: string): string | null {
   if (!isImageMime(mime)) return '이미지가 아님';
