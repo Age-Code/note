@@ -1,7 +1,7 @@
 /** 길게 누르거나 ··· 를 눌렀을 때 뜨는 메뉴 */
 import type { Notebook, Tag } from '@core/types';
 import { TAG_COLORS } from '@core/tagColors';
-import { deleteNotebook, deleteTag, isShortcut, renameNotebook, renameTag, setTagColor, setDefaultNotebook, setNotebookStack, toggleShortcut } from '../lib/store';
+import { createNotebook, createTag, deleteNotebook, deleteTag, isShortcut, renameNotebook, renameTag, setTagColor, setDefaultNotebook, setNotebookStack, toggleShortcut } from '../lib/store';
 import { router } from 'expo-router';
 import { ensureUploaded, myId, online } from '../lib/share';
 import { confirm, prompt, safe, sheet, toast } from './dialogs';
@@ -43,4 +43,17 @@ export async function tagMenu(tag: Tag) {
     ],
     `태그 · ${tag.name}`,
   );
+}
+
+/** 노트북 만들기 (실물: 취소 · 만들기, 이름 칸 + 설명) → 만든 노트북 열기 */
+export async function newNotebookFlow() {
+  const name = await prompt({ title: '노트북 만들기', message: '노트북은 공통된 주제를 중심으로 노트를 정리할 때 유용합니다.', placeholder: '노트북 이름', ok: '만들기' });
+  if (name == null) return;
+  const nb = safe(() => createNotebook(name));
+  if (nb) router.push({ pathname: '/notebook/[guid]', params: { guid: nb.guid } });
+}
+
+export async function newTagFlow() {
+  const name = await prompt({ title: '새 태그', placeholder: '태그 이름', ok: '생성' });
+  if (name != null) safe(() => createTag(name));
 }

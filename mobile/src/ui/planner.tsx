@@ -26,7 +26,7 @@ export function TaskCheck({ task, size = 22 }: { task: Task; size?: number }) {
       accessibilityRole="checkbox"
       accessibilityState={{ checked: done }}
       accessibilityLabel={done ? `'${task.title}' 완료 취소` : `'${task.title}' 완료`}
-      style={{ width: size, height: size, borderRadius: size / 2, borderWidth: 1.5, borderColor: done ? t.task : t.ink3, backgroundColor: done ? t.task : 'transparent', alignItems: 'center', justifyContent: 'center' }}
+      style={{ width: size, height: size, borderRadius: size / 2, borderWidth: 1.5, borderColor: done ? t.ink3 : t.task, backgroundColor: done ? t.ink3 : 'transparent', alignItems: 'center', justifyContent: 'center' }}
     >
       {done ? <Check size={size - 8} color="#fff" strokeWidth={3} /> : null}
     </Pressable>

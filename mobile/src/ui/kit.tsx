@@ -1,17 +1,19 @@
 /** 화면들이 같이 쓰는 조각: 머리줄, 아이콘 버튼, 노트 목록, 떠 있는 새 노트 버튼, 빈 화면, 로고 */
 import { tagColorHex } from '@core/tagColors';
 import { useEffect, useState, type ReactNode } from 'react';
-import { FlatList, Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
+import { FlatList, Image, Pressable, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import Svg, { Path, Rect } from 'react-native-svg';
-import { Bell, CheckCircle2, CheckSquare, ChevronLeft, Circle, Image as ImageIcon, Paperclip, Plus, Star } from 'lucide-react-native';
+import { Bell, CheckCircle2, ChevronLeft, Circle, FilePlus2, Pin, Star } from 'lucide-react-native';
 import { MultiBar } from './MultiBar';
 import type { Note } from '@core/types';
 import { dateLabel } from '@core/tasks';
 import { useTheme } from '../lib/theme';
 import { relDate } from '../lib/format';
-import { createNote, get, isShortcut } from '../lib/store';
+import { createNote, get, getSetting, isShortcut, useVersion } from '../lib/store';
+import { blobs } from '../lib/blobs';
+import { BAR_HEIGHT, setBarHidden, useBarBottom } from './nav';
 import { scanDocument } from '../lib/scan';
 import { toast } from './dialogs';
 
@@ -99,17 +101,21 @@ export function newNote(notebookGuid?: string, tagGuid?: string) {
   router.push({ pathname: '/note/[guid]', params: { guid: n.guid, fresh: '1' } });
 }
 
-/** 오른쪽 아래 코랄 둥근 버튼(새 노트) */
-export function Fab({ onPress, bottom = 20 }: { onPress(): void; bottom?: number }) {
+/**
+ * 오른쪽 아래 떠 있는 둥근 버튼 (실물: 지름 62pt, 오른쪽 여백 16, AI 버튼 바로 위).
+ * 노트 = 코랄(실물 초록), 작업 = 보라, 태그 = 강조색, 캘린더 = 주황.
+ */
+export function Fab({ onPress, label = '새 노트', color, icon }: { onPress(): void; bottom?: number; label?: string; color?: string; icon?: ReactNode }) {
   const t = useTheme();
+  const bottom = useBarBottom() + BAR_HEIGHT + 11;
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel="새 노트"
-      style={({ pressed }) => [s.fab, { bottom, backgroundColor: t.primary, opacity: pressed ? 0.85 : 1 }]}
+      accessibilityLabel={label}
+      style={({ pressed }) => [s.fab, { bottom, backgroundColor: color ?? t.primary, opacity: pressed ? 0.85 : 1 }]}
     >
-      <Plus size={28} color="#fff" strokeWidth={2.5} />
+      {icon ?? <FilePlus2 size={25} color="#fff" strokeWidth={2.2} />}
     </Pressable>
   );
 }
@@ -117,61 +123,164 @@ export function Fab({ onPress, bottom = 20 }: { onPress(): void; bottom?: number
 /** 태그 색 칩 배경 (반투명) */
 export const tagChipColor = (c: string | null | undefined) => { const h = tagColorHex(c); return h ? `${h}40` : undefined; };
 
-function NoteRow({ note, showNotebook, trash, onPress, onLongPress, checked }: { note: Note; showNotebook?: boolean; trash?: boolean; onPress(): void; onLongPress?(): void; checked?: boolean }) {
+export type ListView = 'title' | 'small' | 'large' | 'card';
+export interface ListShow { images: boolean; body: boolean; tags: boolean }
+export const LIST_VIEW_LABEL: Record<ListView, string> = { title: '제목', small: '작게', large: '크게', card: '카드' };
+export const getListView = () => getSetting<ListView>('listView') ?? 'large';
+export const getListShow = (): ListShow => ({ images: true, body: true, tags: true, ...(getSetting<Partial<ListShow>>('listShow') ?? {}) });
+
+export function thumbOf(note: Note): string | null {
+  const img = (note.resources ?? []).find((r) => r.mime.startsWith('image/'));
+  if (!img) return null;
+  try {
+    if (!blobs.has(img.hash)) return null;
+    const uri = blobs.uri(img.hash);
+    return uri.startsWith('data:application/octet-stream') ? uri.replace('application/octet-stream', img.mime) : uri;
+  } catch {
+    return null;
+  }
+}
+
+/** 작업 진행 배지: 연보라 알약 ✓ 0/1 (모두 끝나면 회색) */
+export function TaskBadge({ done, total }: { done: number; total: number }) {
+  const t = useTheme();
+  const all = done >= total;
+  return (
+    <View style={[s.badge, { backgroundColor: all ? t.chip : t.taskSoft }]}>
+      <CheckCircle2 size={12} color={all ? t.ink3 : t.task} />
+      <Text style={[s.badgeText, { color: all ? t.ink3 : t.ink2 }]}>{done}/{total}</Text>
+    </View>
+  );
+}
+
+function TagChip({ name, color }: { name: string; color?: string | null }) {
+  const t = useTheme();
+  const hex = tagColorHex(color);
+  return (
+    <View style={[s.tagChip, { backgroundColor: hex ?? t.chip }]}>
+      <Text style={[s.badgeText, { color: hex ? '#fff' : t.ink2 }]} numberOfLines={1}>{name}</Text>
+    </View>
+  );
+}
+
+/**
+ * 노트 한 줄 — 실물 Evernote 보기 4종 (드라이브 기록 206~212):
+ * 제목 = 한 줄(굵은 제목 …… 날짜) / 작게 = 제목 + 미리보기 1줄 / 크게 = 제목 + 미리보기 2줄 + 아래 날짜·작업·태그 / 카드 = 2열 격자
+ */
+function NoteRow({ note, view, show, showNotebook, trash, onPress, onLongPress, checked }: { note: Note; view: ListView; show: ListShow; showNotebook?: boolean; trash?: boolean; onPress(): void; onLongPress?(): void; checked?: boolean }) {
   const t = useTheme();
   const nb = showNotebook ? get('notebook', note.notebookGuid) : undefined;
-  const tags = note.tagGuids.map((g) => get('tag', g)).filter((x) => !!x);
-  const images = (note.resources ?? []).filter((r) => r.mime.startsWith('image/')).length;
-  const others = (note.resources ?? []).length - images;
-  const snippet = note.contentText.replace(/\s+/g, ' ').trim();
+  const tags = show.tags ? note.tagGuids.map((g) => get('tag', g)).filter((x) => !!x) : [];
+  const snippet = show.body ? note.contentText.replace(/\s+/g, ' ').trim() : '';
+  const thumb = show.images && view !== 'title' ? thumbOf(note) : null;
+  const date = relDate(trash && note.deleted ? note.deleted : note.updated);
+  const reminder = note.attributes.reminderOrder != null && !note.attributes.reminderDoneTime;
+  const pinned = note.attributes.pinned != null;
+  const icons = (
+    <>
+      {pinned ? <Pin size={13} color={t.accent} fill={t.accent} /> : null}
+      {isShortcut('note', note.guid) ? <Star size={13} color="#e8b923" fill="#fcda18" /> : null}
+    </>
+  );
+  const bg = checked ? t.accentSoft : t.panel;
+  const check = checked !== undefined ? (checked ? <CheckCircle2 size={22} color="#fff" fill={t.accent} /> : <Circle size={22} color={t.ink3} />) : null;
+  const meta = (
+    <View style={s.rowMeta}>
+      <Text style={[s.rowDate, { color: t.ink3 }]}>{date}</Text>
+      {nb ? <Text style={[s.rowDate, { color: t.ink3 }]} numberOfLines={1}>· {nb.name}</Text> : null}
+      {reminder ? (
+        <View style={[s.badge, { backgroundColor: t.accentSoft }]}>
+          <Bell size={11} color={t.accent} />
+          {note.attributes.reminderTime != null ? <Text style={[s.badgeText, { color: t.accent }]} numberOfLines={1}>{dateLabel(note.attributes.reminderTime)}</Text> : null}
+        </View>
+      ) : null}
+      {note.todoTotal ? <TaskBadge done={note.todoDone ?? 0} total={note.todoTotal} /> : null}
+      {tags.slice(0, 2).map((tag) => <TagChip key={tag.guid} name={tag.name} color={tag.color} />)}
+      {tags.length > 2 ? <Text style={[s.badgeText, { color: t.ink3 }]}>+{tags.length - 2}</Text> : null}
+    </View>
+  );
+  const a11y = { accessibilityRole: (checked === undefined ? 'button' : 'checkbox') as 'button' | 'checkbox', accessibilityState: checked === undefined ? undefined : { checked } };
+
+  if (view === 'card') {
+    return (
+      <Pressable onPress={onPress} onLongPress={onLongPress} {...a11y}
+        style={({ pressed }) => [s.card, { backgroundColor: pressed ? t.surface : checked ? t.accentSoft : t.editor, borderColor: checked ? t.accent : t.line }]}>
+        <View style={{ flexDirection: 'row', gap: 6 }}>
+          {check}
+          <Text style={[s.cardTitle, { color: t.ink }]} numberOfLines={2}>{note.title || '제목 없음'}</Text>
+        </View>
+        {snippet ? <Text style={[s.cardSnippet, { color: t.ink2 }]} numberOfLines={thumb ? 2 : 5}>{snippet}</Text> : null}
+        {thumb ? <Image source={{ uri: thumb }} style={s.cardThumb} /> : null}
+        <View style={{ flex: 1 }} />
+        <View style={[s.rowMeta, { flexWrap: 'wrap' }]}>
+          {note.todoTotal ? <TaskBadge done={note.todoDone ?? 0} total={note.todoTotal} /> : null}
+          <Text style={[s.rowDate, { color: t.ink3 }]}>{date}</Text>
+          {icons}
+        </View>
+      </Pressable>
+    );
+  }
+  if (view === 'title') {
+    return (
+      <Pressable onPress={onPress} onLongPress={onLongPress} {...a11y}
+        style={({ pressed }) => [s.titleRow, { backgroundColor: pressed ? t.surface : bg, borderBottomColor: t.line }]}>
+        {check}
+        <Text style={[s.rowTitle, { color: t.ink, flexShrink: 1 }]} numberOfLines={1}>{note.title || '제목 없음'}</Text>
+        {note.todoTotal ? <CheckCircle2 size={14} color="#fff" fill={(note.todoDone ?? 0) >= note.todoTotal ? t.ink3 : t.task} /> : null}
+        {icons}
+        <View style={{ flex: 1 }} />
+        <Text style={[s.rowDate, { color: t.ink3 }]}>{date}</Text>
+      </Pressable>
+    );
+  }
   return (
-    <Pressable onPress={onPress} onLongPress={onLongPress} style={({ pressed }) => [s.row, { backgroundColor: pressed || checked ? t.surface : t.panel, borderBottomColor: t.line }]}
-      accessibilityRole={checked === undefined ? 'button' : 'checkbox'} accessibilityState={checked === undefined ? undefined : { checked }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-        {checked !== undefined ? (checked ? <CheckCircle2 size={20} color={t.primary} /> : <Circle size={20} color={t.ink3} />) : null}
-        <Text style={[s.rowTitle, { color: t.ink }]} numberOfLines={1}>{note.title || '제목 없음'}</Text>
-        {isShortcut('note', note.guid) ? <Star size={14} color={t.primary} fill={t.primary} /> : null}
+    <Pressable onPress={onPress} onLongPress={onLongPress} {...a11y}
+      style={({ pressed }) => [s.row, view === 'large' && { minHeight: 100 }, { backgroundColor: pressed ? t.surface : bg, borderBottomColor: t.line }, checked && { borderColor: t.accent }]}>
+      {check ? <View style={{ paddingTop: 2 }}>{check}</View> : null}
+      <View style={{ flex: 1, gap: 3 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <Text style={[s.rowTitle, { color: t.ink }]} numberOfLines={1}>{note.title || '제목 없음'}</Text>
+          {icons}
+        </View>
+        {snippet ? <Text style={[s.rowSnippet, { color: t.ink2 }]} numberOfLines={view === 'large' ? 2 : 1}>{snippet}</Text> : null}
+        {view === 'large' ? <View style={{ flex: 1, minHeight: 8 }} /> : null}
+        {meta}
       </View>
-      {snippet ? <Text style={[s.rowSnippet, { color: t.ink2 }]} numberOfLines={2}>{snippet}</Text> : null}
-      <View style={s.rowMeta}>
-        <Text style={[s.rowDate, { color: t.ink3 }]}>{relDate(trash && note.deleted ? note.deleted : note.updated)}</Text>
-        {nb ? <Text style={[s.rowDate, { color: t.ink3 }]} numberOfLines={1}>· {nb.name}</Text> : null}
-        {note.todoTotal ? (
-          <View style={[s.chip, { backgroundColor: t.chip }]}>
-            <CheckSquare size={12} color={t.accent} />
-            <Text style={[s.chipText, { color: t.ink2 }]}>{note.todoDone ?? 0}/{note.todoTotal}</Text>
-          </View>
-        ) : null}
-        {note.attributes.reminderOrder != null && !note.attributes.reminderDoneTime ? (
-          <View style={[s.chip, { backgroundColor: t.chip }]}>
-            <Bell size={12} color={t.accent} />
-            {note.attributes.reminderTime != null ? <Text style={[s.chipText, { color: t.ink2 }]} numberOfLines={1}>{dateLabel(note.attributes.reminderTime)}</Text> : null}
-          </View>
-        ) : null}
-        {images ? (
-          <View style={[s.chip, { backgroundColor: t.chip }]}>
-            <ImageIcon size={12} color={t.ink2} />
-            <Text style={[s.chipText, { color: t.ink2 }]}>{images}</Text>
-          </View>
-        ) : null}
-        {others ? (
-          <View style={[s.chip, { backgroundColor: t.chip }]}>
-            <Paperclip size={12} color={t.ink2} />
-            <Text style={[s.chipText, { color: t.ink2 }]}>{others}</Text>
-          </View>
-        ) : null}
-        {tags.slice(0, 2).map((tag) => (
-          <View key={tag.guid} style={[s.chip, { backgroundColor: tagChipColor(tag.color) ?? t.chip }]}>
-            <Text style={[s.chipText, { color: t.ink2 }]} numberOfLines={1}>{tag.name}</Text>
-          </View>
-        ))}
-        {tags.length > 2 ? <Text style={[s.chipText, { color: t.ink3 }]}>+{tags.length - 2}</Text> : null}
-      </View>
+      {thumb ? <Image source={{ uri: thumb }} style={view === 'large' ? s.thumbLg : s.thumbSm} /> : null}
     </Pressable>
   );
 }
 
-export function NoteList({ notes, showNotebook, trash, header, empty, onPress, bottomPad = 100 }: {
+/** 빈 목록: 그림 + 굵은 제목 + 회색 설명 + 코랄 '노트 만들기' (실물: 초록 버튼) */
+export function EmptyState({ title, body, action, onAction, color, icon }: { title: string; body?: string; action?: string; onAction?(): void; color?: string; icon?: ReactNode }) {
+  const t = useTheme();
+  return (
+    <View style={s.emptyState}>
+      <View style={[s.blob, { backgroundColor: t.app }]}>
+        {icon ?? (
+          <>
+            <View style={[s.paper, { backgroundColor: '#d9c9f5', transform: [{ rotate: '-12deg' }], left: 18, top: 26 }]} />
+            <View style={[s.paper, { backgroundColor: '#c9eba8', transform: [{ rotate: '10deg' }], left: 60, top: 54 }]} />
+            <View style={[s.paper, { backgroundColor: t.editor, borderColor: t.ink, borderWidth: 2, left: 36, top: 34, width: 64, height: 56 }]}>
+              <View style={[s.line, { backgroundColor: t.ink, width: 34 }]} />
+              <View style={[s.line, { backgroundColor: t.ink, width: 40 }]} />
+              <View style={[s.line, { backgroundColor: t.ink, width: 26 }]} />
+            </View>
+          </>
+        )}
+      </View>
+      <Text style={[s.emptyTitle2, { color: t.ink }]}>{title}</Text>
+      {body ? <Text style={[s.emptyBody2, { color: t.ink2 }]}>{body}</Text> : null}
+      {action && onAction ? (
+        <Pressable onPress={onAction} accessibilityRole="button" style={({ pressed }) => [s.emptyBtn, { backgroundColor: color ?? t.primary, opacity: pressed ? 0.85 : 1 }]}>
+          <Text style={{ color: '#fff', fontSize: 14, fontWeight: '600' }}>{action}</Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+export function NoteList({ notes, showNotebook, trash, header, empty, onPress, bottomPad = 160, selecting, onSelectEnd, onScroll, scrollEventThrottle }: {
   notes: Note[];
   showNotebook?: boolean;
   trash?: boolean;
@@ -179,34 +288,51 @@ export function NoteList({ notes, showNotebook, trash, header, empty, onPress, b
   empty?: ReactNode;
   onPress?(n: Note): void;
   bottomPad?: number;
+  /** ··· → 노트 선택으로 고르기 모드를 켠다 */
+  selecting?: boolean;
+  onSelectEnd?(): void;
+  onScroll?(e: NativeSyntheticEvent<NativeScrollEvent>): void;
+  scrollEventThrottle?: number;
 }) {
   const t = useTheme();
-  // 길게 누르면 여러 노트 고르기 (휴지통·고르기 동작을 따로 받는 목록은 빼고)
+  const v = useVersion();
+  const view = getListView();
+  const show = getListShow();
+  // 길게 누르거나 '노트 선택'으로 여러 노트 고르기 (휴지통·고르기 동작을 따로 받는 목록은 빼고)
   const [picked, setPicked] = useState<string[] | null>(null);
   const canPick = !trash && !onPress;
   const live = new Set(notes.map((n) => n.guid));
   useEffect(() => { setPicked((p) => (p ? p.filter((g) => live.has(g)) : p)); }, [notes]);
-  const toggle = (g: string) => setPicked((p) => { const c = p ?? []; const next = c.includes(g) ? c.filter((x) => x !== g) : [...c, g]; return next.length ? next : null; });
+  useEffect(() => { if (selecting && canPick) setPicked((p) => p ?? []); }, [selecting]);
+  useEffect(() => { setBarHidden(picked != null); }, [picked != null]);
+  const end = () => { setPicked(null); onSelectEnd?.(); };
+  const toggle = (g: string) => setPicked((p) => { const c = p ?? []; return c.includes(g) ? c.filter((x) => x !== g) : [...c, g]; });
+  const cols = view === 'card' ? 2 : 1;
   return (
     <View style={{ flex: 1 }}>
       <FlatList
+        key={cols}
+        numColumns={cols}
         data={notes}
         keyExtractor={(n) => n.guid}
-        extraData={picked}
+        extraData={[picked, v, view]}
+        columnWrapperStyle={cols > 1 ? { gap: 10, paddingHorizontal: 12 } : undefined}
         renderItem={({ item }) => (
-          <NoteRow note={item} showNotebook={showNotebook} trash={trash}
+          <NoteRow note={item} view={view} show={show} showNotebook={showNotebook && view !== 'card'} trash={trash}
             checked={picked ? picked.includes(item.guid) : undefined}
             onLongPress={canPick ? () => toggle(item.guid) : undefined}
             onPress={() => (picked ? toggle(item.guid) : onPress ? onPress(item) : openNote(item.guid))} />
         )}
-        ListHeaderComponent={header ? <>{header}</> : undefined}
+        ListHeaderComponent={header ? <View style={cols > 1 ? { marginBottom: 10 } : undefined}>{header}</View> : undefined}
         ListEmptyComponent={empty ? <>{empty}</> : undefined}
         contentContainerStyle={{ paddingBottom: picked ? 140 : bottomPad }}
         style={{ backgroundColor: t.panel }}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
+        onScroll={onScroll}
+        scrollEventThrottle={scrollEventThrottle}
       />
-      {picked && <MultiBar picked={picked} onDone={() => setPicked(null)} />}
+      {picked && <MultiBar picked={picked} onDone={end} />}
     </View>
   );
 }
@@ -259,14 +385,29 @@ const s = StyleSheet.create({
   empty: { alignItems: 'center', paddingHorizontal: 32, paddingTop: 80, gap: 10 },
   emptyTitle: { fontSize: 16, fontWeight: '600', textAlign: 'center' },
   emptyBody: { fontSize: 14, lineHeight: 20, textAlign: 'center' },
-  fab: { position: 'absolute', right: 20, width: 58, height: 58, borderRadius: 29, alignItems: 'center', justifyContent: 'center', elevation: 4, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } },
-  row: { paddingHorizontal: 18, paddingVertical: 13, borderBottomWidth: StyleSheet.hairlineWidth, gap: 4 },
-  rowTitle: { fontSize: 16, fontWeight: '600', flexShrink: 1 },
-  rowSnippet: { fontSize: 14, lineHeight: 20 },
+  fab: { position: 'absolute', right: 16, width: 62, height: 62, borderRadius: 31, alignItems: 'center', justifyContent: 'center', elevation: 4, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } },
+  row: { flexDirection: 'row', gap: 10, paddingHorizontal: 17, paddingVertical: 14, borderBottomWidth: StyleSheet.hairlineWidth },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 17, minHeight: 50, borderBottomWidth: StyleSheet.hairlineWidth },
+  rowTitle: { fontSize: 16, fontWeight: '700', flexShrink: 1 },
+  rowSnippet: { fontSize: 15, lineHeight: 21 },
   rowMeta: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2, flexWrap: 'nowrap', overflow: 'hidden' },
   rowDate: { fontSize: 12, flexShrink: 1 },
-  chip: { flexDirection: 'row', alignItems: 'center', gap: 3, borderRadius: 10, paddingHorizontal: 7, paddingVertical: 2, maxWidth: 110 },
-  chipText: { fontSize: 11 },
+  badge: { flexDirection: 'row', alignItems: 'center', gap: 3, borderRadius: 5, paddingHorizontal: 6, height: 20, maxWidth: 120 },
+  tagChip: { borderRadius: 4, paddingHorizontal: 6, height: 20, justifyContent: 'center', maxWidth: 110 },
+  badgeText: { fontSize: 12 },
+  thumbLg: { width: 72, height: 72, borderRadius: 6 },
+  thumbSm: { width: 44, height: 44, borderRadius: 4 },
+  card: { flex: 1, height: 245, borderRadius: 8, borderWidth: 1, padding: 12, marginBottom: 10, gap: 6, maxWidth: '50%' },
+  cardTitle: { fontSize: 16, fontWeight: '700', flex: 1, lineHeight: 21 },
+  cardSnippet: { fontSize: 14, lineHeight: 20 },
+  cardThumb: { width: '100%', height: 86, borderRadius: 4 },
+  emptyState: { alignItems: 'center', paddingHorizontal: 36, paddingTop: 72, gap: 8 },
+  blob: { width: 150, height: 140, borderRadius: 70, marginBottom: 14 },
+  paper: { position: 'absolute', width: 52, height: 46, borderRadius: 8, paddingTop: 12, paddingLeft: 10, gap: 7 },
+  line: { height: 2, borderRadius: 1 },
+  emptyTitle2: { fontSize: 15, fontWeight: '700', textAlign: 'center' },
+  emptyBody2: { fontSize: 14, lineHeight: 20, textAlign: 'center' },
+  emptyBtn: { marginTop: 14, borderRadius: 4, paddingHorizontal: 20, height: 39, justifyContent: 'center' },
   count: { fontSize: 12, fontWeight: '600', letterSpacing: 0.5, paddingHorizontal: 18, paddingTop: 12, paddingBottom: 6 },
   listRow: { flexDirection: 'row', alignItems: 'center', minHeight: 52, paddingRight: 12, borderBottomWidth: StyleSheet.hairlineWidth },
   listIcon: { width: 34 },
