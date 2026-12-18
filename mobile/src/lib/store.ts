@@ -7,7 +7,7 @@
 import { isTagColor, type TagColor } from '@core/tagColors';
 import { useSyncExternalStore } from 'react';
 import type { CalEvent, EntityKind, Guid, Note, Notebook, NoteTemplate, Pref, SavedSearch, Shortcut, Tag, Task } from '@core/types';
-import { DAILY_SOURCE, PREF_GUIDS, builtinById, dailySettings, dayStart, findDaily, instantiate, isBuiltin, makePref, type PrefKey } from '@core/templates';
+import { DAILY_SOURCE, PREF_GUIDS, builtinById, dailySettings, dayStart, findDaily, instantiate, isBuiltin, makePref, templateFromNote, type PrefKey } from '@core/templates';
 import { completionPatch, makeEvent, makeTask, normalizeEvent, normalizeTask, stripSync } from '@core/tasks';
 import { newGuid } from '@core/id';
 import { mergedContent, type MergeOptions } from '@core/merge';
@@ -224,6 +224,27 @@ export function duplicateNote(guid: Guid): Note | undefined {
   const n = get('note', guid);
   if (!n) return;
   return createNote(n.notebookGuid, { title: `${n.title || '제목 없음'} 사본`, content: structuredClone(n.content), tagGuids: [...n.tagGuids], attributes: { ...n.attributes } });
+}
+
+/** 노트를 목록 맨 위에 고정·풀기 (웹 repo.setNotePinned과 같은 규칙 — 수정 날짜는 그대로) */
+export function setNotePinned(guid: Guid, on: boolean) {
+  const n = get('note', guid);
+  if (!n) return;
+  const a = { ...n.attributes };
+  if (on) a.pinned = now();
+  else delete a.pinned;
+  patch('note', guid, { attributes: a, dirty: true });
+  changed();
+}
+
+/** 노트를 내 템플릿으로 저장 (웹 repo.saveNoteAsTemplate) */
+export function saveNoteAsTemplate(guid: Guid, name?: string): NoteTemplate | undefined {
+  const n = get('note', guid);
+  if (!n) return;
+  const tpl = templateFromNote(n, newGuid(), validateName(name || n.title || '이름 없는 템플릿', '템플릿'), now());
+  put('template', tpl);
+  changed();
+  return tpl;
 }
 
 export function trashNote(guid: Guid) {

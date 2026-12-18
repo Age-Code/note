@@ -27,6 +27,20 @@ const dark = {
   tabBar: '#1f1f1f',
   task: '#9b84ff',
   event: '#3dbb7a',
+  /** 선택한 탭·옵션의 옅은 강조 바탕 (Evernote 실물: 연인디고 알약 → 우리 청록) */
+  accentSoft: 'rgba(47,164,184,0.20)',
+  /** 작업 진행 배지 바탕 */
+  taskSoft: 'rgba(155,132,255,0.18)',
+  /** 떠 있는 탭 캡슐·흰 원 버튼 */
+  float: '#2a2a2a',
+  /** 홈 작은 타일 */
+  tile: '#2e2e2e',
+  /** 스크래치 패드 메모지 */
+  scratch: '#3d3826',
+  /** AI 버튼 (실물 #141414) — 어두운 화면에서는 한 단계 밝게 */
+  ai: '#3a3a3a',
+  /** 캘린더 강조 (실물 주황) */
+  calendar: '#ec7a4f',
 };
 const light: typeof dark = {
   scheme: 'light' as never,
@@ -48,6 +62,13 @@ const light: typeof dark = {
   tabBar: '#f6f5f4',
   task: '#6f55e0',
   event: '#1f9a5c',
+  accentSoft: '#e3f3f6',
+  taskSoft: '#f1ecfc',
+  float: '#ffffff',
+  tile: '#f2f2f2',
+  scratch: '#fef4bf',
+  ai: '#141414',
+  calendar: '#e46a3c',
 };
 export type Theme = typeof dark;
 export type ThemePref = 'system' | 'light' | 'dark';
