@@ -115,11 +115,10 @@ export function useListPad() {
 
 interface TabBarProps {
   state: { index: number; routes: { name: string; key: string }[] };
-  navigation: { navigate(name: string): void; emit(e: { type: 'tabPress'; target: string; canPreventDefault: true }): { defaultPrevented: boolean } };
 }
 
 /** expo-router Tabs의 tabBar로 쓴다 */
-export function FloatingTabBar({ state, navigation }: TabBarProps) {
+export function FloatingTabBar({ state }: TabBarProps) {
   useVersion();
   const t = useTheme();
   const bottom = useBarBottom();
@@ -134,11 +133,10 @@ export function FloatingTabBar({ state, navigation }: TabBarProps) {
   const tabIds = tabs.map((x) => x.tab);
   const onMoreScreen = !tabIds.includes(current);
 
-  const go = (name: string) => {
-    const route = state.routes.find((r) => r.name === name);
-    if (!route) return;
-    const ev = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
-    if (!ev.defaultPrevented) navigation.navigate(name);
+  // 탭 바꾸기는 섹션 열기와 같은 길(router)로 한다: 탭 막대 props의 navigation이 플랫폼마다 달라 의지하지 않는다
+  const go = (id: SectionId) => {
+    if (section(id).tab === current) return;
+    openSection(id);
   };
 
   const ty = slide.interpolate({ inputRange: [0, 1], outputRange: [0, BAR_HEIGHT + bottom + 20] });
@@ -149,7 +147,7 @@ export function FloatingTabBar({ state, navigation }: TabBarProps) {
           {tabs.map((sec) => {
             const on = current === sec.tab;
             return (
-              <TabItem key={sec.id} label={sec.label} on={on} onPress={() => go(sec.tab!)}>
+              <TabItem key={sec.id} label={sec.label} on={on} onPress={() => go(sec.id)}>
                 {sec.icon(on ? t.accent : t.ink2, 21)}
               </TabItem>
             );
