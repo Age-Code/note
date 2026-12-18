@@ -5,7 +5,7 @@
  */
 import { buildClipNote, bookmarkDoc, checkImage, imageFileName, imageSources, MAX_CLIP_IMAGES, replaceImages, type StoredImage } from '@core/clip';
 import type { PMNode } from '@core/enex';
-import { textBlocks, sharedDoc, titleFromText, type SharedFile } from '@core/shareIn';
+import { sharedDoc, titleFromText, type SharedFile } from '@core/shareIn';
 import type { Note } from '@core/types';
 import { fileNode } from './pick';
 import { createNote, storeFile } from './store';
@@ -52,12 +52,11 @@ export async function saveClip(o: { url: string; comment: string; page: { title:
   let doc = o.page?.doc ?? bookmarkDoc({ url: o.url, title: title || o.url });
   doc = await storeImages(doc);
   // 크기 검사·제목 다듬기는 확장과 같은 규칙을 쓴다 (노트북·태그는 이 기기 것으로 다시 정함)
-  const built = buildClipNote({ title, doc, url: o.url, notebookGuid: '', tagGuids: [] });
-  let content = built.content as PMNode;
-  if (o.comment.trim()) content = { ...content, content: [...textBlocks(o.comment.trim()), { type: 'horizontalRule' }, ...(content.content ?? [])] };
+  // 원본 링크(제목 바로 밑)·메모도 확장과 같은 순서로 붙는다
+  const built = buildClipNote({ title, doc, url: o.url, notebookGuid: '', tagGuids: [], comment: o.comment });
   return createNote(undefined, {
     title: built.title,
-    content,
+    content: built.content as PMNode,
     attributes: { source: SHARE_SOURCE, sourceURL: built.attributes.sourceURL, sourceApplication: APP_NAME },
   });
 }
