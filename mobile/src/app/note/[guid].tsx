@@ -1,29 +1,32 @@
 /**
- * 노트 화면 (명세 ⑤ 7-3): 상단 바(‹ 뒤로 · 실행 취소 · 다시 실행 … ···), 경로 줄(노트북 · 태그),
- * 큰 제목, 본문(웹과 같은 Tiptap 편집기), 키보드 위 서식 툴바.
+ * 노트 화면 (실물 Evernote 휴대폰, 드라이브 기록 132~133·149·151~153·282~283):
+ * 머리 = 흰 동그라미 ‹ / 오른쪽 흰 동그라미 태그+ (편집 중이면 [↶ ↷] 알약) + [공유 | ···] 알약.
+ * 본문 = 회색 노트북 이름(누르면 이동) · 태그 줄 · 큰 제목 · 본문(웹과 같은 Tiptap 편집기), 키보드 위 서식 툴바.
+ * ··· = 전체 화면 '노트 작업 메뉴'. 휴지통 노트는 '휴지통' 표시 + 아래 '읽기 전용' 알약, 메뉴는 복원·영구 삭제.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { Bell, Book, CheckCircle2, ChevronRight, MoreHorizontal, Plus, Redo2, Undo2, X } from 'lucide-react-native';
+import { Bell, CalendarPlus, CheckCircle2, ChevronLeft, ChevronRight, Copy, FileCode, FileDown, FolderInput, History, LayoutTemplate, Lock, Mail, MessageSquare, MoreHorizontal, Pin, Printer, Redo2, RotateCcw, Share as ShareIcon, Sparkles, Star, Tag as TagIcon, Trash2, Undo2, X } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { dateLabel, quickTimes, timeLabel, toDateInput, toTimeInput } from '@core/tasks';
 import { remindersChanged } from '../../lib/notify';
 import { newEventScreen, newTaskScreen, openTask } from '../../ui/planner';
 import { toMarkdown } from '@core/markdown';
 import {
-  addTagToNote, all, clearNoteReminder, createTask, setTaskDone, discardIfEmpty, setNoteReminder, setNoteReminderDone, duplicateNote, get, isShortcut, moveNote, removeTagFromNote, toggleShortcut, trashNote,
-  updateNoteContent, updateNoteTitle, useVersion,
+  addTagToNote, all, clearNoteReminder, createTask, setTaskDone, discardIfEmpty, setNoteReminder, setNoteReminderDone, duplicateNote, get, getSetting, isShortcut, moveNote, removeTagFromNote, toggleShortcut, trashNote,
+  updateNoteContent, updateNoteTitle, useVersion, expungeNote, restoreNote, saveNoteAsTemplate, setNotePinned,
 } from '../../lib/store';
 import { pickFiles, pickImages } from '../../lib/pick';
-import { relDate } from '../../lib/format';
 import { useTheme } from '../../lib/theme';
 import { EditorView, type EditorHandle } from '../../editor/EditorView';
 import type { ActiveState, InsertNode } from '../../editor/protocol';
 import { editorFinder, moreSheet, notifyMention } from '../../lib/mentions';
 import { exportPdf, printNote } from '../../lib/print';
-import { Empty, Header, IconBtn, tagChipColor } from '../../ui/kit';
+import { Empty, Header, tagChipColor } from '../../ui/kit';
+import { NoteActionsModal, type NoteActionItem, type NoteTile } from '../../ui/NoteActions';
 import { Toolbar, type ToolAction } from '../../ui/Toolbar';
-import { prompt, safe, sheet, toast } from '../../ui/dialogs';
+import { confirm, prompt, safe, sheet, toast } from '../../ui/dialogs';
 import { openShare } from '../../ui/menus';
 import { ensureUploaded, myId, online, sendByMail } from '../../lib/share';
 import { useAiStatus } from '../../lib/ai';
@@ -39,6 +42,8 @@ export default function NoteScreen() {
   const editor = useRef<EditorHandle>(null);
   const [ready, setReady] = useState(false);
   const [focused, setFocused] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [titleFocus, setTitleFocus] = useState(false);
   const [active, setActive] = useState<ActiveState | null>(null);
   const [title, setTitle] = useState(note?.title ?? '');
   const titleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -201,80 +206,107 @@ export default function NoteScreen() {
       `작업 ${noteTasks.filter((x) => x.completed).length}/${noteTasks.length}`,
     );
 
-  const menu = () =>
-    sheet(
-      [
-        { label: hasReminder ? `리마인더 (${reminderLabel})` : '리마인더 추가', onPress: reminderMenu },
-        ...(ai?.enabled ? [{ label: 'AI 편집', onPress: () => void openAi() }] : []),
-        { label: '작업 추가', onPress: addNoteTask },
-        { label: '일정 추가', onPress: () => newEventScreen({ noteGuid: note.guid }) },
-        ...(online()
-          ? [
-              { label: '공유', onPress: () => void openShare('note', note.guid, titleRef.current) },
-              { label: '메일로 보내기', onPress: () => void sendByMail(note.guid, titleRef.current) },
-              {
-                label: '노트 기록',
-                onPress: async () => {
-                  const why = await ensureUploaded('note', note.guid);
-                  if (why) return toast(why);
-                  router.push({ pathname: '/history/[guid]', params: { guid: note.guid, owner: myId() } });
-                },
-              },
-              {
-                label: '댓글',
-                onPress: async () => {
-                  const why = await ensureUploaded('note', note.guid);
-                  if (why) return toast(why);
-                  router.push({ pathname: '/comments/[guid]', params: { guid: note.guid, owner: myId(), title: titleRef.current } });
-                },
-              },
-            ]
-          : []),
-        { label: '노트북으로 옮기기', onPress: pickNotebook },
-        { label: '태그 추가', onPress: addTag },
-        { label: isShortcut('note', note.guid) ? '바로가기에서 빼기' : '바로가기에 넣기', onPress: () => safe(() => toggleShortcut({ kind: 'note', id: note.guid })) },
-        { label: '복제', onPress: () => { const c = duplicateNote(note.guid); if (c) router.replace({ pathname: '/note/[guid]', params: { guid: c.guid } }); } },
-        { label: '인쇄', onPress: () => void printNote((m) => editor.current?.post(m), titleRef.current, get('notebook', note.notebookGuid)?.name ?? '').catch((e) => toast(e instanceof Error ? e.message : String(e))) },
-        { label: 'PDF로 내보내기', onPress: () => void exportPdf((m) => editor.current?.post(m), titleRef.current, get('notebook', note.notebookGuid)?.name ?? '').catch((e) => toast(e instanceof Error ? e.message : String(e))) },
-        { label: 'Markdown으로 보내기', onPress: () => void Share.share({ title: note.title || '제목 없음', message: toMarkdown(note.title, note.content) }) },
-        {
-          label: '노트 정보',
-          onPress: () => toast(`만든 날 ${new Date(note.created).toLocaleString('ko-KR')} · 고친 날 ${new Date(note.updated).toLocaleString('ko-KR')} · ${note.contentLength.toLocaleString('ko-KR')}자`),
-        },
-        { label: '휴지통으로', danger: true, onPress: () => { trashNote(note.guid); toast('휴지통으로 옮겼습니다'); router.back(); } },
-      ],
-      note.title || '제목 없음',
-    );
+  const fail = (e: unknown) => toast(e instanceof Error ? e.message : String(e));
+  const share = () => (online() ? void openShare('note', note.guid, titleRef.current) : void Share.share({ title: note.title || '제목 없음', message: toMarkdown(note.title, note.content) }));
+  const needUpload = (fn: () => void) => async () => {
+    const why = await ensureUploaded('note', note.guid);
+    if (why) return toast(why);
+    fn();
+  };
+  const saveTemplate = async () => {
+    const name = await prompt({ title: '템플릿으로 저장', value: titleRef.current || '', placeholder: '템플릿 이름', ok: '저장' });
+    if (name == null) return;
+    if (safe(() => saveNoteAsTemplate(note.guid, name))) toast('템플릿으로 저장했습니다.');
+  };
+  const pinned = !!note.attributes.pinned;
+  const ic = (el: (c: string) => ReactNode, danger?: boolean) => el(danger ? t.danger : t.ink);
+  const tiles: NoteTile[] = readOnly ? [] : [
+    { label: '공유', icon: <ShareIcon size={22} color={t.ink} />, onPress: share },
+    { label: '이동', icon: <FolderInput size={22} color={t.ink} />, onPress: () => void pickNotebook() },
+    { label: '태그', icon: <TagIcon size={22} color={t.ink} />, onPress: () => void addTag() },
+  ];
+  const groups: NoteActionItem[][] = readOnly
+    ? [
+        [{ label: '노트 복원', icon: ic((c) => <RotateCcw size={20} color={c} />), onPress: () => { restoreNote(note.guid); toast('노트를 복원했습니다.'); } }],
+        [{
+          label: '노트 영구 삭제', danger: true, icon: ic((c) => <Trash2 size={20} color={c} />, true),
+          onPress: async () => {
+            if (!(await confirm({ title: '노트 영구 삭제', message: '이 노트를 영구히 지웁니다. 되돌릴 수 없습니다.', ok: '영구 삭제', danger: true }))) return;
+            expungeNote(note.guid);
+            router.back();
+          },
+        }],
+      ]
+    : [
+        [
+          { label: '노트 복제', icon: ic((c) => <Copy size={20} color={c} />), onPress: () => { const c = duplicateNote(note.guid); if (c) router.replace({ pathname: '/note/[guid]', params: { guid: c.guid } }); } },
+          ...(ai?.enabled ? [{ label: 'AI 편집', icon: <Sparkles size={20} color={t.accent} />, onPress: () => void openAi() }] : []),
+          { label: '작업 추가', icon: ic((c) => <CheckCircle2 size={20} color={c} />), onPress: () => void addNoteTask() },
+          { label: '일정 추가', icon: ic((c) => <CalendarPlus size={20} color={c} />), onPress: () => newEventScreen({ noteGuid: note.guid }) },
+        ],
+        [
+          { label: '태그 추가', more: true, icon: ic((c) => <TagIcon size={20} color={c} />), onPress: () => void addTag() },
+          { label: hasReminder ? '알리미 바꾸기' : '알리미 추가', detail: hasReminder ? reminderLabel : undefined, more: !hasReminder, icon: ic((c) => <Bell size={20} color={c} />), onPress: () => void reminderMenu() },
+        ],
+        [
+          { label: isShortcut('note', note.guid) ? '바로가기에서 제거' : '바로가기에 추가', icon: ic((c) => <Star size={20} color={c} />), onPress: () => safe(() => toggleShortcut({ kind: 'note', id: note.guid })) },
+          { label: pinned ? '노트북 고정 해제' : '노트북에 고정하기', icon: ic((c) => <Pin size={20} color={c} />), onPress: () => { safe(() => setNotePinned(note.guid, !pinned)); toast(pinned ? '고정을 풀었습니다.' : '노트북 맨 위에 고정했습니다.'); } },
+        ],
+        [{ label: '휴지통으로 옮기기', danger: true, icon: ic((c) => <Trash2 size={20} color={c} />, true), onPress: () => { trashNote(note.guid); toast('휴지통으로 옮겼습니다'); router.back(); } }],
+        [
+          ...(online()
+            ? [
+                { label: '메일로 보내기', icon: ic((c) => <Mail size={20} color={c} />), onPress: () => void sendByMail(note.guid, titleRef.current) },
+                { label: '노트 기록', more: true, icon: ic((c) => <History size={20} color={c} />), onPress: needUpload(() => router.push({ pathname: '/history/[guid]', params: { guid: note.guid, owner: myId() } })) },
+                { label: '댓글', more: true, icon: ic((c) => <MessageSquare size={20} color={c} />), onPress: needUpload(() => router.push({ pathname: '/comments/[guid]', params: { guid: note.guid, owner: myId(), title: titleRef.current } })) },
+              ]
+            : []),
+          { label: '노트 인쇄', icon: ic((c) => <Printer size={20} color={c} />), onPress: () => void printNote((m) => editor.current?.post(m), titleRef.current, nb?.name ?? '').catch(fail) },
+          { label: 'PDF로 내보내기', icon: ic((c) => <FileDown size={20} color={c} />), onPress: () => void exportPdf((m) => editor.current?.post(m), titleRef.current, nb?.name ?? '').catch(fail) },
+          { label: 'Markdown으로 보내기', icon: ic((c) => <FileCode size={20} color={c} />), onPress: () => void Share.share({ title: note.title || '제목 없음', message: toMarkdown(note.title, note.content) }) },
+          { label: '템플릿으로 저장', icon: ic((c) => <LayoutTemplate size={20} color={c} />), onPress: () => void saveTemplate() },
+        ],
+      ];
+  const when = (ms: number) => new Date(ms).toLocaleString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const words = note.contentText.trim() ? note.contentText.trim().split(/\s+/).length : 0;
+  const info = {
+    title: note.title,
+    rows: [
+      ['생성됨', when(note.created)],
+      ['업데이트됨', when(note.updated)],
+      ['노트북', nb?.name ?? '-'],
+      ['크기', `${words.toLocaleString('ko-KR')}단어 · ${note.contentLength.toLocaleString('ko-KR')}자`],
+      ['URL', note.attributes.sourceURL || '출처가 제공되지 않음'],
+    ] as [string, string][],
+  };
+  const tagsTop = getSetting<boolean>('noteTagsTop') ?? true;
 
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: t.editor }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <Header
-        back
-        left={
-          readOnly ? null : (
-            <>
-              <IconBtn label="실행 취소" disabled={!active?.canUndo} onPress={() => editor.current?.post({ type: 'command', name: 'undo' })}><Undo2 size={20} color={t.ink2} /></IconBtn>
-              <IconBtn label="다시 실행" disabled={!active?.canRedo} onPress={() => editor.current?.post({ type: 'command', name: 'redo' })}><Redo2 size={20} color={t.ink2} /></IconBtn>
-            </>
-          )
-        }
-        title={<Text style={{ color: t.ink3, fontSize: 12 }} numberOfLines={1}>{readOnly ? '휴지통에 있는 노트 (읽기 전용)' : `${relDate(note.updated)} 수정`}</Text>}
-        right={readOnly ? null : <IconBtn label="노트 메뉴" onPress={menu}><MoreHorizontal size={22} color={t.ink2} /></IconBtn>}
+      <NoteHeader
+        readOnly={readOnly}
+        editing={focused || titleFocus}
+        canUndo={!!active?.canUndo}
+        canRedo={!!active?.canRedo}
+        onUndo={() => editor.current?.post({ type: 'command', name: 'undo' })}
+        onRedo={() => editor.current?.post({ type: 'command', name: 'redo' })}
+        onTag={() => void addTag()}
+        onShare={share}
+        onMore={() => setMenuOpen(true)}
       />
 
       <View style={{ backgroundColor: t.editor }}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.path} keyboardShouldPersistTaps="handled">
           <Pressable onPress={readOnly ? undefined : pickNotebook} style={s.pathItem} accessibilityRole="button" accessibilityLabel="노트북 바꾸기">
-            <Book size={14} color={t.ink3} />
-            {nb?.stack ? (
+            {readOnly ? <Text style={[s.pathText, { color: t.ink3 }]}>휴지통</Text> : nb?.stack ? (
               <>
                 <Text style={[s.pathText, { color: t.ink3 }]}>{nb.stack}</Text>
                 <ChevronRight size={12} color={t.ink3} />
               </>
             ) : null}
-            <Text style={[s.pathText, { color: t.ink2 }]}>{nb?.name ?? '노트북'}</Text>
+            {readOnly ? null : <Text style={[s.pathText, { color: t.ink3 }]}>{nb?.name ?? '노트북'}</Text>}
           </Pressable>
-          {tags.map((tag) => (
+          {(tagsTop ? tags : []).map((tag) => (
             <Pressable
               key={tag.guid}
               onPress={() => (readOnly ? undefined : sheet([
@@ -299,12 +331,6 @@ export default function NoteScreen() {
               <Text style={[s.tagText, { color: t.task }]}>작업 {noteTasks.filter((x) => x.completed).length}/{noteTasks.length}</Text>
             </Pressable>
           ) : null}
-          {!readOnly ? (
-            <Pressable onPress={addTag} style={[s.tag, { borderColor: t.line, borderWidth: 1, borderStyle: 'dashed' }]} accessibilityLabel="태그 추가">
-              <Plus size={11} color={t.ink3} />
-              <Text style={[s.tagText, { color: t.ink3 }]}>태그</Text>
-            </Pressable>
-          ) : null}
         </ScrollView>
         <TextInput
           value={title}
@@ -322,8 +348,9 @@ export default function NoteScreen() {
           returnKeyType="next"
           autoFocus={fresh === '1'}
           onSubmitEditing={() => editor.current?.post({ type: 'command', name: 'focusEnd' })}
-          onFocus={() => (editing.current = true)}
+          onFocus={() => { editing.current = true; setTitleFocus(true); }}
           onBlur={() => {
+            setTitleFocus(false);
             editing.current = focused;
             if (titleTimer.current) clearTimeout(titleTimer.current);
             titleTimer.current = null;
@@ -365,13 +392,76 @@ export default function NoteScreen() {
         onApply={(how, html) => aiSnap && editor.current?.post({ type: 'apply', how, html, from: aiSnap.from, to: aiSnap.to })}
         onTitle={(v) => { setTitle(v); updateNoteTitle(note.guid, v); }}
       />
+      {readOnly ? (
+        <View pointerEvents="none" style={s.readOnlyWrap}>
+          <View style={[s.readOnly, { backgroundColor: t.tile }]}>
+            <Lock size={13} color={t.ink2} />
+            <Text style={{ color: t.ink2, fontSize: 13, fontWeight: '600' }}>읽기 전용</Text>
+          </View>
+        </View>
+      ) : null}
+      <NoteActionsModal visible={menuOpen} onClose={() => setMenuOpen(false)} tiles={tiles} groups={groups} info={readOnly ? null : info} />
     </KeyboardAvoidingView>
   );
 }
 
-const PLACEHOLDER = '내용을 입력하세요';
+/** 흰 동그라미·알약 단추 (연한 그림자) */
+function Round({ children, onPress, label, disabled }: { children: ReactNode; onPress(): void; label: string; disabled?: boolean }) {
+  const t = useTheme();
+  return (
+    <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityLabel={label} hitSlop={4}
+      style={({ pressed }) => [s.round, { backgroundColor: pressed ? t.surface : t.float, borderColor: t.line, opacity: disabled ? 0.4 : 1 }]}>
+      {children}
+    </Pressable>
+  );
+}
+
+function NoteHeader({ readOnly, editing, canUndo, canRedo, onUndo, onRedo, onTag, onShare, onMore }: {
+  readOnly: boolean; editing: boolean; canUndo: boolean; canRedo: boolean;
+  onUndo(): void; onRedo(): void; onTag(): void; onShare(): void; onMore(): void;
+}) {
+  const t = useTheme();
+  const insets = useSafeAreaInsets();
+  const pill = [s.pill, { backgroundColor: t.float, borderColor: t.line }];
+  const half = ({ pressed }: { pressed: boolean }) => [s.half, pressed && { backgroundColor: t.surface }];
+  return (
+    <View style={[s.head, { paddingTop: insets.top + 6, backgroundColor: t.editor }]}>
+      <Round label="뒤로" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}><ChevronLeft size={22} color={t.ink} /></Round>
+      <View style={{ flex: 1 }} />
+      {readOnly ? (
+        <Round label="노트 작업 메뉴" onPress={onMore}><MoreHorizontal size={20} color={t.ink} /></Round>
+      ) : (
+        <>
+          {editing ? (
+            <View style={pill}>
+              <Pressable onPress={onUndo} disabled={!canUndo} style={half} accessibilityRole="button" accessibilityLabel="실행 취소"><Undo2 size={18} color={canUndo ? t.ink : t.ink3} /></Pressable>
+              <View style={[s.sep, { backgroundColor: t.line }]} />
+              <Pressable onPress={onRedo} disabled={!canRedo} style={half} accessibilityRole="button" accessibilityLabel="다시 실행"><Redo2 size={18} color={canRedo ? t.ink : t.ink3} /></Pressable>
+            </View>
+          ) : (
+            <Round label="태그 추가" onPress={onTag}><TagIcon size={18} color={t.ink} /></Round>
+          )}
+          <View style={pill}>
+            <Pressable onPress={onShare} style={half} accessibilityRole="button" accessibilityLabel="공유"><ShareIcon size={18} color={t.ink} /></Pressable>
+            <View style={[s.sep, { backgroundColor: t.line }]} />
+            <Pressable onPress={onMore} style={half} accessibilityRole="button" accessibilityLabel="노트 작업 메뉴"><MoreHorizontal size={20} color={t.ink} /></Pressable>
+          </View>
+        </>
+      )}
+    </View>
+  );
+}
+
+const PLACEHOLDER = '쓰기 시작';
 
 const s = StyleSheet.create({
+  head: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, paddingBottom: 6 },
+  round: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth, shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 4, shadowOffset: { width: 0, height: 1 }, elevation: 2 },
+  pill: { flexDirection: 'row', alignItems: 'center', height: 38, borderRadius: 19, borderWidth: StyleSheet.hairlineWidth, shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 4, shadowOffset: { width: 0, height: 1 }, elevation: 2 },
+  half: { width: 44, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 19 },
+  sep: { width: StyleSheet.hairlineWidth, height: 20 },
+  readOnlyWrap: { position: 'absolute', left: 0, right: 0, bottom: 34, alignItems: 'center' },
+  readOnly: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14, height: 32, borderRadius: 16 },
   path: { alignItems: 'center', gap: 6, paddingHorizontal: 18, paddingTop: 10, paddingBottom: 2 },
   pathItem: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingVertical: 4, paddingRight: 4 },
   pathText: { fontSize: 13 },
