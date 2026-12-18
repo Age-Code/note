@@ -1,7 +1,7 @@
 /** 길게 누르거나 ··· 를 눌렀을 때 뜨는 메뉴 */
-import type { Notebook, Tag } from '@core/types';
+import type { Note, Notebook, Tag } from '@core/types';
 import { TAG_COLORS } from '@core/tagColors';
-import { createNotebook, createTag, deleteNotebook, deleteTag, isShortcut, renameNotebook, renameTag, setTagColor, setDefaultNotebook, setNotebookStack, toggleShortcut } from '../lib/store';
+import { all, createNotebook, createTag, deleteNotebook, duplicateNote, moveNote, setNotePinned, trashNote, deleteTag, isShortcut, renameNotebook, renameTag, setTagColor, setDefaultNotebook, setNotebookStack, toggleShortcut } from '../lib/store';
 import { router } from 'expo-router';
 import { ensureUploaded, myId, online } from '../lib/share';
 import { confirm, prompt, safe, sheet, toast } from './dialogs';
@@ -56,4 +56,26 @@ export async function newNotebookFlow() {
 export async function newTagFlow() {
   const name = await prompt({ title: '새 태그', placeholder: '태그 이름', ok: '생성' });
   if (name != null) safe(() => createTag(name));
+}
+
+/** 노트 줄 밀기 → 더보기 (실물: 노트 행 왼쪽 밀기 · 더보기) */
+export async function noteRowMenu(note: Note) {
+  const pinned = !!note.attributes.pinned;
+  await sheet(
+    [
+      { label: isShortcut('note', note.guid) ? '바로가기에서 제거' : '바로가기에 추가', onPress: () => safe(() => toggleShortcut({ kind: 'note', id: note.guid })) },
+      { label: pinned ? '노트북 고정 해제' : '노트북에 고정하기', onPress: () => safe(() => setNotePinned(note.guid, !pinned)) },
+      {
+        label: '이동',
+        onPress: () => void sheet(
+          all('notebook').sort((a, b) => a.name.localeCompare(b.name, 'ko')).map((x) => ({ label: x.name, selected: x.guid === note.notebookGuid, onPress: () => safe(() => moveNote(note.guid, x.guid)) })),
+          '노트 이동',
+        ),
+      },
+      { label: '노트 복제', onPress: () => { const c = safe(() => duplicateNote(note.guid)); if (c) toast('노트를 복제했습니다.'); } },
+      ...(online() ? [{ label: '공유', onPress: () => void openShare('note', note.guid, note.title) }] : []),
+      { label: '휴지통으로 옮기기', danger: true, onPress: () => { safe(() => trashNote(note.guid)); toast('휴지통으로 옮겼습니다'); } },
+    ],
+    note.title || '제목 없음',
+  );
 }

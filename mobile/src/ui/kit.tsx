@@ -5,17 +5,19 @@ import { FlatList, Image, Pressable, StyleSheet, Text, View, type NativeScrollEv
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import Svg, { Path, Rect } from 'react-native-svg';
-import { Bell, CheckCircle2, ChevronLeft, Circle, FilePlus2, Pin, Star } from 'lucide-react-native';
+import { Bell, CheckCircle2, ChevronLeft, Circle, FilePlus2, MoreHorizontal, Pin, Star, Trash2 } from 'lucide-react-native';
 import { MultiBar } from './MultiBar';
 import type { Note } from '@core/types';
 import { dateLabel } from '@core/tasks';
 import { useTheme } from '../lib/theme';
 import { relDate } from '../lib/format';
-import { createNote, get, getSetting, isShortcut, useVersion } from '../lib/store';
+import { createNote, get, getSetting, isShortcut, toggleShortcut, trashNote, useVersion } from '../lib/store';
 import { blobs } from '../lib/blobs';
 import { BAR_HEIGHT, setBarHidden, useBarBottom } from './nav';
 import { scanDocument } from '../lib/scan';
-import { toast } from './dialogs';
+import { safe, toast } from './dialogs';
+import { SwipeRow, swipeJustEnded } from './SwipeRow';
+import { noteRowMenu } from './menus';
 
 export function Logo({ size = 28 }: { size?: number }) {
   return (
@@ -317,12 +319,24 @@ export function NoteList({ notes, showNotebook, trash, header, empty, onPress, b
         keyExtractor={(n) => n.guid}
         extraData={[picked, v, view]}
         columnWrapperStyle={cols > 1 ? { gap: 10, paddingHorizontal: 12 } : undefined}
-        renderItem={({ item }) => (
-          <NoteRow note={item} view={view} show={show} showNotebook={showNotebook && view !== 'card'} trash={trash}
-            checked={picked ? picked.includes(item.guid) : undefined}
-            onLongPress={canPick ? () => toggle(item.guid) : undefined}
-            onPress={() => (picked ? toggle(item.guid) : onPress ? onPress(item) : openNote(item.guid))} />
-        )}
+        renderItem={({ item }) => {
+          const row = (
+            <NoteRow note={item} view={view} show={show} showNotebook={showNotebook && view !== 'card'} trash={trash}
+              checked={picked ? picked.includes(item.guid) : undefined}
+              onLongPress={canPick ? () => toggle(item.guid) : undefined}
+              onPress={() => { if (swipeJustEnded()) return; if (picked) toggle(item.guid); else if (onPress) onPress(item); else openNote(item.guid); }} />
+          );
+          // 실물처럼 줄을 왼쪽으로 밀면 더보기 · 바로가기 · 삭제 (카드 보기·고르기·휴지통 목록은 빼고)
+          if (!canPick || cols > 1) return row;
+          const starred = isShortcut('note', item.guid);
+          return (
+            <SwipeRow disabled={!!picked} actions={[
+              { label: '더보기', color: t.ink3, icon: <MoreHorizontal size={20} color="#fff" />, onPress: () => void noteRowMenu(item) },
+              { label: starred ? '바로가기 제거' : '바로가기', color: t.accent, icon: <Star size={19} color="#fff" fill={starred ? '#fff' : 'none'} />, onPress: () => safe(() => toggleShortcut({ kind: 'note', id: item.guid })) },
+              { label: '삭제', color: t.danger, icon: <Trash2 size={19} color="#fff" />, onPress: () => { safe(() => trashNote(item.guid)); toast('휴지통으로 옮겼습니다'); } },
+            ]}>{row}</SwipeRow>
+          );
+        }}
         ListHeaderComponent={header ? <View style={cols > 1 ? { marginBottom: 10 } : undefined}>{header}</View> : undefined}
         ListEmptyComponent={empty ? <>{empty}</> : undefined}
         contentContainerStyle={{ paddingBottom: picked ? 140 : bottomPad }}

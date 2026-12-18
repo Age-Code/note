@@ -25,6 +25,8 @@ export interface EditorEvents {
   /** 본문 작업 줄: 열기 · 끝냄 바꾸기 */
   onOpenTask?(guid: string): void;
   onToggleTask?(guid: string): void;
+  /** 노트 안 찾기 결과 */
+  onFindState?(index: number, total: number): void;
 }
 
 /** 첨부 하나를 data: 주소로 (없거나 못 받으면 null) */
@@ -111,6 +113,8 @@ export function handleMessage(raw: string, post: (m: ToEditor) => void, ev: Edit
       return ev.onOpenTask?.(m.guid);
     case 'toggleTask':
       return ev.onToggleTask?.(m.guid);
+    case 'findState':
+      return ev.onFindState?.(m.index, m.total);
     case 'openUrl':
       if (/^https?:\/\//i.test(m.url)) void Linking.openURL(m.url).catch(() => undefined);
       return;

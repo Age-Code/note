@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { Bell, CalendarPlus, CheckCircle2, ChevronLeft, ChevronRight, Copy, FileCode, FileDown, FolderInput, History, LayoutTemplate, Lock, Mail, MessageSquare, MoreHorizontal, Pin, Printer, Redo2, RotateCcw, Share as ShareIcon, Sparkles, Star, Tag as TagIcon, Trash2, Undo2, X } from 'lucide-react-native';
+import { Bell, CalendarPlus, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Link2, Search, Copy, FileCode, FileDown, FolderInput, History, LayoutTemplate, Lock, Mail, MessageSquare, MoreHorizontal, Pin, Printer, Redo2, RotateCcw, Share as ShareIcon, Sparkles, Star, Tag as TagIcon, Trash2, Undo2, X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { dateLabel, quickTimes, timeLabel, toDateInput, toTimeInput } from '@core/tasks';
 import { remindersChanged } from '../../lib/notify';
@@ -26,7 +26,9 @@ import { exportPdf, printNote } from '../../lib/print';
 import { Empty, Header, tagChipColor } from '../../ui/kit';
 import { NoteActionsModal, type NoteActionItem, type NoteTile } from '../../ui/NoteActions';
 import { Toolbar, type ToolAction } from '../../ui/Toolbar';
-import { confirm, prompt, safe, sheet, toast } from '../../ui/dialogs';
+import { confirm, prompt, safe, sheet, sheetView, toast } from '../../ui/dialogs';
+import * as Clipboard from 'expo-clipboard';
+import { getServerUrl } from '../../lib/server';
 import { openShare } from '../../ui/menus';
 import { ensureUploaded, myId, online, sendByMail } from '../../lib/share';
 import { useAiStatus } from '../../lib/ai';
@@ -44,6 +46,9 @@ export default function NoteScreen() {
   const [focused, setFocused] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [titleFocus, setTitleFocus] = useState(false);
+  // 노트 안 찾기 (노트 작업 메뉴 → 찾기)
+  const [finding, setFinding] = useState(false);
+  const [found, setFound] = useState({ index: 0, total: 0 });
   const [active, setActive] = useState<ActiveState | null>(null);
   const [title, setTitle] = useState(note?.title ?? '');
   const titleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -220,13 +225,20 @@ export default function NoteScreen() {
   };
   const pinned = !!note.attributes.pinned;
   const ic = (el: (c: string) => ReactNode, danger?: boolean) => el(danger ? t.danger : t.ink);
+  const copyLink = async () => {
+    const base = getServerUrl();
+    if (!base) return toast('서버에 연결해야 노트 링크를 만들 수 있습니다.');
+    await Clipboard.setStringAsync(`${base.replace(/\/+$/, '')}/?note=${encodeURIComponent(note.guid)}`);
+    toast('노트 링크를 복사했습니다.');
+  };
   const tiles: NoteTile[] = readOnly ? [] : [
+    { label: '찾기', icon: <Search size={22} color={t.ink} />, onPress: () => setFinding(true) },
     { label: '공유', icon: <ShareIcon size={22} color={t.ink} />, onPress: share },
     { label: '이동', icon: <FolderInput size={22} color={t.ink} />, onPress: () => void pickNotebook() },
-    { label: '태그', icon: <TagIcon size={22} color={t.ink} />, onPress: () => void addTag() },
   ];
   const groups: NoteActionItem[][] = readOnly
     ? [
+        [{ label: '노트에서 찾기', icon: ic((c) => <Search size={20} color={c} />), onPress: () => setFinding(true) }],
         [{ label: '노트 복원', icon: ic((c) => <RotateCcw size={20} color={c} />), onPress: () => { restoreNote(note.guid); toast('노트를 복원했습니다.'); } }],
         [{
           label: '노트 영구 삭제', danger: true, icon: ic((c) => <Trash2 size={20} color={c} />, true),
@@ -239,6 +251,7 @@ export default function NoteScreen() {
       ]
     : [
         [
+          { label: '링크 복사', icon: ic((c) => <Link2 size={20} color={c} />), onPress: () => void copyLink() },
           { label: '노트 복제', icon: ic((c) => <Copy size={20} color={c} />), onPress: () => { const c = duplicateNote(note.guid); if (c) router.replace({ pathname: '/note/[guid]', params: { guid: c.guid } }); } },
           ...(ai?.enabled ? [{ label: 'AI 편집', icon: <Sparkles size={20} color={t.accent} />, onPress: () => void openAi() }] : []),
           { label: '작업 추가', icon: ic((c) => <CheckCircle2 size={20} color={c} />), onPress: () => void addNoteTask() },
@@ -283,6 +296,18 @@ export default function NoteScreen() {
 
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: t.editor }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      {finding ? (
+        <FindBar
+          total={found.total}
+          index={found.index}
+          editable={!readOnly}
+          tags={tags.map((x) => x.name)}
+          onQuery={(query, caseSensitive) => editor.current?.post({ type: 'findQuery', query, caseSensitive })}
+          onStep={(dir) => editor.current?.post({ type: 'findStep', dir })}
+          onReplace={(text, all) => editor.current?.post({ type: 'findReplace', text, all })}
+          onClose={() => { editor.current?.post({ type: 'findQuery', query: '', caseSensitive: false }); setFinding(false); }}
+        />
+      ) : (
       <NoteHeader
         readOnly={readOnly}
         editing={focused || titleFocus}
@@ -294,6 +319,7 @@ export default function NoteScreen() {
         onShare={share}
         onMore={() => setMenuOpen(true)}
       />
+      )}
 
       <View style={{ backgroundColor: t.editor }}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.path} keyboardShouldPersistTaps="handled">
@@ -380,6 +406,7 @@ export default function NoteScreen() {
         onError={(m) => toast(m)}
         onFind={editorFinder(note.guid)}
         onOpenTask={(g) => openTask(g)}
+        onFindState={(index, total) => setFound({ index, total })}
         onToggleTask={(g) => { const x = get('task', g); if (x) safe(() => setTaskDone(g, !x.completed)); }}
         onOpenNote={(g) => (get('note', g)?.active ? router.push(`/note/${g}`) : toast('그 노트를 찾지 못했습니다. 지워졌거나 아직 동기화되지 않았습니다.'))}
         onMention={(email, label) => notifyMention(note.guid, email, label)}
@@ -415,6 +442,108 @@ function Round({ children, onPress, label, disabled }: { children: ReactNode; on
     </Pressable>
   );
 }
+
+/**
+ * 노트 안 찾기 막대 (실물 보충 기록 307~310): ‹ [노트에서 찾기 · Aa] ×
+ * 아래 줄 = ‹ 1/3 › · 태그 · 바꾸기 ⌄. 바꾸기를 펼치면 둘째 칸 + 바꾸기 / 모두 바꾸기 + ⌃.
+ */
+function FindBar({ total, index, editable, tags, onQuery, onStep, onReplace, onClose }: {
+  total: number; index: number; editable: boolean; tags: string[];
+  onQuery(q: string, caseSensitive: boolean): void; onStep(dir: 1 | -1): void; onReplace(text: string, all: boolean): void; onClose(): void;
+}) {
+  const t = useTheme();
+  const insets = useSafeAreaInsets();
+  const [q, setQ] = useState('');
+  const [cs, setCs] = useState(false);
+  const [replacing, setReplacing] = useState(false);
+  const [rep, setRep] = useState('');
+  const change = (v: string, c = cs) => { setQ(v); onQuery(v, c); };
+  const box = [fb.box, { backgroundColor: t.tile, borderColor: t.line }];
+  const tagSheet = () => void sheetView((close) => (
+    <View style={{ paddingHorizontal: 20, paddingBottom: 30 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 14 }}>
+        <Text style={{ flex: 1, color: t.ink, fontSize: 17, fontWeight: '700' }}>태그 찾기</Text>
+        <Pressable onPress={close} hitSlop={8}><Text style={{ color: t.accent, fontSize: 16, fontWeight: '600' }}>닫기</Text></Pressable>
+      </View>
+      {tags.length ? tags.map((name) => (
+        <Pressable key={name} onPress={() => { close(); change(name); }} style={{ paddingVertical: 12 }}>
+          <Text style={{ color: t.ink, fontSize: 16 }}>{name}</Text>
+        </Pressable>
+      )) : (
+        <>
+          <Text style={{ color: t.ink, fontSize: 16, fontWeight: '700', textAlign: 'center', marginTop: 8 }}>아직 이 노트에 태그가 없어요</Text>
+          <Text style={{ color: t.ink2, fontSize: 14, textAlign: 'center', marginTop: 8, lineHeight: 20 }}>노트 위 태그 단추로 태그를 붙이면, 여기서 그 낱말을 바로 찾을 수 있어요.</Text>
+        </>
+      )}
+    </View>
+  ));
+  const stepBtn = (dir: 1 | -1) => (
+    <Pressable onPress={() => onStep(dir)} disabled={!total} hitSlop={6} accessibilityRole="button" accessibilityLabel={dir < 0 ? '이전' : '다음'} style={{ padding: 4 }}>
+      {dir < 0 ? <ChevronLeft size={18} color={total ? t.ink : t.ink3} /> : <ChevronRight size={18} color={total ? t.ink : t.ink3} />}
+    </Pressable>
+  );
+  return (
+    <View style={[fb.wrap, { paddingTop: insets.top + 6, backgroundColor: t.editor, borderBottomColor: t.line }]}>
+      <View style={fb.row}>
+        <Pressable onPress={onClose} hitSlop={8} accessibilityRole="button" accessibilityLabel="찾기 끝내기"><ChevronLeft size={26} color={t.accent} /></Pressable>
+        <View style={box}>
+          <TextInput value={q} onChangeText={(v) => change(v)} placeholder="노트에서 찾기" placeholderTextColor={t.ink3} autoFocus returnKeyType="search"
+            onSubmitEditing={() => onStep(1)} accessibilityLabel="노트에서 찾기" style={[fb.input, { color: t.ink }]} />
+          <Pressable onPress={() => { setCs(!cs); onQuery(q, !cs); }} accessibilityRole="switch" accessibilityState={{ checked: cs }} accessibilityLabel="대소문자 구분" hitSlop={6}
+            style={[fb.aa, cs && { backgroundColor: t.pill }]}>
+            <Text style={{ color: cs ? t.accent : t.ink, fontSize: 15, fontWeight: '600' }}>Aa</Text>
+          </Pressable>
+        </View>
+        <Pressable onPress={() => change('')} hitSlop={8} accessibilityRole="button" accessibilityLabel="지우기"><X size={22} color={t.ink2} /></Pressable>
+      </View>
+      {replacing ? (
+        <View style={[fb.row, { paddingLeft: 40, paddingRight: 34 }]}>
+          <View style={box}>
+            <TextInput value={rep} onChangeText={setRep} placeholder="바꾸기" placeholderTextColor={t.ink3} accessibilityLabel="바꿀 글" style={[fb.input, { color: t.ink }]} />
+          </View>
+        </View>
+      ) : null}
+      <View style={[fb.row, { gap: 6 }]}>
+        {q ? (
+          <>
+            {stepBtn(-1)}
+            <Text style={{ color: t.ink, fontSize: 15, minWidth: 44, textAlign: 'center' }}>{total ? `${index + 1} / ${total}` : '0 / 0'}</Text>
+            {stepBtn(1)}
+          </>
+        ) : null}
+        <Pressable onPress={tagSheet} style={fb.chip} accessibilityRole="button" accessibilityLabel="태그 찾기">
+          <TagIcon size={16} color={t.ink2} />
+          <Text style={{ color: t.ink2, fontSize: 14 }}>태그</Text>
+        </Pressable>
+        <View style={{ flex: 1 }} />
+        {editable ? (
+          replacing ? (
+            <>
+              <Pressable onPress={() => onReplace(rep, false)} disabled={!total} hitSlop={6}><Text style={[fb.act, { color: total ? t.accent : t.ink3 }]}>바꾸기</Text></Pressable>
+              <Pressable onPress={() => onReplace(rep, true)} disabled={!total} hitSlop={6}><Text style={[fb.act, { color: total ? t.accent : t.ink3 }]}>모두 바꾸기</Text></Pressable>
+              <Pressable onPress={() => setReplacing(false)} hitSlop={8} accessibilityRole="button" accessibilityLabel="바꾸기 접기"><ChevronUp size={20} color={t.ink2} /></Pressable>
+            </>
+          ) : (
+            <Pressable onPress={() => setReplacing(true)} style={fb.chip} accessibilityRole="button" accessibilityLabel="바꾸기 펼치기">
+              <Text style={{ color: t.ink2, fontSize: 14 }}>바꾸기</Text>
+              <ChevronDown size={16} color={t.ink2} />
+            </Pressable>
+          )
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
+const fb = StyleSheet.create({
+  wrap: { paddingHorizontal: 12, paddingBottom: 6, borderBottomWidth: StyleSheet.hairlineWidth },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40 },
+  box: { flex: 1, flexDirection: 'row', alignItems: 'center', height: 40, borderRadius: 10, borderWidth: StyleSheet.hairlineWidth, paddingLeft: 12, paddingRight: 6 },
+  input: { flex: 1, fontSize: 16, paddingVertical: 0 },
+  aa: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 6, paddingVertical: 4 },
+  act: { fontSize: 14, fontWeight: '600', paddingHorizontal: 4 },
+});
 
 function NoteHeader({ readOnly, editing, canUndo, canRedo, onUndo, onRedo, onTag, onShare, onMore }: {
   readOnly: boolean; editing: boolean; canUndo: boolean; canRedo: boolean;

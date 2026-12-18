@@ -167,7 +167,7 @@ function TabItem({ label, on, labelOn, bgOn, onPress, children }: { label: strin
   const t = useTheme();
   const lit = on || labelOn;
   return (
-    <Pressable onPress={onPress} accessibilityRole="tab" accessibilityState={{ selected: on }} accessibilityLabel={label} style={[st.tab, (on || bgOn) && { backgroundColor: t.accentSoft }]}>
+    <Pressable onPress={onPress} accessibilityRole="tab" accessibilityState={{ selected: on }} accessibilityLabel={label} style={[st.tab, (on || bgOn) && { backgroundColor: t.pill }]}>
       {children}
       <Text style={[st.tabLabel, { color: lit ? t.accent : t.ink2, fontWeight: lit ? '600' : '400' }]} numberOfLines={1}>{label}</Text>
     </Pressable>
@@ -185,7 +185,7 @@ export function AiButton() {
   };
   return (
     <Pressable onPress={open} accessibilityRole="button" accessibilityLabel="AI 비서" style={({ pressed }) => [st.ai, { backgroundColor: t.ai, opacity: pressed ? 0.85 : 1 }]}>
-      <Sparkles size={22} color="#fff" fill="#fff" />
+      <Sparkles size={22} color={t.aiInk} fill={t.aiInk} />
     </Pressable>
   );
 }
