@@ -5,7 +5,7 @@ import { Component, Suspense, type ReactNode } from 'react';
  * 새 배포로 옛 파일이 사라진 열린 탭) 앱 전체가 하얗게 멈추지 않고 이 자리에만 안내와 '다시 시도'를 보인다.
  * React.lazy는 실패한 받기를 기억하므로 다시 시도는 새로고침이다. reset 값이 바뀌면(다른 화면으로 이동) 안내를 지운다.
  */
-export class LoadBoundary extends Component<{ fallback: ReactNode; reset?: unknown; children: ReactNode }, { failed: boolean }> {
+export class LoadBoundary extends Component<{ fallback: ReactNode; reset?: unknown; message?: string; children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
 
   static getDerivedStateFromError() {
@@ -26,7 +26,7 @@ export class LoadBoundary extends Component<{ fallback: ReactNode; reset?: unkno
       const inline = this.props.fallback != null;
       return (
         <div role="alert" className={inline ? 'flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center' : 'fixed bottom-6 left-1/2 z-50 flex -translate-x-1/2 items-center gap-4 rounded-lg bg-surface px-4 py-2.5 shadow-pop'}>
-          <span className="text-[13px] text-ink-2">{navigator.onLine ? '화면을 불러오지 못했습니다.' : '오프라인이라 이 화면을 아직 불러오지 못했습니다.'}</span>
+          <span className="text-[13px] text-ink-2">{this.props.message ?? (navigator.onLine ? '화면을 불러오지 못했습니다.' : '오프라인이라 이 화면을 아직 불러오지 못했습니다.')}</span>
           <button className="rounded-full border border-line px-4 py-1.5 text-[13px] text-ink hover:bg-surface" onClick={() => location.reload()}>
             {navigator.onLine ? '다시 시도' : '연결되면 다시 시도'}
           </button>

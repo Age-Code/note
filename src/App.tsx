@@ -927,7 +927,7 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
           )}
           {(!narrow || selected) && (
             <div className={`flex min-h-0 min-w-0 flex-1 overflow-hidden bg-editor ${narrow ? '' : mode === 'top' ? 'mx-1.5 mb-1.5 mt-1 rounded-lg border border-line/70 shadow-pop' : 'my-1.5 ml-2 mr-1.5 rounded-lg border border-line/70 shadow-pop'}`}>
-              {multi.length > 1 && !narrow ? <LoadBoundary fallback={<PaneLoading />}><MultiNotesPane guids={multi} onOpen={setSelected} /></LoadBoundary> : selected ? <NoteEditor guid={selected} focusTitle={selected === freshGuid} onClosed={() => setSelected(null)} share={share} desktop={isDesktop ? { openInNewTab: openNoteInNewTab, openInWindow: openSelectedInWindow } : undefined} /> : view.type === 'trash' ? null : <Empty onNewNote={newNote} />}
+              {multi.length > 1 && !narrow ? <LoadBoundary fallback={<PaneLoading />}><MultiNotesPane guids={multi} onOpen={setSelected} /></LoadBoundary> : selected ? <LoadBoundary fallback={<PaneLoading />} reset={selected} message="이 노트를 여는 중 오류가 났습니다. 다른 노트는 그대로 쓸 수 있습니다."><NoteEditor guid={selected} focusTitle={selected === freshGuid} onClosed={() => setSelected(null)} share={share} desktop={isDesktop ? { openInNewTab: openNoteInNewTab, openInWindow: openSelectedInWindow } : undefined} /></LoadBoundary> : view.type === 'trash' ? null : <Empty onNewNote={newNote} />}
             </div>
           )}
         </main>

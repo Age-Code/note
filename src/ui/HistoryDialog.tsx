@@ -2,6 +2,7 @@
  * 노트 기록 창: 서버에 남은 이전 버전 목록(최신 순), 고른 버전 미리보기, '이 버전으로 되돌리기'.
  * 되돌리기는 지금 노트를 그 버전의 제목·본문으로 바꿔 평소처럼 저장한다(되돌리기 전 내용도 기록에 남는다).
  */
+import { safeDoc } from '../core/safeDoc';
 import { useEditor, EditorContent } from '@tiptap/react';
 import { useEffect, useState } from 'react';
 import { History, Loader2, RotateCcw, X } from 'lucide-react';
@@ -45,7 +46,7 @@ export function HistoryDialog({ owner, guid, source, canRestore, onRestore, onCl
     historyApi.get(owner, guid, pick).then((v) => {
       if (!live) return;
       setVersion(v);
-      editor?.commands.setContent((v.content ?? { type: 'doc', content: [] }) as object, { emitUpdate: false });
+      editor?.commands.setContent(safeDoc(v.content ?? { type: 'doc', content: [] }) as object, { emitUpdate: false });
     }, (e) => live && toast(errText(e)));
     return () => { live = false; };
   }, [pick, editor]);

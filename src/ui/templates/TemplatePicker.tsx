@@ -2,6 +2,7 @@
  * 템플릿 고르기 창: 내 템플릿 + 기본 갤러리. 왼쪽 목록, 오른쪽 미리보기.
  * 새 노트 만들기(+ 메뉴), 빈 노트에 채우기, 데일리 노트 템플릿 고르기에서 같이 쓴다.
  */
+import { safeDoc } from '../../core/safeDoc';
 import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { EditorContent, useEditor } from '@tiptap/react';
@@ -107,7 +108,7 @@ export function TemplatePicker({ heading = '템플릿으로 새 노트', actionT
 /** 읽기 전용 미리보기 (값은 오늘 날짜로 채워서 보여 준다) */
 export function TemplatePreview({ title, content }: { title: string; content: unknown }) {
   const filled = useMemo(() => instantiate({ title, content }), [title, content]);
-  const editor = useEditor({ extensions: noteExtensions('', { source: myFiles, onError: () => {} }), content: filled.content as object, editable: false, editorProps: { attributes: { class: 'sn-prose' } } });
+  const editor = useEditor({ extensions: noteExtensions('', { source: myFiles, onError: () => {} }), content: safeDoc(filled.content) as object, editable: false, editorProps: { attributes: { class: 'sn-prose' } } });
   useEffect(() => () => editor?.destroy(), [editor]);
   return (
     <div className="flex-1 overflow-y-auto">

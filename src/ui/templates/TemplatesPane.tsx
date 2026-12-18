@@ -2,6 +2,7 @@
  * 템플릿 화면 (명세 ③ 사이드바 Templates, 00 '템플릿: 기본 갤러리 + 직접 만든 템플릿').
  * 왼쪽: 내 템플릿 · 기본 갤러리. 오른쪽: 내 템플릿은 바로 고치고, 기본 템플릿은 미리보기와 '복사해서 고치기'.
  */
+import { safeDoc } from '../../core/safeDoc';
 import { useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { EditorContent, useEditor, type Editor as TEditor } from '@tiptap/react';
@@ -120,7 +121,7 @@ function TemplateEditor({ tpl, onUse, onDeleted }: { tpl: NoteTemplate; onUse(id
 
   const editor = useEditor({
     extensions: noteExtensions('템플릿 내용을 입력하세요. {{날짜}}처럼 쓰면 노트를 만들 때 그날 값으로 바뀝니다.', { source: myFiles, onError: (m) => toast(m) }),
-    content: tpl.content as object,
+    content: safeDoc(tpl.content) as object,
     shouldRerenderOnTransaction: true,
     editorProps: { attributes: { class: 'sn-prose', 'aria-label': '템플릿 본문' } },
     onUpdate: ({ editor: ed }) => schedule({ content: ed.getJSON() }),
@@ -130,7 +131,7 @@ function TemplateEditor({ tpl, onUse, onDeleted }: { tpl: NoteTemplate; onUse(id
     if (tpl.dirty || Object.keys(pending.current).length) return;
     setName(tpl.name);
     setTitle(tpl.title);
-    if (editor && JSON.stringify(editor.getJSON()) !== JSON.stringify(tpl.content)) editor.commands.setContent(tpl.content as object, { emitUpdate: false });
+    if (editor && JSON.stringify(editor.getJSON()) !== JSON.stringify(tpl.content)) editor.commands.setContent(safeDoc(tpl.content) as object, { emitUpdate: false });
   }, [tpl.usn, tpl.dirty]);
 
   const remove = async () => {

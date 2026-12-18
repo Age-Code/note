@@ -3,6 +3,7 @@
  * 고치면 0.8초 뒤 USN을 붙여 저장한다. 다른 사람이 먼저 고쳤으면 서버본으로 바꾸고 '내 변경 다시 적용'을 띄운다.
  * 고치는 중이 아니면, 서버가 바뀌었다고 알려 올 때(실시간) 또는 1분마다 서버본을 다시 읽는다.
  */
+import { safeDoc } from '../core/safeDoc';
 import { keyLabel } from '../desktop/platform';
 import { useEditor, EditorContent } from '@tiptap/react';
 import { BubbleMenu } from '@tiptap/react/menus';
@@ -71,7 +72,7 @@ export function RemoteNoteEditor({
       onMention: (p) => notifyMention(where.owner, where.guid, p, onFileError),
       openNote: () => onFileError('다른 사람의 노트로 가는 링크라 열 수 없습니다.'),
     } : {}),
-    content: initial.content as object,
+    content: safeDoc(initial.content) as object,
     editable,
     shouldRerenderOnTransaction: true,
     editorProps: { attributes: { class: 'sn-prose', 'aria-label': '노트 본문' } },
@@ -98,7 +99,7 @@ export function RemoteNoteEditor({
     usn.current = n.usn;
     setNote(n);
     setTitle(n.title);
-    if (editor && JSON.stringify(editor.getJSON()) !== JSON.stringify(n.content)) editor.commands.setContent(n.content as object, { emitUpdate: false });
+    if (editor && JSON.stringify(editor.getJSON()) !== JSON.stringify(n.content)) editor.commands.setContent(safeDoc(n.content) as object, { emitUpdate: false });
   };
 
   const flush = async () => {
@@ -121,7 +122,7 @@ export function RemoteNoteEditor({
           label: '내 변경 다시 적용',
           run: () => {
             if (change.title !== undefined) setTitle(change.title);
-            if (change.content !== undefined) edRef.current?.commands.setContent(change.content as object, { emitUpdate: false });
+            if (change.content !== undefined) edRef.current?.commands.setContent(safeDoc(change.content) as object, { emitUpdate: false });
             schedule(change);
           },
         });
@@ -293,7 +294,7 @@ export function RemoteNoteEditor({
           onClose={() => setShowHistory(false)}
           onRestore={(v) => {
             setTitle(v.title);
-            edRef.current?.commands.setContent((v.content ?? { type: 'doc', content: [] }) as object, { emitUpdate: false });
+            edRef.current?.commands.setContent(safeDoc(v.content ?? { type: 'doc', content: [] }) as object, { emitUpdate: false });
             schedule({ title: v.title, content: v.content });
           }}
         />

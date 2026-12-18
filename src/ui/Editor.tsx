@@ -1,3 +1,4 @@
+import { safeDoc } from '../core/safeDoc';
 import { useEditor, EditorContent, type Editor as TEditor } from '@tiptap/react';
 import { tagChipStyle } from './tagStyle';
 import { keyLabel } from '../desktop/platform';
@@ -386,7 +387,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
 
   const editor = useEditor({
     extensions: [...noteExtensions(({ editor: ed }) => (ed.isEmpty ? '내용을 입력하거나, 파일을 끌어 놓거나, 템플릿으로 시작하세요' : SLASH_HINT), { source: myFiles, onError: (m) => toast(m), ai: true }, rich), FindInNote],
-    content: note.content as object,
+    content: safeDoc(note.content) as object,
     shouldRerenderOnTransaction: true,
     editable: canEdit,
     editorProps: {
@@ -474,7 +475,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
     if (note.dirty || Object.keys(pending.current).length) return;
     if (note.title !== title) setTitle(note.title);
     if (editor && JSON.stringify(editor.getJSON()) !== JSON.stringify(note.content)) {
-      editor.commands.setContent(note.content as object, { emitUpdate: false });
+      editor.commands.setContent(safeDoc(note.content) as object, { emitUpdate: false });
     }
   }, [note.usn, note.dirty, note.title, note.content, editor]);
   const hostRef = useRef<HTMLDivElement>(null);
@@ -962,7 +963,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
             const t = await repo.filledTemplate(id);
             if (!t || !editor) return;
             if (!title.trim() && t.title) { setTitle(t.title); schedule('title', t.title); }
-            editor.commands.setContent(t.content as object, { emitUpdate: true });
+            editor.commands.setContent(safeDoc(t.content) as object, { emitUpdate: true });
             editor.commands.focus('end');
           }}
         />
@@ -977,7 +978,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
           onRestore={(v) => {
             setTitle(v.title);
             schedule('title', v.title);
-            editor?.commands.setContent((v.content ?? { type: 'doc', content: [] }) as object, { emitUpdate: true });
+            editor?.commands.setContent(safeDoc(v.content ?? { type: 'doc', content: [] }) as object, { emitUpdate: true });
           }}
         />
       )}
