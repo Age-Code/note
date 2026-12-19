@@ -1,0 +1,48 @@
+== welcome
+실패 welcome: 화면에서 못 찾음: 서버 없이 이 기기에서만 쓰기
+찍음 fail-welcome.png
+== login
+실패 login: 화면에서 못 찾음: 예: .*
+찍음 fail-login.png
+== local
+실패 local: 화면에서 못 찾음: 서버 없이 이 기기에서만 쓰기
+찍음 fail-local.png
+== note1
+실패 note1: 화면에서 못 찾음: 새 노트
+찍음 fail-note1.png
+== note2
+실패 note2: 화면에서 못 찾음: 새 노트
+찍음 fail-note2.png
+== note3
+실패 note3: 화면에서 못 찾음: 새 노트
+찍음 fail-note3.png
+== home
+실패 home: 화면에서 못 찾음: 홈
+찍음 fail-home.png
+== notes
+실패 notes: 화면에서 못 찾음: 노트
+찍음 fail-notes.png
+== tasks
+실패 tasks: 화면에서 못 찾음: 작업
+찍음 fail-tasks.png
+== month
+실패 month: 화면에서 못 찾음: 달력
+찍음 fail-month.png
+== agenda
+실패 agenda: 화면에서 못 찾음: 일정
+찍음 fail-agenda.png
+== notebooks
+실패 notebooks: 화면에서 못 찾음: 노트북
+찍음 fail-notebooks.png
+== more
+실패 more: 화면에서 못 찾음: 더보기
+찍음 fail-more.png
+== search
+실패 search: 화면에서 못 찾음: 홈
+찍음 fail-search.png
+== event
+실패 event: 화면에서 못 찾음: 홈
+찍음 fail-event.png
+== dark
+실패 dark: 화면에서 못 찾음: 홈
+찍음 fail-dark.png
