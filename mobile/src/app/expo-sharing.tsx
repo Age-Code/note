@@ -76,14 +76,14 @@ export default function ShareInto() {
       {phase.kind === 'error' || phase.kind === 'setup' ? (
         <>
           <Text style={[s.msg, { color: t.ink }]} accessibilityRole="alert">
-            {phase.kind === 'setup' ? '먼저 note를 시작하세요. 서버에 연결하거나 이 기기에서만 쓰기를 고른 뒤 다시 공유하면 저장됩니다.' : `저장하지 못했습니다. ${phase.message}`}
+            {phase.kind === 'setup' ? '먼저 note를 시작하세요. 로그인하거나 이 기기에서만 쓰기를 고른 뒤 다시 공유하면 저장됩니다.' : `저장하지 못했습니다. ${phase.message}`}
           </Text>
           <View style={s.btn}>
             <Button
               title={phase.kind === 'setup' ? '시작하기' : '닫기'}
               onPress={() => {
                 clear();
-                router.replace(phase.kind === 'setup' ? '/welcome' : '/');
+                router.replace(phase.kind === 'setup' ? '/login' : '/');
               }}
             />
           </View>

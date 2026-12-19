@@ -23,7 +23,8 @@ export default function TabsLayout() {
     const start = getStartPage();
     if (start !== 'home') setTimeout(() => openSection(start), 0);
   }, [mode]);
-  if (!mode) return <Redirect href="/welcome" />;
+  // 처음 실행: 기본 서버(DEFAULT_SERVER_URL)의 로그인 화면으로 바로 간다.
+  if (!mode) return <Redirect href="/login" />;
   return (
     <Tabs
       backBehavior="history"

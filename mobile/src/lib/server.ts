@@ -33,7 +33,9 @@ export interface Session {
 export type Mode = 'server' | 'local';
 
 export const getMode = () => store.getSetting<Mode>('mode') ?? null;
-export const getServerUrl = () => store.getSetting<string>('serverUrl') ?? '';
+/** 기본 서버. 처음 실행하면 주소를 묻지 않고 이 서버의 로그인 화면으로 바로 간다(설정 → 서버 주소에서 바꿀 수 있음). */
+export const DEFAULT_SERVER_URL = 'https://note.gwang.store';
+export const getServerUrl = () => store.getSetting<string>('serverUrl') || DEFAULT_SERVER_URL;
 /**
  * 로그인 정보. 토큰은 휴대폰 암호화 저장소(secret.ts)에, 계정 정보(이메일 등)만 앱 설정에 둔다.
  * 예전 판처럼 설정에 토큰이 남아 있으면 처음 읽을 때 암호화 저장소로 옮기고 설정에서는 지운다.

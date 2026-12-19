@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { authMessage, getServerUrl, googleAvailable, sendPasswordReset, signIn, signUp, startGoogleLogin } from '../lib/server';
+import { authMessage, getMode, getServerUrl, setServer, googleAvailable, sendPasswordReset, signIn, signUp, startGoogleLogin } from '../lib/server';
 import type { GoogleAppLogin } from '@core/googleLogin';
 import { activeNotes } from '../lib/store';
 import { useTheme } from '../lib/theme';
@@ -25,6 +25,8 @@ export default function Login() {
   const [waiting, setWaiting] = useState<string | null>(null);
   const pending = useRef<GoogleAppLogin | null>(null);
   useEffect(() => {
+    // 처음 실행이면 기본 서버로 정해 둔다 (주소를 따로 묻지 않음).
+    if (!getMode()) setServer(getServerUrl());
     let alive = true;
     void googleAvailable().then((v) => alive && setGoogle(v));
     return () => {
@@ -123,7 +125,9 @@ export default function Login() {
         </View>
         <View style={[s.or, { borderTopColor: t.line }]} />
         <Button title="로그인하지 않고 이 기기에서만 쓰기" kind="plain" onPress={() => router.replace('/')} />
-        <Button title="서버 주소 바꾸기" kind="plain" onPress={() => router.push('/welcome')} />
+        <Pressable onPress={() => router.push('/welcome')} hitSlop={8} style={{ alignSelf: 'center', marginTop: 12 }}>
+          <Text style={[s.help, { color: t.ink3, marginTop: 0 }]}>다른 서버 쓰기</Text>
+        </Pressable>
       </ScrollView>
     </KeyboardAvoidingView>
   );
