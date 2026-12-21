@@ -2,8 +2,9 @@
  * 공유 화면 (명세 ③ §6, 휴대폰): 사람 초대(보기 / 편집 / 편집·초대), 권한 바꾸기·끊기,
  * 노트는 일반 액세스(초대한 사람만 / 링크 보기 / 링크 편집)와 링크 보내기까지. 웹 ShareDialog와 같은 서버 API.
  */
+import { KAV_BEHAVIOR } from '../../lib/keyboard';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { ChevronDown, Globe, Lock, Send, UserPlus, X } from 'lucide-react-native';
 import { LINK_LABEL, PERSON_LABEL, type LinkPermission, type PersonPermission, type ShareInfo } from '@core/sharing';
@@ -66,7 +67,7 @@ export default function ShareScreen() {
   const sendLink = (token: string) => void Share.share({ message: linkFor(token), title: title || '공유한 노트' });
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: t.app }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: t.app }} behavior={KAV_BEHAVIOR}>
       <Header back title={nb ? '노트북 공유' : '노트 공유'} sub={title || '제목 없음'} />
       {error ? (
         <Text style={[s.error, { color: t.danger }]}>{error}</Text>

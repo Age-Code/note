@@ -4,8 +4,9 @@
  * 실시간 알림 대신 화면에 돌아올 때와 20초마다 다시 읽는다(당겨서 새로 고침도).
  * 이모지 반응: 댓글 메뉴 '반응 달기'로 단다. 웹에서 본문 글에 단 반응도 위에 모아 보여 주고, 칩을 누르면 내 반응을 켜고 끈다.
  */
+import { KAV_BEHAVIOR, useBottomGap } from '../../lib/keyboard';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, KeyboardAvoidingView, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { MessageSquare, MoreHorizontal, Send, X } from 'lucide-react-native';
 import { commentReactions, MAX_COMMENT, quoteReactions, threads, type CommentList, type NoteComment, type ReactionChip } from '@core/comments';
@@ -22,6 +23,7 @@ const REFRESH = 20_000;
 export default function CommentsScreen() {
   const { guid, owner, title } = useLocalSearchParams<{ guid: string; owner: string; title?: string }>();
   const t = useTheme();
+  const bottomGap = useBottomGap();
   const [data, setData] = useState<CommentList | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -141,7 +143,7 @@ export default function CommentsScreen() {
   const quoteGroups = quoteReactions(data?.reactions);
 
   return (
-    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: t.panel }}>
+    <KeyboardAvoidingView behavior={KAV_BEHAVIOR} style={{ flex: 1, backgroundColor: t.panel }}>
       <Header back title="댓글" sub={title ? `${title}${open ? ` · 열린 대화 ${open}개` : ''}` : open ? `열린 대화 ${open}개` : undefined} />
       {error && !data ? (
         <Empty title="댓글을 불러오지 못했습니다" body={error} />
@@ -188,7 +190,7 @@ export default function CommentsScreen() {
       <EmojiSheet visible={!!picking} onClose={() => setPicking(null)}
         onPick={(e) => { const at = picking; setPicking(null); if (at) void run(() => commentApi.react(owner, guid, e, at)); }} />
       {data && (
-        <View style={[s.composer, { borderTopColor: t.line, backgroundColor: t.panel }]}>
+        <View style={[s.composer, { borderTopColor: t.line, backgroundColor: t.panel, paddingBottom: 12 + bottomGap }]}>
           {replyTo && (
             <View style={s.replying}>
               <Text style={{ color: t.ink2, fontSize: 12, flex: 1 }} numberOfLines={1}>

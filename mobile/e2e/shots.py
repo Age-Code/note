@@ -161,6 +161,19 @@ def step(name: str, fn) -> None:
         shot(f'fail-{name}')
 
 
+def check_toolbar(when: str) -> None:
+    """서식 도구줄이 화면 맨 아래 시스템 내비게이션 막대(제스처 막대·뒤로/홈 버튼)와 겹치지 않는지 본다."""
+    m = re.search(r'(\d+)x(\d+)', sh('wm size').splitlines()[-1])
+    height = int(m.group(2)) if m else 0
+    n = wait_for('키보드 내리기', timeout=5)
+    x1, y1, x2, y2 = bounds(n)
+    # 내비게이션 막대 높이(px) = 화면 높이 - 앱이 실제로 받는 아래 안전 영역 시작. 대략 48dp 이하.
+    nav = re.search(r'navigationBars[^\n]*?frame=\[\d+,(\d+)\]', sh('dumpsys window windows'))
+    nav_top = int(nav.group(1)) if nav else height
+    ok = y2 <= nav_top
+    log(f'{"확인" if ok else "실패"} 도구줄({when}): 아래끝 {y2}px, 내비게이션 막대 위끝 {nav_top}px, 화면 {height}px')
+
+
 def write_note(title: str, lines: list[str]) -> None:
     tap('새 노트', timeout=10)
     t = wait_for('제목', timeout=15)
@@ -224,7 +237,10 @@ def s_local():
 def s_note1():
     write_note('주간 회의 메모', ['다음 주 출시 일정 확인', '디자인 검토는 목요일 오후 2시', '[] 발표 자료 정리', '예산표 다시 보기'])
     shot('05-노트-편집기')
-    back()
+    check_toolbar('키보드 위')
+    back()  # 키보드만 내린다(커서는 남아 서식 도구줄이 계속 보임)
+    shot('05b-노트-키보드-내림')
+    check_toolbar('키보드 내림')
     back()
 
 
