@@ -7,7 +7,9 @@ import { metaFromPickerExif, readPhotoMeta } from '@core/exif';
 import { freshPhotoMeta, rememberPhotoMeta } from '@core/photoFresh';
 import { http } from './server';
 import { online } from './share';
-import { activeNotes, updateDiary } from './store';
+import { Platform } from 'react-native';
+import { importJourney, type JourneyImportResult } from '@core/journeyImport';
+import { activeNotes, all, createNote, createTag, ensureDiaryNotebook, storeFile, updateDiary } from './store';
 import { blobs } from './blobs';
 
 export const diaryApi = {
@@ -96,4 +98,48 @@ export function newPhotoMetas(n: DiaryNote): { hashes: string[]; metas: Record<s
     if (m && (m.t || hasCoords(m))) metas[h] = m;
   }
   return { hashes, metas };
+}
+
+// ── Journey 가져오기 ───────────────────────────────────
+
+/** 고른 ZIP 파일을 1MB씩 흘려 읽는다 (큰 ZIP도 통째로 메모리에 올리지 않는다) */
+function zipChunks(uri: string): () => AsyncIterable<Uint8Array> {
+  if (Platform.OS === 'web') {
+    return async function* () {
+      const res = await fetch(uri);
+      const reader = res.body!.getReader();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) return;
+        yield value;
+      }
+    };
+  }
+  return async function* () {
+    const { File } = await import('expo-file-system');
+    const h = new File(uri).open();
+    try {
+      for (;;) {
+        const c = await h.readBytes(1024 * 1024);
+        if (!c.length) return;
+        yield c;
+      }
+    } finally {
+      h.close();
+    }
+  };
+}
+
+/** Journey 앱의 'ZIP으로 내보내기' 파일 → 일기 (웹과 같은 core/journeyImport) */
+export function importJourneyUri(uri: string, onProgress?: (msg: string) => void): Promise<JourneyImportResult> {
+  return importJourney(zipChunks(uri), {
+    existingKeys: () => new Set(all('note').map((n) => n.diary?.importKey).filter((k): k is string => typeof k === 'string')),
+    storeFile: (data, mime) => storeFile(data, mime),
+    notebook: () => ensureDiaryNotebook().guid,
+    tag: (name) => {
+      const key = name.toLocaleLowerCase();
+      return (all('tag').find((t) => t.name.toLocaleLowerCase() === key) ?? createTag(name)).guid;
+    },
+    createNote: (nb, init) => createNote(nb, init),
+  }, onProgress);
 }

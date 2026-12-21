@@ -127,7 +127,7 @@ export function DiaryBar({ note, readOnly }: { note: DiaryNote; readOnly: boolea
         {chip('p', <MapPin size={14} color={t.ink2} />, d.placeName || (hasCoords(d) ? `${d.lat.toFixed(3)}, ${d.lng.toFixed(3)}` : '장소'), placeMenu, !d.placeName && !hasCoords(d))}
         {d.weather || hasCoords(d) ? chip('w', d.weather && !busy ? null : <CloudSun size={14} color={t.ink3} />, busy ? '찾는 중…' : d.weather ? weatherLine(d.weather) : '날씨', weatherMenu, !d.weather) : null}
         {chip('u', <Users size={14} color={t.ink2} />, people.length ? people.join(', ') : '함께한 사람', editPeople, !people.length)}
-        {chip('m', d.mood ? <Text style={{ fontSize: 14 }}>{MOODS[d.mood - 1]}</Text> : <Smile size={14} color={t.ink3} />, d.mood ? '기분' : '기분', moodMenu, !d.mood)}
+        {chip('m', d.mood ? <Text style={{ fontSize: 14 }}>{MOODS[d.mood - 1]}</Text> : <Smile size={14} color={t.ink3} />, d.mood ? ['아주 나쁨', '나쁨', '보통', '좋음', '아주 좋음'][d.mood - 1] : '기분', moodMenu, !d.mood)}
       </View>
       {suggest ? (
         <View style={[st.suggest, { backgroundColor: t.surface }]}>

@@ -2,16 +2,12 @@
  * 일기 저장 (이 기기 IndexedDB). 일기도 노트라 동기화는 노트와 같이 된다:
  * 서버가 꺼져 있어도 여기 먼저 저장하고, 연결되면 올린다.
  */
-import type { UnzipFile } from 'fflate';
 import { db as defaultDb, type NoteDB } from './db';
 import { createRepo, repo as defaultRepo } from './repo';
 import { storeFile } from './files';
 import { DIARY_NOTEBOOK, cleanPeople, hasCoords, imageHashes, parseInterimNote, type DiaryInfo, type DiaryNote, type PhotoMeta } from '../core/diary';
-import { readPhotoMeta } from '../core/exif';
 import { photoMetaOf } from './photoMeta';
-import { guessMime, IMAGE_NODE, isImageMime } from '../core/files';
-import { isJourneyEntry, parseJourneyEntry, photoLookup, type JourneyEntry } from '../core/journey';
-import { LIMITS } from '../core/limits';
+import { importJourney, type Chunks, type JourneyImportResult } from '../core/journeyImport';
 import type { PMNode } from '../core/enex';
 import type { Guid, Note } from '../core/types';
 
@@ -85,158 +81,24 @@ export async function newPhotoMetas(n: DiaryNote, d: NoteDB = defaultDb): Promis
   return { hashes, metas };
 }
 
-// ── Journey 가져오기 ─────────────────────────────────────────
+// ── Journey 가져오기 (core/journeyImport.ts에 이 기기 저장소를 넘긴다) ─────────
 
-export interface JourneyImportResult {
-  entries: number;
-  photos: number;
-  skippedDuplicates: number;
-  missingPhotos: number;
-  skippedFiles: number;
-}
+export type { JourneyImportResult } from '../core/journeyImport';
+export { JourneyError } from '../core/journeyImport';
 
-type Chunks = () => AsyncIterable<Uint8Array>;
-
-/** ZIP을 흘려 읽으며, 고른 파일만 통째로 받는다 (사진은 한 장씩만 메모리에) */
-async function scanZip(chunks: Chunks, want: (name: string) => boolean, onFile: (name: string, data: Uint8Array) => Promise<void>): Promise<string[]> {
-  const names: string[] = [];
-  const pending: Promise<void>[] = [];
-  let failure: unknown = null;
-  // ZIP 읽기는 가져올 때만 받는다
-  const { Unzip, UnzipInflate } = await import('fflate');
-  const uz = new Unzip((f: UnzipFile) => {
-    names.push(f.name);
-    if (f.name.endsWith('/') || !want(f.name)) return;
-    const parts: Uint8Array[] = [];
-    let size = 0;
-    let done!: () => void;
-    pending.push(new Promise<void>((r) => (done = r)));
-    f.ondata = (err, chunk, final) => {
-      if (err) { failure = err; done(); return; }
-      size += chunk.length;
-      if (size <= LIMITS.RESOURCE_SIZE_MAX + 1024 * 1024) parts.push(chunk);
-      if (!final) return;
-      const all = new Uint8Array(parts.reduce((s, p) => s + p.length, 0));
-      let at = 0;
-      for (const p of parts) { all.set(p, at); at += p.length; }
-      onFile(f.name, size > all.length ? new Uint8Array() : all).then(done, (e) => { failure = e; done(); });
-    };
-    f.start();
-  });
-  uz.register(UnzipInflate);
-  let prev: Uint8Array | null = null;
-  for await (const c of chunks()) {
-    if (prev) uz.push(prev, false);
-    prev = c;
-    // 너무 많이 쌓이지 않게 저장이 따라오길 기다린다
-    if (pending.length > 4) { await Promise.all(pending); pending.length = 0; }
-  }
-  uz.push(prev ?? new Uint8Array(), true);
-  await Promise.all(pending);
-  if (failure) throw failure instanceof Error ? failure : new Error('ZIP 파일을 읽지 못했습니다.');
-  return names;
-}
-
-export class JourneyError extends Error {}
-
-/**
- * Journey ZIP → 일기. 이미 가져온 항목(같은 Journey id)은 건너뛴다.
- * 1) JSON만 읽어 항목을 모으고 2) 다시 읽으며 쓰는 사진만 저장한 뒤 3) 일기를 만든다.
- */
 export async function importJourneyZip(chunks: Chunks, d: NoteDB = defaultDb, onProgress?: (msg: string) => void): Promise<JourneyImportResult> {
-  const entries: JourneyEntry[] = [];
-  const dec = new TextDecoder();
-  let names: string[];
-  try {
-    names = await scanZip(chunks, (n) => /\.json$/i.test(n) && !n.split('/').pop()!.startsWith('.'), async (name, data) => {
-      try {
-        const o = JSON.parse(dec.decode(data));
-        for (const one of Array.isArray(o) ? o : [o]) {
-          if (!isJourneyEntry(one)) continue;
-          const e = parseJourneyEntry(one, name.split('/').pop()!);
-          if (e) entries.push(e);
-        }
-      } catch {
-        // JSON이 아닌 파일은 건너뛴다
-      }
-    });
-  } catch (e) {
-    throw new JourneyError(`ZIP 파일을 읽지 못했습니다: ${e instanceof Error ? e.message : String(e)}`);
-  }
-  if (!entries.length) throw new JourneyError('Journey 항목을 찾지 못했습니다. Journey 앱의 "ZIP으로 내보내기" 파일인지 확인하세요.');
-
-  const existing = new Set((await d.notes.filter((n) => !!n.diary?.importKey).toArray()).map((n) => n.diary!.importKey!));
-  const todo = entries.filter((e) => !existing.has(e.key));
-  const out: JourneyImportResult = { entries: 0, photos: 0, skippedDuplicates: entries.length - todo.length, missingPhotos: 0, skippedFiles: 0 };
-  if (!todo.length) return out;
-
-  // 사진 저장
-  const find = photoLookup(names);
-  const wanted = new Map<string, string[]>(); // zip 이름 → 쓰는 사진 이름들
-  for (const e of todo) for (const p of e.photos) {
-    const z = find(p);
-    if (!z) { out.missingPhotos++; continue; }
-    wanted.set(z, [...(wanted.get(z) ?? []), p]);
-  }
-  const stored = new Map<string, { hash: string; mime: string; size: number; meta: PhotoMeta }>();
-  if (wanted.size) {
-    onProgress?.(`사진 ${wanted.size}장 저장하는 중…`);
-    await scanZip(chunks, (n) => wanted.has(n), async (name, data) => {
-      if (!data.length || data.length > LIMITS.RESOURCE_SIZE_MAX) { out.skippedFiles++; return; }
-      const mime = guessMime(name, '');
-      const meta = isImageMime(mime) ? readPhotoMeta(data) : {};
-      const hash = await storeFile(data.slice().buffer, mime, 0, d);
-      stored.set(name, { hash, mime, size: data.length, meta });
-    });
-  }
-
-  // 일기 만들기
-  const nb = await ensureDiaryNotebook(d);
   const r = repoOf(d);
-  const tagGuid = new Map<string, Guid>();
-  for (const t of await d.tags.toArray()) tagGuid.set(t.name.toLocaleLowerCase(), t.guid);
-  const tagFor = async (raw: string): Promise<Guid | null> => {
-    const n = raw.replace(/,/g, ' ').trim().slice(0, LIMITS.NAME_MAX);
-    if (!n) return null;
-    const key = n.toLocaleLowerCase();
-    if (!tagGuid.has(key)) tagGuid.set(key, (await r.createTag(n)).guid);
-    return tagGuid.get(key)!;
-  };
-  for (const [i, e] of todo.entries()) {
-    if (i % 25 === 0) onProgress?.(`일기 ${i + 1}/${todo.length} 만드는 중…`);
-    const photoNodes: PMNode[] = [];
-    const photos: Record<string, PhotoMeta> = {};
-    for (const p of e.photos) {
-      const s = stored.get(find(p) ?? '');
-      if (!s) continue;
-      const fileName = p.split('/').pop()!;
-      photoNodes.push(isImageMime(s.mime)
-        ? { type: IMAGE_NODE, attrs: { hash: s.hash, mime: s.mime, size: s.size, fileName, width: null, height: null } }
-        : { type: 'attachment', attrs: { hash: s.hash, mime: s.mime, size: s.size, fileName } });
-      if (s.meta.t || hasCoords(s.meta)) photos[s.hash] = s.meta;
-      out.photos++;
-    }
-    const diary: DiaryInfo = { ...e.diary, photos, seen: Object.keys(photos) };
-    // 항목에 위치가 없으면 사진의 GPS로
-    if (!hasCoords(diary)) {
-      const g = Object.values(photos).find((m) => hasCoords(m));
-      if (g) { diary.lat = g.lat; diary.lng = g.lng; }
-    }
-    const body = e.doc.content ?? [];
-    const content: PMNode = { type: 'doc', content: [...body, ...photoNodes, { type: 'paragraph' }] };
-    const tagGuids = [...new Set((await Promise.all(e.tags.map(tagFor))).filter((g): g is Guid => !!g))].slice(0, LIMITS.NOTE_TAGS_MAX);
-    await r.createNote(nb, {
-      title: e.title,
-      content,
-      tagGuids,
-      diary,
-      attributes: { source: 'journey.import', placeName: diary.placeName, subjectDate: diary.occurredAt },
-      created: e.created,
-      updated: e.updated,
-    });
-    out.entries++;
-  }
-  return out;
+  return importJourney(chunks, {
+    existingKeys: async () => new Set((await d.notes.filter((n) => !!n.diary?.importKey).toArray()).map((n) => n.diary!.importKey!)),
+    storeFile: (data, mime) => storeFile(data.slice().buffer, mime, 0, d),
+    notebook: () => ensureDiaryNotebook(d),
+    tag: async (name) => {
+      const key = name.toLocaleLowerCase();
+      const hit = (await d.tags.toArray()).find((t) => t.name.toLocaleLowerCase() === key);
+      return hit ? hit.guid : (await r.createTag(name)).guid;
+    },
+    createNote: (nb, init) => r.createNote(nb, init),
+  }, onProgress);
 }
 
 /** 화면에서 고른 ZIP 파일 */
