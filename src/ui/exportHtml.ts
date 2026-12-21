@@ -19,7 +19,7 @@ function toDataUrl(data: ArrayBuffer, mime: string): string {
 }
 
 /** 노트 본문을 그린 요소 (urls: data=파일 하나에 담기, blob=인쇄용) */
-export async function renderNoteBody(content: unknown, urls: 'data' | 'blob'): Promise<HTMLElement> {
+export async function renderNoteBody(content: unknown, urls: 'data' | 'blob', /** 그림 주소를 직접 정할 때 (일기 공유 링크) */ resolve?: (hash: string) => string): Promise<HTMLElement> {
   const div = document.createElement('div');
   div.className = 'sn-prose';
   try {
@@ -32,7 +32,10 @@ export async function renderNoteBody(content: unknown, urls: 'data' | 'blob'): P
     const hash = img.getAttribute('data-hash')!;
     const mime = img.getAttribute('data-mime') || 'image/png';
     try {
-      if (urls === 'blob') {
+      if (resolve) {
+        img.src = resolve(hash);
+        img.loading = 'lazy';
+      } else if (urls === 'blob') {
         const u = await myFiles.url(hash, mime);
         if (u) img.src = u;
       } else {

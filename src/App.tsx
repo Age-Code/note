@@ -66,6 +66,7 @@ const ShortcutsPanel = lazy(() => import('./ui/ShortcutsPanel').then((m) => ({ d
 const AssistantPanel = lazy(() => import('./ui/ai/AssistantPanel').then((m) => ({ default: m.AssistantPanel })));
 const TasksPane = lazy(() => import('./ui/planner/TasksPane').then((m) => ({ default: m.TasksPane })));
 const CalendarPane = lazy(() => import('./ui/planner/CalendarPane').then((m) => ({ default: m.CalendarPane })));
+const DiaryPublicPage = lazy(() => import('./ui/diary/DiaryPublic').then((m) => ({ default: m.DiaryPublicPage })));
 const DiaryPane = lazy(() => import('./ui/diary/DiaryPane').then((m) => ({ default: m.DiaryPane })));
 const TemplatesPane = lazy(() => import('./ui/templates/TemplatesPane').then((m) => ({ default: m.TemplatesPane })));
 const FilesPane = lazy(() => import('./ui/FilesPane').then((m) => ({ default: m.FilesPane })));
@@ -98,6 +99,8 @@ const useStored = <T,>(k: string, d: T) => {
 export default function App() {
   // 공유 링크(?share=…)는 로그인 여부와 상관없이 그 노트만 보여 준다
   const shareToken = new URLSearchParams(location.search).get('share');
+  // 일기 공유 링크(?diary=…): 고른 일기들만 읽기 전용으로
+  const diaryToken = new URLSearchParams(location.search).get('diary');
   // 데스크톱 앱의 보조 창(빠른 메모·별도 노트 창)
   const win = windowKind();
   if (isDesktop && win.kind !== 'main')
@@ -108,7 +111,7 @@ export default function App() {
     );
   return (
     <DialogProvider>
-      {shareToken ? <PublicPage token={shareToken} /> : <AppLockGate><Gate /></AppLockGate>}
+      {diaryToken ? <PublicPage token={diaryToken} diary /> : shareToken ? <PublicPage token={shareToken} /> : <AppLockGate><Gate /></AppLockGate>}
       <TwoFactorPrompt />
     </DialogProvider>
   );
@@ -125,12 +128,12 @@ function Themed({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
-function PublicPage({ token }: { token: string }) {
+function PublicPage({ token, diary }: { token: string; diary?: boolean }) {
   const [theme] = useStored<Theme>('theme', window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
-  return <LoadBoundary fallback={<PaneLoading />}><PublicNotePage api={shareApi} token={token} /></LoadBoundary>;
+  return <LoadBoundary fallback={<PaneLoading />}>{diary ? <DiaryPublicPage token={token} /> : <PublicNotePage api={shareApi} token={token} />}</LoadBoundary>;
 }
 
 /** 웹 클리퍼가 연 주소의 노트(?note=guid). 모듈을 읽을 때 한 번만 꺼낸다 */

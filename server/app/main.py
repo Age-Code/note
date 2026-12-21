@@ -11,7 +11,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 
-from . import ai, aikeys, diary, assign, assistant, mailin, mcp, presence, auth, calfeed, calsync, linkpreview, clip, comments, db, files, google, live, mailer, mentions, nbshare, semantic, sendnote, spaces, twofa, sharing, sync, versions
+from . import ai, aikeys, diary, diarylinks, assign, assistant, mailin, mcp, presence, auth, calfeed, calsync, linkpreview, clip, comments, db, files, google, live, mailer, mentions, nbshare, semantic, sendnote, spaces, twofa, sharing, sync, versions
 from .config import Settings, load
 
 log = logging.getLogger("note")
@@ -212,6 +212,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(google.router)
     app.include_router(sync.router)
     app.include_router(diary.router)
+    app.include_router(diarylinks.router)
     app.include_router(sharing.router)
     app.include_router(nbshare.router)
     app.include_router(versions.router)

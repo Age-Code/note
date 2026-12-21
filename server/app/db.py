@@ -17,7 +17,7 @@ from typing import Any, Iterator
 
 log = logging.getLogger("note")
 
-SCHEMA_VERSION = 21
+SCHEMA_VERSION = 22
 ALL_KINDS = ("note", "notebook", "tag", "search", "task", "event", "template", "pref")
 
 SCHEMA = """
@@ -216,6 +216,18 @@ create table if not exists note_reactions (
   created integer not null
 );
 create index if not exists note_reactions_note on note_reactions (owner_id, note_guid, created);
+-- 일기 공유 링크: 고른 일기 여러 개를 한 링크로 (diarylinks.py, v22). 비밀번호는 scrypt 해시
+create table if not exists diary_links (
+  token text primary key,
+  owner_id text not null references users (id) on delete cascade,
+  title text not null,
+  guids text not null,
+  password_hash text,
+  hide_location integer not null default 0,
+  created_at integer not null,
+  expires_at integer
+);
+create index if not exists diary_links_owner on diary_links (owner_id, created_at);
 -- 공유 편집자·링크 방문자가 주인 저장소에 실제로 올린 파일 (files.py). 편집자가 본문에 새 첨부를 넣을 때
 -- 이 표에 있는(내용을 가진 것이 확인된) 파일만 허락한다: 주인의 다른 파일 MD5만 알아서 받아 가지 못하게 (v20)
 create table if not exists shared_uploads (
