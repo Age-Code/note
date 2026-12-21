@@ -122,6 +122,16 @@ export const calSyncApi = new CalSyncApi(http);
 export const linkPreviewApi = async (url: string) => (await http('GET', `/api/link-preview?url=${encodeURIComponent(url)}`)) as import('../ui/editorExtras').LinkPreview;
 export const mailInApi = new MailInApi(http);
 /** 일기: 날씨·장소 이름 찾기 (server/app/diary.py) */
+export interface DiaryLinkInfo { token: string; title: string; count: number; password: boolean; hideLocation: boolean; created: number; expires: number | null }
+export interface DiaryPublicEntry { guid: string; title: string; content: unknown; tags: string[]; diary: import('../core/diary').DiaryInfo }
+export const diaryLinkApi = {
+  create: async (o: { title: string; guids: string[]; password?: string; hideLocation?: boolean; expiresDays?: number | null }) => (await http('POST', '/api/diary/links', o)) as { token: string; count: number },
+  list: async () => ((await http('GET', '/api/diary/links')) as { links: DiaryLinkInfo[] }).links,
+  remove: async (token: string) => { await http('DELETE', `/api/diary/links/${encodeURIComponent(token)}`); },
+  /** 로그인 없이 링크 열기 (비밀번호는 본문으로) */
+  open: async (token: string, password?: string) => (await http('POST', `/api/public/diary/${encodeURIComponent(token)}`, { password: password || null })) as { title: string; key: string; entries: DiaryPublicEntry[] },
+  fileUrl: (token: string, hash: string, key: string) => `${apiUrl()}/api/public/diary/${encodeURIComponent(token)}/files/${hash}${key ? `?k=${key}` : ''}`,
+};
 export const diaryApi = {
   weather: async (lat: number, lng: number, t: number) => (await http('GET', `/api/diary/weather?lat=${lat}&lng=${lng}&t=${Math.round(t)}`)) as { code: number; tempC: number; at: string },
   place: async (lat: number, lng: number) => (await http('GET', `/api/diary/place?lat=${lat}&lng=${lng}`)) as { name: string; full: string },

@@ -4,7 +4,7 @@
  */
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { CalendarDays, ChevronLeft, ChevronRight, Images, List, Map as MapIcon, MapPin, MoreHorizontal, NotebookPen, Plus, Search, Users } from 'lucide-react';
+import { Share2, CalendarDays, ChevronLeft, ChevronRight, Images, List, Map as MapIcon, MapPin, MoreHorizontal, NotebookPen, Plus, Search, Users } from 'lucide-react';
 import { db } from '../../db/db';
 import { createDiary, importJourneyFile } from '../../db/diary';
 import { autoTitle, dayKey, formatDiaryDate, imageHashes, isDiary, throwbacks, weatherLine, type DiaryNote } from '../../core/diary';
@@ -15,6 +15,7 @@ import { useDialogs } from '../dialogs';
 import { EmptyNotesArt } from '../EmptyArt';
 
 const DiaryMap = lazy(() => import('./DiaryMap'));
+const DiaryShareDialog = lazy(() => import('./DiaryShareDialog').then((m) => ({ default: m.DiaryShareDialog })));
 
 type Mode = 'timeline' | 'calendar' | 'map' | 'photos';
 const MODES: { id: Mode; label: string; icon: ReactNode }[] = [
@@ -36,6 +37,7 @@ export function DiaryPane({ narrow, renderEditor }: { narrow: boolean; renderEdi
   const { toast } = useDialogs();
   const fileRef = useRef<HTMLInputElement>(null);
   const [importing, setImporting] = useState<string | null>(null);
+  const [sharing, setSharing] = useState(false);
 
   // 서버에 닿으면 빠진 장소 이름·날씨 채우기
   const swept = useRef(false);
@@ -99,8 +101,10 @@ export function DiaryPane({ narrow, renderEditor }: { narrow: boolean; renderEdi
             <h1 className="text-[22px] font-semibold leading-7 text-ink">일기</h1>
             <span className="text-[13px] text-ink-3">{list.length}</span>
             <div className="ml-auto flex items-center gap-1">
+              {list.length > 0 && <button onClick={() => setSharing(true)} title="공유·내보내기" aria-label="공유·내보내기" className="flex h-8 w-8 items-center justify-center rounded-full text-ink-2 hover:bg-surface hover:text-ink"><Share2 size={16} /></button>}
               <button onClick={() => void newDiary()} className="flex h-8 items-center gap-1 rounded-full bg-primary px-3 text-[13px] font-medium text-on-primary"><Plus size={15} /> 새 일기</button>
               <Menu label="일기 더보기" trigger={<MoreHorizontal size={17} />} items={[
+                { label: '공유·내보내기 (링크·Word·PDF)…', onSelect: () => setSharing(true) },
                 { label: 'Journey에서 가져오기 (ZIP)…', onSelect: () => fileRef.current?.click() },
               ]} />
             </div>
@@ -149,6 +153,7 @@ export function DiaryPane({ narrow, renderEditor }: { narrow: boolean; renderEdi
           )}
         </div>
       </section>
+      {sharing && <Suspense fallback={null}><DiaryShareDialog all={list} initial={q.trim() ? shown : []} onClose={() => setSharing(false)} /></Suspense>}
       {sel && !narrow && (
         <div className="my-1.5 ml-2 mr-1.5 flex min-w-0 flex-1 overflow-hidden rounded-lg border border-line/70 bg-editor shadow-pop">{renderEditor(sel, close)}</div>
       )}

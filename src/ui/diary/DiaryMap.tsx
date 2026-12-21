@@ -11,7 +11,7 @@ import { thumbUrl } from './thumbs';
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
-export default function DiaryMap({ list, selected, onOpen, title }: { list: DiaryNote[]; selected: string | null; onOpen(guid: string): void; title(n: DiaryNote): string }) {
+export default function DiaryMap({ list, selected, onOpen, title, thumb = thumbUrl }: { list: DiaryNote[]; selected: string | null; onOpen(guid: string): void; title(n: DiaryNote): string; /** 대표 사진 주소 (링크 방문자는 서버 주소) */ thumb?: (hash: string, size: number) => Promise<string | null> }) {
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
   const layer = useRef<L.LayerGroup | null>(null);
@@ -60,7 +60,7 @@ export default function DiaryMap({ list, selected, onOpen, title }: { list: Diar
       mk.bindPopup(pop, { minWidth: 180 });
       mk.on('click', () => openRef.current(n.guid));
       markers.current.set(n.guid, mk);
-      if (cover) void thumbUrl(cover, 160).then((u) => {
+      if (cover) void thumb(cover, 160).then((u) => {
         if (!alive || !u) return;
         const el = mk.getElement()?.querySelector('.sn-diary-pin-dot') as HTMLElement | null;
         if (el) el.style.backgroundImage = `url("${u}")`;
@@ -71,7 +71,7 @@ export default function DiaryMap({ list, selected, onOpen, title }: { list: Diar
     if (pts.length === 1) m.setView(pts[0], 13);
     else if (pts.length > 1) m.fitBounds(L.latLngBounds(pts), { padding: [48, 48], maxZoom: 14 });
     return () => { alive = false; };
-  }, [list, title]);
+  }, [list, title, thumb]);
 
   useEffect(() => {
     const mk = selected ? markers.current.get(selected) : null;
