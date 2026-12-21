@@ -147,6 +147,22 @@ export function imageHashes(doc: unknown): string[] {
   return out;
 }
 
+/** 본문에서 빠진 사진의 촬영 정보(photos)·살펴봄 표시(seen)를 지운다. 바뀐 것이 없으면 null */
+export function pruneDiaryPhotos(d: DiaryInfo, content: unknown): DiaryInfo | null {
+  const live = new Set(imageHashes(content));
+  const photos = d.photos ? Object.fromEntries(Object.entries(d.photos).filter(([h]) => live.has(h))) : undefined;
+  const seen = d.seen?.filter((h) => live.has(h));
+  const samePhotos = !d.photos || Object.keys(photos!).length === Object.keys(d.photos).length;
+  const sameSeen = !d.seen || seen!.length === d.seen.length;
+  if (samePhotos && sameSeen) return null;
+  const next: DiaryInfo = { ...d };
+  if (photos && Object.keys(photos).length) next.photos = photos;
+  else delete next.photos;
+  if (seen && seen.length) next.seen = seen;
+  else delete next.seen;
+  return next;
+}
+
 export const hasCoords = (d: Pick<DiaryInfo, 'lat' | 'lng'>): d is { lat: number; lng: number } =>
   typeof d.lat === 'number' && typeof d.lng === 'number' && Number.isFinite(d.lat) && Number.isFinite(d.lng) && Math.abs(d.lat) <= 90 && Math.abs(d.lng) <= 180;
 
