@@ -10,6 +10,9 @@ GET    /api/public/diary/{token}/files/{h}?k=   링크에 든 일기의 사진
 - 비밀번호는 scrypt 해시로만 둔다. 틀린 시도는 IP·링크마다 15분에 20번까지.
 - 사진 주소의 k는 비밀번호를 맞힌 사람만 받는 값이다 (비밀번호가 없는 링크는 토큰만으로 충분).
 - hideLocation이면 좌표를 빼고 보낸다 (장소 이름은 남김).
+- 사진은 늘 위치·숨은 정보(EXIF GPS·XMP·IPTC)를 지워 보낸다(imgmeta). 지울 수 없는 형식(HEIC 등)·사진 아닌 첨부는 보내지 않는다.
+- 로그인 없이 부르므로 IP마다 횟수를 제한하고, 링크가 쓰는 파일 목록은 주인의 변경 번호(update_count)와 함께 기억해
+  사진마다 일기를 다시 풀지 않는다 (Pi 3B+).
 """
 from __future__ import annotations
 
@@ -18,21 +21,28 @@ import hmac
 import json
 import secrets
 import sqlite3
+import threading
+from collections import OrderedDict
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from . import db
 from .config import Settings
 from .deps import RateLimiter, User, client_ip, conn, current_user, settings
-from .files import check_hash, referenced_in, send
+from . import imgmeta
+from .files import blob_path, check_hash, referenced_in
 from .security import hash_password, now_ms, verify_password
 from .sync import check_guid
 
 router = APIRouter(prefix="/api")
 wrong_password = RateLimiter(20, 15 * 60)
 create_limit = RateLimiter(60, 60 * 60)
+# 로그인 없이 부르는 것: IP마다 (열기는 10분에 60번, 사진은 10분에 1500번 — 사진 수백 장짜리 여행기도 한 번에 열리게)
+open_limit = RateLimiter(60, 10 * 60)
+file_limit = RateLimiter(1500, 10 * 60)
+MAX_FILE = 40 * 1024 * 1024
 GONE = "링크가 없거나 공유가 꺼졌습니다."
 MAX_ENTRIES = 1000
 MAX_LINKS = 200
@@ -60,6 +70,48 @@ def _diaries(c: sqlite3.Connection, owner: str, guids: list[str]) -> list[dict[s
             out.append(d)
     out.sort(key=lambda d: d["diary"]["occurredAt"])
     return out
+
+
+def _update_count(c: sqlite3.Connection, owner: str) -> int:
+    r = c.execute("select update_count from sync_accounts where user_id = ?", (owner,)).fetchone()
+    return int(r[0]) if r else 0
+
+
+class _RefCache:
+    """링크 토큰 → (주인 변경 번호, 링크 일기들이 쓰는 파일 해시). 주인이 무엇이든 고치면 번호가 바뀌어 다시 센다."""
+
+    def __init__(self, size: int = 256):
+        self.size = size
+        self.items: OrderedDict[str, tuple[int, int, frozenset[str]]] = OrderedDict()
+        self.lock = threading.Lock()
+
+    def get(self, c: sqlite3.Connection, link: sqlite3.Row) -> frozenset[str]:
+        token, owner = link["token"], link["owner_id"]
+        with db.read(c):
+            ver = _update_count(c, owner)
+            key_guids = hash(link["guids"])
+            with self.lock:
+                hit = self.items.get(token)
+                if hit and hit[0] == ver and hit[1] == key_guids:
+                    self.items.move_to_end(token)
+                    return hit[2]
+            refs: set[str] = set()
+            for d in _diaries(c, owner, json.loads(link["guids"])):
+                refs |= referenced_in(json.dumps(d, separators=(",", ":"), ensure_ascii=False))
+        out = frozenset(refs)
+        with self.lock:
+            self.items[token] = (ver, key_guids, out)
+            self.items.move_to_end(token)
+            while len(self.items) > self.size:
+                self.items.popitem(last=False)
+        return out
+
+    def clear(self) -> None:
+        with self.lock:
+            self.items.clear()
+
+
+link_refs = _RefCache()
 
 
 @router.post("/diary/links")
@@ -151,7 +203,9 @@ def view(d: dict[str, Any], hide_location: bool, tags: dict[str, str]) -> dict[s
 
 
 @router.post("/public/diary/{token}")
-def open_link(token: str, body: OpenIn, request: Request, c: sqlite3.Connection = Depends(conn)):
+def open_link(token: str, body: OpenIn, request: Request, c: sqlite3.Connection = Depends(conn), s: Settings = Depends(settings)):
+    if s.rate_limit:
+        open_limit.check(f"ip:{client_ip(request)}")
     link = _link(c, token)
     if link["password_hash"]:
         key = f"{client_ip(request)}|{token}"
@@ -171,12 +225,31 @@ def open_link(token: str, body: OpenIn, request: Request, c: sqlite3.Connection 
 
 
 @router.get("/public/diary/{token}/files/{h}")
-def link_file(token: str, h: str, k: str = "", c: sqlite3.Connection = Depends(conn), s: Settings = Depends(settings)):
+def link_file(token: str, h: str, request: Request, k: str = "", c: sqlite3.Connection = Depends(conn), s: Settings = Depends(settings)):
+    if s.rate_limit:
+        file_limit.check(f"ip:{client_ip(request)}")
     h = check_hash(h)
     link = _link(c, token)
     want = _key(link)
     if want and not hmac.compare_digest(want, k):
         raise HTTPException(403, "비밀번호를 먼저 넣어 주세요.")
-    if not any(h in referenced_in(json.dumps(d, separators=(",", ":"), ensure_ascii=False)) for d in _diaries(c, link["owner_id"], json.loads(link["guids"]))):
+    if h not in link_refs.get(c, link):
         raise HTTPException(404, "이 링크에 없는 파일입니다.")
-    return send(s, c, link["owner_id"], h)
+    owner = link["owner_id"]
+    row = c.execute("select mime from files where user_id = ? and hash = ?", (owner, h)).fetchone()
+    p = blob_path(s, owner, h)
+    if row is None or not p.is_file():
+        raise HTTPException(404, "파일이 서버에 없습니다.")
+    if p.stat().st_size > MAX_FILE:
+        raise HTTPException(404, "링크로 보낼 수 없는 큰 파일입니다.")
+    # 위치(EXIF GPS 등)를 지운 사본만 보낸다. 지울 수 없는 형식은 보내지 않는다.
+    clean = imgmeta.strip(p.read_bytes())
+    if clean is None:
+        raise HTTPException(415, "이 파일은 위치 정보를 지울 수 없어 링크로 보내지 않습니다.")
+    data, mime = clean
+    return Response(data, media_type=mime, headers={
+        "cache-control": "private, max-age=86400",
+        "x-content-type-options": "nosniff",
+        "content-security-policy": "sandbox; default-src 'none'",
+        "content-disposition": "attachment",
+    })
