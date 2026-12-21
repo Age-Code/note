@@ -210,26 +210,25 @@ time.sleep(2)
 sh('cmd uimode night no')
 
 
+LOCAL = '로그인하지 않고 이 기기에서만 쓰기'
+
+
 def s_welcome():
+    # 처음 실행하면 기본 서버(note.gwang.store)의 로그인 화면이 바로 뜬다(PR 84)
     launch(clear=True)
-    wait_for('서버 없이 이 기기에서만 쓰기', timeout=60)
-    shot('01-처음-서버주소')
+    wait_for(LOCAL, timeout=60)
+    shot('01-처음-로그인')
 
 
 def s_login():
-    tap('예: .*', timeout=10)
-    type_text('https://note.gwang.store')
-    sh('input keyevent 111')  # 키보드 닫기(ESC)
-    tap('연결')
-    wait_for('로그인', timeout=40, last=False)
-    shot('02-로그인')
     tap('계정 만들기', timeout=10)
     shot('03-계정만들기')
+    back()
 
 
 def s_local():
     launch(clear=True)
-    tap('서버 없이 이 기기에서만 쓰기', timeout=60)
+    tap(LOCAL, timeout=60)
     wait_for('새 노트', timeout=20)
     shot('04-홈-처음')
 
