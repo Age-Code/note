@@ -7,7 +7,7 @@ import { safeDoc } from '../core/safeDoc';
 import { keyLabel } from '../desktop/platform';
 import { useEditor, EditorContent } from '@tiptap/react';
 import { BubbleMenu } from '@tiptap/react/menus';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Bold, CheckSquare, History, MessageSquare, MessageSquarePlus, Code, Italic, List, ListOrdered, Paperclip, Quote, Redo2, Strikethrough, Table as TableIcon, Underline as UnderlineIcon, Undo2 } from 'lucide-react';
 import { makePatch, type SaveResult, type SharedNoteView } from '../core/sharing';
 import { noteExtensions, notifyMention, peopleFinder, pickFiles, Sep, TB } from './Editor';
@@ -23,6 +23,8 @@ import { relTime } from './view';
 import { HistoryDialog } from './HistoryDialog';
 import { CommentsPanel, selectedQuote, useComments } from './CommentsPanel';
 import { PeerAvatars, usePresence } from './presence';
+import { autoTitle, normalizeDiary } from '../core/diary';
+import { DiaryLine } from './diary/DiaryLine';
 
 const SAVE_DELAY = 800;
 /** 보기 전용 말풍선: 글을 골랐을 때 (함수가 바뀌면 말풍선이 다시 만들어지므로 밖에 둔다) */
@@ -49,6 +51,7 @@ export function RemoteNoteEditor({
   const { toast } = useDialogs();
   const [note, setNote] = useState(initial);
   const [title, setTitle] = useState(initial.title);
+  const diary = useMemo(() => normalizeDiary(note.diary), [note.diary]);
   const [status, setStatus] = useState<Status>('saved');
   const usn = useRef(initial.usn);
   const pending = useRef<{ title?: string; content?: unknown }>({});
@@ -222,7 +225,7 @@ export function RemoteNoteEditor({
             value={title}
             readOnly={!editable}
             rows={1}
-            placeholder="제목"
+            placeholder={diary ? autoTitle(diary) : '제목'}
             aria-label="노트 제목"
             onChange={(e) => {
               const v = e.target.value.replace(/\n/g, '');
@@ -238,6 +241,7 @@ export function RemoteNoteEditor({
             }}
             className="mb-2 w-full resize-none bg-transparent py-2 text-[30px] font-semibold leading-10 text-ink outline-none placeholder:text-ink-3"
           />
+          {diary && <DiaryLine d={diary} className="-mt-1 mb-4" />}
           <EditorContent editor={editor} />
         </div>
       </div>

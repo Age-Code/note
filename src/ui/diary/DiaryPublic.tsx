@@ -3,9 +3,10 @@
  * 비밀번호가 걸린 링크는 먼저 비밀번호를 묻는다.
  */
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { Loader2, Lock, MapPin, Users } from 'lucide-react';
+import { Loader2, Lock } from 'lucide-react';
 import { ApiError } from '../../core/api';
-import { autoTitle, formatDiaryDate, hasCoords, weatherLine, type DiaryNote } from '../../core/diary';
+import { autoTitle, formatDiaryDate, hasCoords, normalizeDiary, type DiaryNote } from '../../core/diary';
+import { DiaryLine } from './DiaryLine';
 import { diaryLinkApi, type DiaryPublicEntry } from '../../db/server';
 import { renderNoteBody } from '../exportHtml';
 
@@ -24,7 +25,12 @@ export function DiaryPublicPage({ token }: { token: string }) {
     setBusy(true);
     try {
       const r = await diaryLinkApi.open(token, password);
-      setSt({ kind: 'ok', ...r });
+      // 받은 일기 칸은 모양이 맞는 것만 (형식이 틀린 칸에 화면이 멈추지 않게)
+      const entries = (Array.isArray(r.entries) ? r.entries : []).flatMap((e) => {
+        const diary = normalizeDiary(e?.diary);
+        return diary ? [{ ...e, title: typeof e.title === 'string' ? e.title : '', tags: Array.isArray(e.tags) ? e.tags.filter((t) => typeof t === 'string') : [], diary }] : [];
+      });
+      setSt({ kind: 'ok', title: typeof r.title === 'string' ? r.title : '', key: r.key, entries });
     } catch (e) {
       const status = e instanceof ApiError ? e.status : 0;
       if (status === 401) setSt({ kind: 'password', error: password ? (e as Error).message : undefined });
@@ -109,13 +115,9 @@ function Entry({ e, fileUrl, refFn }: { e: DiaryPublicEntry; fileUrl(h: string):
   return (
     <article ref={refFn} className="mt-10 scroll-mt-4 border-t border-line pt-8 first-of-type:border-0">
       <h2 className="text-[22px] font-semibold leading-8 text-ink">{titleOf(e)}</h2>
-      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-ink-2">
-        <span>{formatDiaryDate(d.occurredAt)}</span>
-        {d.placeName && <span className="flex items-center gap-1"><MapPin size={13} />{d.placeName}</span>}
-        {d.weather && <span>{weatherLine(d.weather)}</span>}
-        {Array.isArray(d.people) && d.people.length > 0 && <span className="flex items-center gap-1"><Users size={13} />{d.people.join(', ')}</span>}
+      <DiaryLine d={d} className="mt-1">
         {e.tags.map((t) => <span key={t} className="rounded-full bg-surface px-2 py-0.5 text-[12px]">#{t}</span>)}
-      </div>
+      </DiaryLine>
       <div ref={body} className="sn-prose mt-4 text-[15px] leading-7 text-ink [&_img]:rounded-lg" />
     </article>
   );

@@ -32,6 +32,8 @@ export interface SharedNoteView {
   lastEditedBy?: string | null;
   active: boolean;
   usn: number;
+  /** 일기면 날짜·장소·날씨·사람·기분 (좌표는 서버가 뺀다) */
+  diary?: import('./diary').DiaryInfo;
 }
 
 export interface SharedListItem {

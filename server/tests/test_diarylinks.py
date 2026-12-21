@@ -3,6 +3,7 @@ import uuid
 
 from app import diarylinks
 from test_auth import h, signup
+from test_files import confirmed
 
 
 def md5(b: bytes) -> str:
@@ -104,3 +105,22 @@ def test_expired_link(client, monkeypatch):
     real = diarylinks.now_ms
     monkeypatch.setattr(diarylinks, "now_ms", lambda: real() + 2 * 86400_000)
     assert client.post(f"/api/public/diary/{tok}", json={}).status_code == 404
+
+
+def test_shared_note_shows_diary_without_coords(client):
+    """나와 공유된 일기·노트 링크에는 일기 칸(날짜·장소·날씨·사람)만, 좌표·사진 위치는 빼고 보낸다"""
+    a = confirmed(client, "a@example.com")
+    t, uid = a["token"], a["user"]["id"]
+    tb = confirmed(client, "b@example.com")["token"]
+    g = str(uuid.uuid4())
+    put(client, t, diary_note(g, 5000, photos={"h": {"lat": 1.0, "lng": 2.0}}, weather={"code": 0, "tempC": 5}))
+    assert client.put(f"/api/notes/{uid}/{g}/share/people", json={"email": "b@example.com", "permission": "read"}, headers=h(t)).status_code == 200
+    want = {"occurredAt": 5000, "placeName": "포항", "people": ["아내"], "weather": {"code": 0, "tempC": 5}}
+    assert client.get(f"/api/notes/{uid}/{g}", headers=h(tb)).json()["note"]["diary"] == want
+    token = client.put(f"/api/notes/{uid}/{g}/share/link", json={"permission": "view"}, headers=h(t)).json()["token"]
+    assert client.get(f"/api/public/{token}").json()["note"]["diary"] == want
+    # 보통 노트엔 일기 칸이 없다
+    p = str(uuid.uuid4())
+    put(client, t, {"guid": p, "title": "보통", "content": {}, "active": True})
+    tok2 = client.put(f"/api/notes/{uid}/{p}/share/link", json={"permission": "view"}, headers=h(t)).json()["token"]
+    assert "diary" not in client.get(f"/api/public/{tok2}").json()["note"]

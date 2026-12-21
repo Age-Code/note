@@ -73,3 +73,15 @@ describe('Journey Markdown 항목', () => {
     expect(JSON.stringify(e.doc)).not.toMatch(/\*\*|# |\[x\]/);
   });
 });
+
+describe('Markdown 읽기 속도', () => {
+  it('닫히지 않는 기호가 많은 긴 줄도 금방 끝난다', () => {
+    for (const unit of ['*a ', '_a ', '~~a ', '`a ', '[a ', '![a ', '**a ', '<http:a ']) {
+      const line = unit.repeat(Math.ceil(19_000 / unit.length));
+      const t = performance.now();
+      const n = mdInline(line);
+      expect(performance.now() - t).toBeLessThan(1000);
+      if (unit !== '`a ') expect(n.map((x) => x.text).join('')).toBe(line); // '`'끼리는 코드로 닫힌다
+    }
+  });
+});
