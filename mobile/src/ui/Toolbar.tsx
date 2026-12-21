@@ -9,12 +9,14 @@ import {
 } from 'lucide-react-native';
 import type { ReactNode } from 'react';
 import type { ActiveState, Command } from '../editor/protocol';
+import { useBottomGap } from '../lib/keyboard';
 import { useTheme } from '../lib/theme';
 
 export type ToolAction = Command | 'link' | 'image' | 'camera' | 'file' | 'ai' | 'more';
 
 export function Toolbar({ active, onAction, ai }: { active: ActiveState | null; onAction(a: ToolAction): void; ai?: boolean }) {
   const t = useTheme();
+  const gap = useBottomGap();
   const btn = (a: ToolAction, icon: (c: string) => ReactNode, label: string, on?: boolean) => (
     <Pressable
       key={a}
@@ -29,7 +31,8 @@ export function Toolbar({ active, onAction, ai }: { active: ActiveState | null; 
   );
   const a = active;
   return (
-    <View style={[s.bar, { backgroundColor: t.panel, borderTopColor: t.line }]}>
+    <View style={[s.wrap, { backgroundColor: t.panel, borderTopColor: t.line, paddingBottom: gap }]}>
+    <View style={s.bar}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always" contentContainerStyle={s.row}>
         {ai ? btn('ai', (c) => <Sparkles size={20} color={c === t.ink2 ? t.primary : c} />, 'AI 편집') : null}
         {btn('more', (c) => <Plus size={21} color={c} />, '더 넣기 (노트 링크·언급·토글·콜아웃·목차·수식)')}
@@ -57,11 +60,13 @@ export function Toolbar({ active, onAction, ai }: { active: ActiveState | null; 
       <View style={[s.sep, { backgroundColor: t.line }]} />
       {btn('blur', (c) => <ChevronDown size={22} color={c} />, '키보드 내리기')}
     </View>
+    </View>
   );
 }
 
 const s = StyleSheet.create({
-  bar: { flexDirection: 'row', alignItems: 'center', borderTopWidth: StyleSheet.hairlineWidth, height: 48 },
+  wrap: { borderTopWidth: StyleSheet.hairlineWidth },
+  bar: { flexDirection: 'row', alignItems: 'center', height: 48 },
   row: { alignItems: 'center', paddingHorizontal: 6, gap: 2 },
   btn: { width: 42, height: 40, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   sep: { width: StyleSheet.hairlineWidth, height: 28 },

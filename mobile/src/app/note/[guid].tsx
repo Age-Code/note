@@ -4,8 +4,9 @@
  * 본문 = 회색 노트북 이름(누르면 이동) · 태그 줄 · 큰 제목 · 본문(웹과 같은 Tiptap 편집기), 키보드 위 서식 툴바.
  * ··· = 전체 화면 '노트 작업 메뉴'. 휴지통 노트는 '휴지통' 표시 + 아래 '읽기 전용' 알약, 메뉴는 복원·영구 삭제.
  */
+import { KAV_BEHAVIOR } from '../../lib/keyboard';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Bell, CalendarPlus, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Link2, Search, Copy, FileCode, FileDown, FolderInput, History, LayoutTemplate, Lock, Mail, MessageSquare, MoreHorizontal, Pin, Printer, Redo2, RotateCcw, Share as ShareIcon, Sparkles, Star, Tag as TagIcon, Trash2, Undo2, X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -298,7 +299,7 @@ export default function NoteScreen() {
   const tagsTop = getSetting<boolean>('noteTagsTop') ?? true;
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: t.editor }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: t.editor }} behavior={KAV_BEHAVIOR}>
       {finding ? (
         <FindBar
           total={found.total}

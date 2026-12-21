@@ -2,8 +2,9 @@
  * 공유받은 노트 (휴대폰): 서버에서 읽고, 편집 권한이 있으면 고친 것을 0.8초 뒤 USN을 붙여 저장한다(웹 RemoteNoteEditor와 같은 규칙).
  * 다른 사람이 먼저 고쳤으면 서버본으로 바꾸고 알려 준다. 고치는 중이 아니면 1분마다·화면으로 돌아올 때 서버본을 다시 읽는다.
  */
+import { KAV_BEHAVIOR } from '../../lib/keyboard';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, AppState, KeyboardAvoidingView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { MoreHorizontal, Redo2, Undo2 } from 'lucide-react-native';
 import { canEdit, makePatch, PERSON_LABEL, type PersonPermission, type Role, type SharedNoteView } from '@core/sharing';
@@ -205,7 +206,7 @@ export default function SharedNoteScreen() {
   const statusText = !note ? '' : !editable ? `보기 전용 · ${ownerEmail}` : status === 'saving' ? '저장 중…' : status === 'error' ? '저장 실패 · 다시 시도합니다' : `${relDate(note.updated)} 수정${note.lastEditedBy ? ` · ${note.lastEditedBy}` : ''}`;
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: t.editor }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: t.editor }} behavior={KAV_BEHAVIOR}>
       <Header
         back
         left={

@@ -2,8 +2,9 @@
  * AI 비서 (휴대폰) — 웹 src/ui/ai/AssistantPanel.tsx와 같은 서버 API(/api/ai/chat).
  * 내 노트를 바탕으로 묻고 답한다. 'AI가 기억할 것'과 저장한 프롬프트는 공용 설정(pref 'settings')을 같이 쓴다.
  */
+import { KAV_BEHAVIOR, useBottomGap } from '../lib/keyboard';
 import { useRef, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
 import { Bot, FilePlus2, Send, Trash2 } from 'lucide-react-native';
 import type { ChatMessage } from '@core/ai';
@@ -22,6 +23,7 @@ const keptFor = (who: string | null) => (kept.who === who ? kept.msgs : (kept = 
 
 export default function AssistantScreen() {
   const t = useTheme();
+  const bottomGap = useBottomGap();
   const [msgs, setMsgs] = useState<ChatMessage[]>(() => keptFor(getSession()?.user.id ?? null));
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
@@ -59,7 +61,7 @@ export default function AssistantScreen() {
   };
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: t.panel }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: t.panel }} behavior={KAV_BEHAVIOR}>
       <Header back title="AI 비서" right={msgs.length ? <Pressable accessibilityLabel="새 대화" onPress={() => update([])} hitSlop={10}><Trash2 size={20} color={t.ink2} /></Pressable> : undefined} />
       <ScrollView ref={scroll as never} contentContainerStyle={{ padding: 16, gap: 12 }} onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: true })}>
         {!msgs.length && (
@@ -97,7 +99,7 @@ export default function AssistantScreen() {
           ))}
         </ScrollView>
       )}
-      <View style={[st.bar, { borderColor: t.line, backgroundColor: t.app }]}>
+      <View style={[st.bar, { borderColor: t.line, backgroundColor: t.app, paddingBottom: 10 + bottomGap }]}>
         <TextInput value={input} onChangeText={setInput} placeholder="노트에 대해 물어보세요" placeholderTextColor={t.ink3} multiline maxLength={8000} accessibilityLabel="AI 비서에게 묻기"
           style={[st.input, { color: t.ink, borderColor: t.line, backgroundColor: t.panel }]} />
         <Pressable accessibilityLabel="보내기" disabled={!input.trim() || busy} onPress={() => void send()} style={[st.send, { backgroundColor: t.primary, opacity: !input.trim() || busy ? 0.5 : 1 }]}><Send size={18} color="#fff" /></Pressable>

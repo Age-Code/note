@@ -161,6 +161,19 @@ def step(name: str, fn) -> None:
         shot(f'fail-{name}')
 
 
+def check_toolbar(when: str) -> None:
+    """서식 도구줄이 화면 맨 아래 시스템 내비게이션 막대(제스처 막대·뒤로/홈 버튼)와 겹치지 않는지 본다."""
+    m = re.search(r'(\d+)x(\d+)', sh('wm size').splitlines()[-1])
+    height = int(m.group(2)) if m else 0
+    n = wait_for('키보드 내리기', timeout=5)
+    x1, y1, x2, y2 = bounds(n)
+    # 내비게이션 막대 높이(px) = 화면 높이 - 앱이 실제로 받는 아래 안전 영역 시작. 대략 48dp 이하.
+    nav = re.search(r'navigationBars[^\n]*?frame=\[\d+,(\d+)\]', sh('dumpsys window windows'))
+    nav_top = int(nav.group(1)) if nav else height
+    ok = y2 <= nav_top
+    log(f'{"확인" if ok else "실패"} 도구줄({when}): 아래끝 {y2}px, 내비게이션 막대 위끝 {nav_top}px, 화면 {height}px')
+
+
 def write_note(title: str, lines: list[str]) -> None:
     tap('새 노트', timeout=10)
     t = wait_for('제목', timeout=15)
@@ -197,26 +210,25 @@ time.sleep(2)
 sh('cmd uimode night no')
 
 
+LOCAL = '로그인하지 않고 이 기기에서만 쓰기'
+
+
 def s_welcome():
+    # 처음 실행하면 기본 서버(note.gwang.store)의 로그인 화면이 바로 뜬다(PR 84)
     launch(clear=True)
-    wait_for('서버 없이 이 기기에서만 쓰기', timeout=60)
-    shot('01-처음-서버주소')
+    wait_for(LOCAL, timeout=60)
+    shot('01-처음-로그인')
 
 
 def s_login():
-    tap('예: .*', timeout=10)
-    type_text('https://note.gwang.store')
-    sh('input keyevent 111')  # 키보드 닫기(ESC)
-    tap('연결')
-    wait_for('로그인', timeout=40, last=False)
-    shot('02-로그인')
     tap('계정 만들기', timeout=10)
     shot('03-계정만들기')
+    back()
 
 
 def s_local():
     launch(clear=True)
-    tap('서버 없이 이 기기에서만 쓰기', timeout=60)
+    tap(LOCAL, timeout=60)
     wait_for('새 노트', timeout=20)
     shot('04-홈-처음')
 
@@ -224,7 +236,10 @@ def s_local():
 def s_note1():
     write_note('주간 회의 메모', ['다음 주 출시 일정 확인', '디자인 검토는 목요일 오후 2시', '[] 발표 자료 정리', '예산표 다시 보기'])
     shot('05-노트-편집기')
-    back()
+    check_toolbar('키보드 위')
+    back()  # 키보드만 내린다(커서는 남아 서식 도구줄이 계속 보임)
+    shot('05b-노트-키보드-내림')
+    check_toolbar('키보드 내림')
     back()
 
 
