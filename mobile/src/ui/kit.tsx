@@ -1,4 +1,5 @@
 /** 화면들이 같이 쓰는 조각: 머리줄, 아이콘 버튼, 노트 목록, 떠 있는 새 노트 버튼, 빈 화면, 로고 */
+import { autoTitle } from '@core/diary';
 import { tagColorHex } from '@core/tagColors';
 import { useEffect, useState, type ReactNode } from 'react';
 import { FlatList, Image, Pressable, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent, type ViewStyle } from 'react-native';
@@ -131,6 +132,9 @@ export const LIST_VIEW_LABEL: Record<ListView, string> = { title: '제목', smal
 export const getListView = () => getSetting<ListView>('listView') ?? 'large';
 export const getListShow = (): ListShow => ({ images: true, body: true, tags: true, ...(getSetting<Partial<ListShow>>('listShow') ?? {}) });
 
+/** 목록에 보일 제목: 제목 없는 일기는 날짜·장소 */
+export const shownTitle = (n: Note) => n.title || (n.diary && typeof n.diary.occurredAt === 'number' ? autoTitle(n.diary) : '') || '제목 없음';
+
 export function thumbOf(note: Note): string | null {
   const img = (note.resources ?? []).find((r) => r.mime.startsWith('image/'));
   if (!img) return null;
@@ -209,7 +213,7 @@ function NoteRow({ note, view, show, showNotebook, trash, onPress, onLongPress, 
         style={({ pressed }) => [s.card, { backgroundColor: pressed ? t.surface : checked ? t.accentSoft : t.editor, borderColor: checked ? t.accent : t.line }]}>
         <View style={{ flexDirection: 'row', gap: 6 }}>
           {check}
-          <Text style={[s.cardTitle, { color: t.ink }]} numberOfLines={2}>{note.title || '제목 없음'}</Text>
+          <Text style={[s.cardTitle, { color: t.ink }]} numberOfLines={2}>{shownTitle(note)}</Text>
         </View>
         {snippet ? <Text style={[s.cardSnippet, { color: t.ink2 }]} numberOfLines={thumb ? 2 : 5}>{snippet}</Text> : null}
         {thumb ? <Image source={{ uri: thumb }} style={s.cardThumb} /> : null}
@@ -227,7 +231,7 @@ function NoteRow({ note, view, show, showNotebook, trash, onPress, onLongPress, 
       <Pressable onPress={onPress} onLongPress={onLongPress} {...a11y}
         style={({ pressed }) => [s.titleRow, { backgroundColor: pressed ? t.surface : bg, borderBottomColor: t.line }]}>
         {check}
-        <Text style={[s.rowTitle, { color: t.ink, flexShrink: 1 }]} numberOfLines={1}>{note.title || '제목 없음'}</Text>
+        <Text style={[s.rowTitle, { color: t.ink, flexShrink: 1 }]} numberOfLines={1}>{shownTitle(note)}</Text>
         {note.todoTotal ? <CheckCircle2 size={14} color="#fff" fill={(note.todoDone ?? 0) >= note.todoTotal ? t.ink3 : t.task} /> : null}
         {icons}
         <View style={{ flex: 1 }} />
@@ -241,7 +245,7 @@ function NoteRow({ note, view, show, showNotebook, trash, onPress, onLongPress, 
       {check ? <View style={{ paddingTop: 2 }}>{check}</View> : null}
       <View style={{ flex: 1, gap: 3 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-          <Text style={[s.rowTitle, { color: t.ink }]} numberOfLines={1}>{note.title || '제목 없음'}</Text>
+          <Text style={[s.rowTitle, { color: t.ink }]} numberOfLines={1}>{shownTitle(note)}</Text>
           {icons}
         </View>
         {snippet ? <Text style={[s.rowSnippet, { color: t.ink2 }]} numberOfLines={view === 'large' ? 2 : 1}>{snippet}</Text> : null}

@@ -2,6 +2,7 @@
 import type { Table } from 'dexie';
 import { db as defaultDb, tableOf, type NoteDB } from './db';
 import { withNoteDefaults } from '../core/noteDefaults';
+import { pruneDiaryPhotos } from '../core/diary';
 import type { CalEvent, Guid, Note, Notebook, NoteTemplate, Pref, SavedSearch, Shortcut, Tag, Task } from '../core/types';
 import { DAILY_SOURCE, builtinById, dailySettings, dayStart, findDaily, instantiate, isBuiltin, makePref, templateFromNote, type DailySettings, type PrefKey, PREF_GUIDS } from '../core/templates';
 import { completionPatch, dateLabel, makeEvent, makeTask, normalizeEvent, normalizeTask, stripSync, timeLabel } from '../core/tasks';
@@ -91,7 +92,10 @@ export function createRepo(db: NoteDB = defaultDb) {
   async function updateNoteContent(guid: Guid, content: unknown) {
     const s = summarize(content);
     if (s.contentLength > LIMITS.NOTE_CONTENT_MAX) throw new ValidationError('노트가 너무 깁니다.');
-    await db.notes.update(guid, { content, ...s, updated: now(), dirty: true });
+    // 일기: 본문에서 지운 사진의 촬영 정보(시각·좌표)는 같이 지운다 (공유·동기화에 남지 않게)
+    const old = await db.notes.get(guid);
+    const diary = old?.diary ? pruneDiaryPhotos(old.diary, content) : null;
+    await db.notes.update(guid, { content, ...s, ...(diary ? { diary } : {}), updated: now(), dirty: true });
   }
 
   async function updateNoteTitle(guid: Guid, title: string) {

@@ -15,6 +15,7 @@ import { EMPTY_DOC, summarize } from '@core/content';
 import { assertUniqueName, normalizeNoteTitle, validateName, validateTagName, ValidationError } from '@core/validate';
 import { LIMITS } from '@core/limits';
 import { withNoteDefaults } from '@core/noteDefaults';
+import { cleanPeople, DIARY_NOTEBOOK, pruneDiaryPhotos, type DiaryInfo } from '@core/diary';
 import { collectResources, md5Bytes } from '@core/files';
 import { sameContent, type AnyEntity, type SyncStore } from '@core/sync';
 import { kv } from './kv';
@@ -204,7 +205,32 @@ export function createNote(notebookGuid?: Guid, init: Partial<Note> = {}): Note 
 export function updateNoteContent(guid: Guid, content: unknown) {
   const s = summarize(content);
   if (s.contentLength > LIMITS.NOTE_CONTENT_MAX) throw new ValidationError('노트가 너무 깁니다.');
-  patch('note', guid, { content, ...s, updated: now(), dirty: true });
+  // 일기: 본문에서 지운 사진의 촬영 정보는 같이 지운다 (웹 repo와 같은 규칙)
+  const old = get('note', guid)?.diary;
+  const diary = old ? pruneDiaryPhotos(old, content) : null;
+  patch('note', guid, { content, ...s, ...(diary ? { diary } : {}), updated: now(), dirty: true });
+  changed();
+}
+
+// ── 일기 (웹 db/diary.ts와 같은 규칙) ─────────────────
+export function ensureDiaryNotebook(): Notebook {
+  return all('notebook').find((n) => n.name === DIARY_NOTEBOOK) ?? createNotebook(DIARY_NOTEBOOK);
+}
+
+export function createDiary(init: Partial<DiaryInfo> = {}): Note {
+  const nb = ensureDiaryNotebook();
+  return createNote(nb.guid, { diary: { occurredAt: now(), ...init }, attributes: { source: 'diary' } });
+}
+
+/** 일기 칸 고치기 (넘긴 칸만 바뀐다. undefined는 지움) */
+export function updateDiary(guid: Guid, p: Partial<DiaryInfo>) {
+  const n = get('note', guid);
+  if (!n?.diary) return;
+  const next: DiaryInfo = { ...n.diary, ...p };
+  for (const k of Object.keys(next) as (keyof DiaryInfo)[]) if (next[k] === undefined) delete next[k];
+  if (next.people) next.people = cleanPeople(next.people);
+  const attributes = { ...n.attributes, placeName: next.placeName || undefined, subjectDate: next.occurredAt };
+  patch('note', guid, { diary: next, attributes, updated: now(), dirty: true });
   changed();
 }
 
@@ -281,6 +307,8 @@ function expungeNoteInner(n: Note) {
 export function discardIfEmpty(guid: Guid) {
   const n = get('note', guid);
   if (!n || n.usn > 0 || n.title.trim() || n.contentText.trim() || (n.resources?.length ?? 0) > 0) return;
+  const d = n.diary;
+  if (d && (d.placeName || d.people?.length || d.mood || d.lat != null)) return; // 일기 칸만 채운 일기도 남긴다
   del('note', guid);
   changed(false);
 }

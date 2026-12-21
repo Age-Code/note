@@ -195,7 +195,9 @@ def view(d: dict[str, Any], hide_location: bool, tags: dict[str, str]) -> dict[s
                 keep[k] = di[k]
         photos = di.get("photos")
         if isinstance(photos, dict):
-            keep["photos"] = {h: m for h, m in photos.items() if isinstance(m, dict)}
+            # 본문에 남은 사진의 촬영 정보만 (지운 사진의 시각·좌표는 보내지 않는다)
+            live = referenced_in(json.dumps(d.get("content"), separators=(",", ":"), ensure_ascii=False))
+            keep["photos"] = {h: m for h, m in photos.items() if isinstance(m, dict) and h in live}
     return {
         "guid": d.get("guid"), "title": d.get("title") or "", "content": d.get("content"),
         "tags": [tags[g] for g in d.get("tagGuids") or [] if g in tags], "diary": keep,

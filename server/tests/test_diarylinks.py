@@ -231,3 +231,13 @@ def test_public_opens_rate_limited(client, monkeypatch):
     monkeypatch.setattr(diarylinks.open_limit, "limit", 3)
     codes = [client.post(f"/api/public/diary/{tok}", json={}).status_code for _ in range(5)]
     assert codes[:3] == [200, 200, 200] and codes[3:] == [429, 429]
+
+
+def test_link_sends_only_photos_in_body(client):
+    t = signup(client)["token"]
+    g = str(uuid.uuid4())
+    kept, gone = "a" * 32, "b" * 32
+    put(client, t, diary_note(g, 1, kept, photos={kept: {"t": 1, "lat": 36.0, "lng": 129.0}, gone: {"t": 2, "lat": 37.5, "lng": 127.0}}))
+    tok = client.post("/api/diary/links", json={"guids": [g]}, headers=h(t)).json()["token"]
+    got = client.post(f"/api/public/diary/{tok}", json={}).json()["entries"][0]["diary"]
+    assert got["photos"] == {kept: {"t": 1, "lat": 36.0, "lng": 129.0}}

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { zipSync, strToU8 } from 'fflate';
 import { NoteDB } from './db';
 import { convertToDiary, createDiary, importJourneyZip, listDiaries, newPhotoMetas, updateDiary, clearDiary } from './diary';
+import { createRepo } from './repo';
 import { parseJourneyEntry } from '../core/journey';
 import { autoTitle, parseInterimNote, suggestFromPhotos, throwbacks, weatherLine, type DiaryNote } from '../core/diary';
 import { md5Bytes } from '../core/files';
@@ -58,6 +59,18 @@ describe('일기', () => {
     expect(m.notebookGuid).toBe(n.notebookGuid);
     await clearDiary(m.guid, d);
     expect((await d.notes.get(m.guid))!.diary).toBeUndefined();
+  });
+
+  it('본문에서 지운 사진의 촬영 정보는 같이 지운다', async () => {
+    const n = await createDiary({ occurredAt: 1 }, d);
+    const img = (h: string) => ({ type: 'image', attrs: { hash: h, mime: 'image/jpeg' } });
+    const a = 'a'.repeat(32), b = 'b'.repeat(32);
+    await createRepo(d).updateNoteContent(n.guid, { type: 'doc', content: [img(a), img(b)] });
+    await updateDiary(n.guid, { photos: { [a]: { lat: 36, lng: 129 }, [b]: { t: 5 } }, seen: [a, b] }, d);
+    await createRepo(d).updateNoteContent(n.guid, { type: 'doc', content: [img(b)] });
+    expect((await d.notes.get(n.guid))!.diary).toEqual({ occurredAt: 1, photos: { [b]: { t: 5 } }, seen: [b] });
+    await createRepo(d).updateNoteContent(n.guid, { type: 'doc', content: [] });
+    expect((await d.notes.get(n.guid))!.diary).toEqual({ occurredAt: 1 });
   });
 
   it('임시 양식 노트를 일기로', async () => {

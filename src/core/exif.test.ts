@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readPhotoMeta } from './exif';
+import { metaFromPickerExif, readPhotoMeta } from './exif';
 
 /** 시험용 EXIF TIFF 만들기 (빅 엔디언). ifd0 → Exif IFD(원본 시각·시간대) + GPS IFD */
 function buildTiff(o: { dt?: string; offset?: string; lat?: [number, number, number, string]; lng?: [number, number, number, string]; gpsDate?: string; gpsTime?: [number, number, number] }): Uint8Array {
@@ -82,5 +82,23 @@ describe('readPhotoMeta', () => {
     const broken = jpeg(buildTiff({ dt: '2025:05:05 10:00:00' })).slice(0, 40);
     expect(() => readPhotoMeta(broken)).not.toThrow();
     expect(readPhotoMeta(jpeg(buildTiff({ lat: [0, 0, 0, 'N'], lng: [0, 0, 0, 'E'] })))).toEqual({});
+  });
+});
+
+describe('휴대폰 사진 고르기 exif', () => {
+  it('iOS 묶음 형식 (남반구·서경, 시간대 있음)', () => {
+    const m = metaFromPickerExif({ '{Exif}': { DateTimeOriginal: '2026:07:01 11:00:00', OffsetTimeOriginal: '+09:00' }, '{GPS}': { Latitude: 33.5, LatitudeRef: 'S', Longitude: 126.5, LongitudeRef: 'W' } });
+    expect(m).toEqual({ t: Date.UTC(2026, 6, 1, 2), lat: -33.5, lng: -126.5 });
+  });
+  it('안드로이드 평평한 형식 (도분초 유리수 글)', () => {
+    const m = metaFromPickerExif({ DateTimeOriginal: '2026:07:01 11:00:00', GPSLatitude: '36/1,3/1,2268/100', GPSLatitudeRef: 'N', GPSLongitude: 129.3784, GPSLongitudeRef: 'E' });
+    expect(m.lat).toBeCloseTo(36.0563, 4);
+    expect(m.lng).toBeCloseTo(129.3784, 4);
+    expect(m.t).toBe(new Date(2026, 6, 1, 11, 0, 0).getTime());
+  });
+  it('없거나 이상한 값은 버린다', () => {
+    expect(metaFromPickerExif(null)).toEqual({});
+    expect(metaFromPickerExif({ GPSLatitude: 0, GPSLongitude: 0, DateTimeOriginal: 'x' })).toEqual({});
+    expect(metaFromPickerExif({ GPSLatitude: 'abc', GPSLongitude: 500 })).toEqual({});
   });
 });
