@@ -3,7 +3,7 @@
  * 내용은 FileSource에서 읽는다. 붙여넣기·끌어 놓기로 파일을 넣는 것도 여기서 처리한다.
  */
 import { readPhotoMeta } from '../core/exif';
-import { rememberPhotoMeta } from '../db/photoMeta';
+import { rememberPhotoMeta } from '../core/photoFresh';
 import { Extension, Node, mergeAttributes, type Editor } from '@tiptap/core';
 import { NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from '@tiptap/react';
 import { Plugin, PluginKey } from '@tiptap/pm/state';

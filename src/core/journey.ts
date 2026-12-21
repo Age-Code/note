@@ -4,7 +4,7 @@
  *   lat, lon (없으면 아주 큰 수), weather: { id, degree_c, description, place }, photos: ['a.jpg'], tags: [], mood }
  */
 import { enmlToDoc, type PMNode } from './enex';
-import { textBlocks } from './shareIn';
+import { markdownToDoc } from './mdToDoc';
 import { cleanPeople, owmToWmo, type DiaryInfo } from './diary';
 
 export interface JourneyEntry {
@@ -54,7 +54,7 @@ export function parseJourneyEntry(o: Record<string, unknown>, fileName = ''): Jo
   let doc: PMNode;
   if (!text.trim()) doc = { type: 'doc', content: [] };
   else if (isHtml) doc = enmlToDoc(text);
-  else doc = { type: 'doc', content: textBlocks(text) };
+  else doc = markdownToDoc(text); // Journey 기본 글은 Markdown
   // 제목: 본문 첫 줄이 '# 제목'·<h1>이면 그것, 아니면 비워 둔다 (목록은 날짜·장소로 보인다)
   let title = '';
   const first = doc.content?.[0];

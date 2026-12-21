@@ -53,7 +53,7 @@ export function DiaryPane({ narrow, renderEditor }: { narrow: boolean; renderEdi
   const shown = useMemo(() => {
     const s = q.trim().toLowerCase();
     if (!s) return list;
-    return list.filter((n) => [n.title, n.contentText, n.diary.placeName, ...(n.diary.people ?? []), dayKey(n.diary.occurredAt)].some((x) => x?.toLowerCase().includes(s)));
+    return list.filter((n) => [n.title, n.contentText, n.diary.placeName, ...(Array.isArray(n.diary.people) ? n.diary.people : []), dayKey(n.diary.occurredAt)].some((x) => typeof x === 'string' && x.toLowerCase().includes(s)));
   }, [list, q]);
   const tb = useMemo(() => throwbacks(list), [list]);
 

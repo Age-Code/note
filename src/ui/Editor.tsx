@@ -10,7 +10,7 @@ import TaskItem from '@tiptap/extension-task-item';
 import { TableKit } from '@tiptap/extension-table';
 import { DiaryBar } from './diary/DiaryBar';
 import { clearDiary, convertToDiary } from '../db/diary';
-import { isDiary } from '../core/diary';
+import { autoTitle, isDiary } from '../core/diary';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
@@ -617,7 +617,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
             />
           )}
           <ChevronRight size={13} className="shrink-0 @max-[560px]:hidden" />
-          <span className="truncate @max-[560px]:hidden">{title || '제목 없음'}</span>
+          <span className="truncate @max-[560px]:hidden">{title || (isDiary(note) ? autoTitle(note.diary) : '제목 없음')}</span>
           </div>
         </div>
         {readOnly ? (

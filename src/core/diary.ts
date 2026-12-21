@@ -45,6 +45,57 @@ export interface DiaryInfo {
 }
 
 export type DiaryNote = Note & { diary: DiaryInfo };
+
+const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+/**
+ * 동기화로 받은 일기 칸 다듬기. API·MCP·다른 기기에서 형식이 어긋난 값(사람 칸이 글자, 좌표가 글자 등)이 오면
+ * 검색·목록·편집기가 그 값을 읽다 멈출 수 있어, 모양이 맞는 칸만 남긴다. 일기가 아니면 undefined.
+ */
+export function normalizeDiary(v: unknown, fallbackTime = 0): DiaryInfo | undefined {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
+  const o = v as Record<string, unknown>;
+  const t = fin(o.occurredAt) ? o.occurredAt : fin(fallbackTime) ? fallbackTime : 0;
+  const d: DiaryInfo = { occurredAt: t };
+  if (typeof o.placeName === 'string' && o.placeName.trim()) d.placeName = o.placeName.slice(0, 300);
+  if (fin(o.lat) && fin(o.lng) && Math.abs(o.lat) <= 90 && Math.abs(o.lng) <= 180) {
+    d.lat = o.lat;
+    d.lng = o.lng;
+  }
+  const w = o.weather as Record<string, unknown> | null | undefined;
+  if (w && typeof w === 'object' && fin(w.code)) {
+    const out: DiaryWeather = { code: w.code, tempC: fin(w.tempC) ? w.tempC : null };
+    if (typeof w.at === 'string') out.at = w.at;
+    if (typeof w.text === 'string') out.text = w.text.slice(0, 100);
+    if (w.source === 'journey' || w.source === 'manual' || w.source === 'open-meteo') out.source = w.source;
+    d.weather = out;
+  } else if (w === null) d.weather = null;
+  if (Array.isArray(o.people)) {
+    const p = cleanPeople(o.people.filter((x): x is string => typeof x === 'string'));
+    if (p.length) d.people = p;
+  }
+  if (fin(o.mood) && o.mood >= 1 && o.mood <= 5) d.mood = Math.round(o.mood);
+  else if (o.mood === null) d.mood = null;
+  if (o.photos && typeof o.photos === 'object' && !Array.isArray(o.photos)) {
+    const ph: Record<string, PhotoMeta> = {};
+    for (const [h, m] of Object.entries(o.photos as Record<string, unknown>).slice(0, 2000)) {
+      if (!m || typeof m !== 'object') continue;
+      const r = m as Record<string, unknown>;
+      const one: PhotoMeta = {};
+      if (fin(r.t)) one.t = r.t;
+      if (fin(r.lat) && fin(r.lng) && Math.abs(r.lat) <= 90 && Math.abs(r.lng) <= 180) {
+        one.lat = r.lat;
+        one.lng = r.lng;
+      }
+      ph[h] = one;
+    }
+    if (Object.keys(ph).length) d.photos = ph;
+  }
+  if (Array.isArray(o.seen)) d.seen = o.seen.filter((x): x is string => typeof x === 'string').slice(0, 2000);
+  if (typeof o.importKey === 'string') d.importKey = o.importKey;
+  return d;
+}
+
 export const isDiary = (n: Note | undefined | null): n is DiaryNote => !!n && !!n.diary && typeof n.diary.occurredAt === 'number';
 
 export const DIARY_NOTEBOOK = '일기';

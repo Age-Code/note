@@ -44,6 +44,10 @@ class LookupError_(Exception):
     """사용자에게 보여 줄 말"""
 
 
+class Busy(LookupError_):
+    """잠시 몰린 것 (바깥 서비스 고장이 아님) → 503"""
+
+
 def get_json(url: str) -> Any:
     """바깥에 GET 요청 (시험에서는 이 함수를 바꿔 끼운다)"""
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json", "Accept-Language": "ko,en"})
@@ -96,7 +100,7 @@ def _nominatim(path: str, params: dict[str, Any]) -> Any:
     """초당 1번을 넘지 않게 (서버 전체에서) 줄 세워 보낸다"""
     with _nomi_count_lock:
         if _nomi_waiting[0] >= NOMI_QUEUE_MAX:
-            raise LookupError_("장소 찾기 요청이 몰려 있습니다. 잠시 뒤 다시 시도하세요.")
+            raise Busy("장소 찾기 요청이 몰려 있습니다. 잠시 뒤 다시 시도하세요.")
         _nomi_waiting[0] += 1
     try:
         return _nominatim_now(path, params)
@@ -238,6 +242,8 @@ def geocode(q: str) -> list[dict[str, Any]]:
 def _run(fn, *a):
     try:
         return fn(*a)
+    except Busy as e:
+        raise HTTPException(503, str(e), headers={"Retry-After": "2"}) from None
     except LookupError_ as e:
         raise HTTPException(502, str(e)) from None
 

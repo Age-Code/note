@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 
 import pytest
+from fastapi import HTTPException
 
 from app import diary
 from test_auth import h, signup
@@ -101,8 +102,11 @@ def test_endpoints(client, monkeypatch):
 def test_nominatim_queue_is_capped(monkeypatch):
     """줄 선 요청이 많으면 서버 작업자를 붙잡지 않고 바로 거절한다"""
     monkeypatch.setattr(diary, "_nomi_waiting", [diary.NOMI_QUEUE_MAX])
-    with pytest.raises(diary.LookupError_, match="몰려"):
+    with pytest.raises(diary.Busy, match="몰려"):
         diary._nominatim("/reverse", {})
+    with pytest.raises(HTTPException) as ei:
+        diary._run(diary._nominatim, "/reverse", {})
+    assert ei.value.status_code == 503
     monkeypatch.setattr(diary, "_nomi_waiting", [0])
     monkeypatch.setattr(diary, "get_json", lambda url: {"ok": 1})
     assert diary._nominatim("/reverse", {}) == {"ok": 1}

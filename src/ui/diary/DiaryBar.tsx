@@ -147,7 +147,7 @@ function People({ d, readOnly, onSet }: { d: DiaryInfo; readOnly: boolean; onSet
   const [text, setText] = useState('');
   const known = useLiveQuery(async () => {
     const s = new Set<string>();
-    await db.notes.each((n) => n.diary?.people?.forEach((p) => s.add(p)));
+    await db.notes.each((n) => { const ps = n.diary?.people; if (Array.isArray(ps)) for (const p of ps) if (typeof p === 'string') s.add(p); });
     return [...s];
   }, []) ?? [];
   const add = () => {
