@@ -145,3 +145,61 @@ function parseTiff(b: Uint8Array, base: number): PhotoMeta {
   }
   return out;
 }
+
+// ── 휴대폰 사진 고르기 결과(expo-image-picker exif) ──────────────────────────
+
+const pickNum = (v: unknown): number | undefined => {
+  if (typeof v === 'number' && Number.isFinite(v)) return v;
+  if (typeof v === 'string' && v.trim()) {
+    // '36/1,3/1,2268/100' (도·분·초 유리수) 또는 '36.0563'
+    if (v.includes('/') || v.includes(',')) {
+      const parts = v.split(',').map((p) => { const [a, b] = p.split('/').map(Number); return b ? a / b : a; });
+      if (parts.every((x) => Number.isFinite(x))) return parts[0] + (parts[1] ?? 0) / 60 + (parts[2] ?? 0) / 3600;
+      return undefined;
+    }
+    const x = Number(v);
+    return Number.isFinite(x) ? x : undefined;
+  }
+  if (Array.isArray(v) && v.length && v.every((x) => typeof x === 'number')) return v[0] + (v[1] ?? 0) / 60 + (v[2] ?? 0) / 3600;
+  return undefined;
+};
+
+/** 'YYYY:MM:DD HH:MM:SS' (+ '+09:00') → ms. 시간대가 없으면 휴대폰 시각대로 */
+function exifTime(s: unknown, offset?: unknown): number | undefined {
+  if (typeof s !== 'string') return undefined;
+  const m = /^(\d{4}):(\d{2}):(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/.exec(s.trim());
+  if (!m) return undefined;
+  const [y, mo, d, h, mi, se] = m.slice(1).map(Number);
+  if (typeof offset === 'string' && /^[+-]\d{2}:\d{2}$/.test(offset)) {
+    const sign = offset[0] === '-' ? -1 : 1;
+    const off = sign * (Number(offset.slice(1, 3)) * 60 + Number(offset.slice(4, 6)));
+    return Date.UTC(y, mo - 1, d, h, mi, se) - off * 60_000;
+  }
+  const t = new Date(y, mo - 1, d, h, mi, se).getTime();
+  return Number.isFinite(t) ? t : undefined;
+}
+
+/**
+ * 사진 고르기 결과의 exif 객체(iOS는 {Exif}·{GPS} 묶음, 안드로이드는 평평한 칸) → 촬영 정보.
+ * 형식이 다르거나 없으면 빈 객체.
+ */
+export function metaFromPickerExif(exif: Record<string, unknown> | null | undefined): PhotoMeta {
+  if (!exif || typeof exif !== 'object') return {};
+  const ex = (exif['{Exif}'] as Record<string, unknown> | undefined) ?? exif;
+  const gps = (exif['{GPS}'] as Record<string, unknown> | undefined) ?? exif;
+  const out: PhotoMeta = {};
+  const t = exifTime(ex.DateTimeOriginal ?? ex.DateTimeDigitized ?? exif.DateTime, ex.OffsetTimeOriginal ?? ex.OffsetTime);
+  if (t) out.t = t;
+  let lat = pickNum(gps.Latitude ?? gps.GPSLatitude);
+  let lng = pickNum(gps.Longitude ?? gps.GPSLongitude);
+  const latRef = gps.LatitudeRef ?? gps.GPSLatitudeRef;
+  const lngRef = gps.LongitudeRef ?? gps.GPSLongitudeRef;
+  if (lat != null && latRef === 'S' && lat > 0) lat = -lat;
+  if (lng != null && lngRef === 'W' && lng > 0) lng = -lng;
+  if (lat != null && lng != null && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && !(lat === 0 && lng === 0)) {
+    out.lat = lat;
+    out.lng = lng;
+  }
+  return out;
+}
+

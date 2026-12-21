@@ -35,6 +35,8 @@ import { useAiStatus } from '../../lib/ai';
 import { requestSnapshot } from '../../editor/bridge';
 import type { Snapshot } from '../../editor/protocol';
 import { AiEditSheet } from '../../ui/AiEdit';
+import { DiaryBar, diaryPlaceholder } from '../../ui/DiaryBar';
+import { isDiary } from '@core/diary';
 
 export default function NoteScreen() {
   const { guid, fresh } = useLocalSearchParams<{ guid: string; fresh?: string }>();
@@ -130,6 +132,7 @@ export default function NoteScreen() {
   const nb = get('notebook', note.notebookGuid);
   const tags = note.tagGuids.map((g) => get('tag', g)).filter((x) => !!x);
   const readOnly = !note.active;
+  const diary = isDiary(note) ? note : null;
 
   const insert = async (fn: () => Promise<InsertNode[]>) => {
     try {
@@ -365,7 +368,7 @@ export default function NoteScreen() {
             saveTitle(v);
           }}
           editable={!readOnly}
-          placeholder="제목"
+          placeholder={diary ? diaryPlaceholder(diary.diary) : '제목'}
           placeholderTextColor={t.ink3}
           style={[s.title, { color: t.ink }]}
           multiline
@@ -384,6 +387,7 @@ export default function NoteScreen() {
           }}
           maxLength={255}
         />
+        {diary ? <DiaryBar note={diary} readOnly={readOnly} /> : null}
       </View>
 
       <EditorView

@@ -1,5 +1,6 @@
 /** 사진·카메라·파일 고르기 → 이 기기에 저장 → 편집기에 넣을 노드 */
 import { Platform } from 'react-native';
+import { rememberPicked } from './diary';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 import { base64ToBytes } from '@core/enex';
@@ -61,7 +62,8 @@ export async function fileNode(uri: string, name: string, mime?: string): Promis
 }
 
 export async function pickImages(camera = false): Promise<InsertNode[]> {
-  const opts: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.85, base64: true, allowsMultipleSelection: !camera, exif: false };
+  // exif: 일기에 쓰는 촬영 시각·GPS (다시 압축한 사진 바이트에는 EXIF가 없어 고르기 결과로 받는다)
+  const opts: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.85, base64: true, allowsMultipleSelection: !camera, exif: true };
   if (camera) {
     const perm = await ImagePicker.requestCameraPermissionsAsync();
     if (!perm.granted) throw new Error('카메라 권한이 없습니다. 설정에서 허용하세요.');
@@ -72,7 +74,9 @@ export async function pickImages(camera = false): Promise<InsertNode[]> {
   for (const a of r.assets) {
     const bytes = a.base64 ? base64ToBytes(a.base64) : await bytesOf(a.uri);
     const ext = (a.mimeType?.split('/')[1] ?? 'jpg').replace('jpeg', 'jpg');
-    out.push(toNode(bytes, a.fileName ?? `사진 ${new Date().toLocaleString('ko-KR')}.${ext}`, a.mimeType, { width: a.width, height: a.height }));
+    const node = toNode(bytes, a.fileName ?? `사진 ${new Date().toLocaleString('ko-KR')}.${ext}`, a.mimeType, { width: a.width, height: a.height });
+    if ('hash' in node.attrs) rememberPicked(node.attrs.hash, a.exif as Record<string, unknown> | null | undefined, bytes);
+    out.push(node);
   }
   return out;
 }

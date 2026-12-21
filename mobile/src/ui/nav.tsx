@@ -9,14 +9,14 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Animated, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Book, CalendarDays, CheckCircle2, FileText, House, LayoutGrid, LayoutTemplate, MoreHorizontal, Settings, Sparkles, Star, Tag, Users, Boxes } from 'lucide-react-native';
+import { NotebookPen, Book, CalendarDays, CheckCircle2, FileText, House, LayoutGrid, LayoutTemplate, MoreHorizontal, Settings, Sparkles, Star, Tag, Users, Boxes } from 'lucide-react-native';
 import { getSession } from '../lib/server';
 import { getSetting, setSetting, useVersion } from '../lib/store';
 import { useAiStatus } from '../lib/ai';
 import { useTheme } from '../lib/theme';
 import { toast } from './dialogs';
 
-export type SectionId = 'home' | 'notes' | 'notebooks' | 'shortcuts' | 'tasks' | 'calendar' | 'tags' | 'shared' | 'templates' | 'spaces' | 'widgets';
+export type SectionId = 'home' | 'notes' | 'notebooks' | 'shortcuts' | 'tasks' | 'calendar' | 'diary' | 'tags' | 'shared' | 'templates' | 'spaces' | 'widgets';
 
 interface SectionDef {
   id: SectionId;
@@ -36,6 +36,7 @@ export const SECTIONS: SectionDef[] = [
   { id: 'shortcuts', label: '바로가기', tab: 'shortcuts', icon: (c, s) => <Star size={s} color={c} /> },
   { id: 'tasks', label: '작업', tab: 'tasks', icon: (c, s) => <CheckCircle2 size={s} color={c} /> },
   { id: 'calendar', label: '캘린더', tab: 'calendar', icon: (c, s) => <CalendarDays size={s} color={c} /> },
+  { id: 'diary', label: '일기', tab: 'diary', icon: (c, s) => <NotebookPen size={s} color={c} /> },
   { id: 'tags', label: '태그', tab: 'tags', icon: (c, s) => <Tag size={s} color={c} /> },
   { id: 'shared', label: '공유', path: '/shared', online: true, icon: (c, s) => <Users size={s} color={c} /> },
   { id: 'templates', label: '템플릿', path: '/templates', icon: (c, s) => <LayoutTemplate size={s} color={c} /> },

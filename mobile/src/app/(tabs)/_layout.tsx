@@ -37,6 +37,7 @@ export default function TabsLayout() {
       <Tabs.Screen name="shortcuts" options={{ title: '바로가기' }} />
       <Tabs.Screen name="tasks" options={{ title: '작업' }} />
       <Tabs.Screen name="calendar" options={{ title: '캘린더' }} />
+      <Tabs.Screen name="diary" options={{ title: '일기' }} />
       <Tabs.Screen name="tags" options={{ title: '태그' }} />
       <Tabs.Screen name="widgets" options={{ title: '내 위젯' }} />
     </Tabs>
