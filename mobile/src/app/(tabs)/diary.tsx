@@ -3,16 +3,44 @@
  * 오른쪽 아래 버튼 = 새 일기(지금 시각, '일기' 노트북). 화면을 열면 좌표만 있는 일기의 장소 이름·날씨를 서버에 물어 채운다.
  */
 import { useEffect, useMemo, useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
-import { MapPin, NotebookPen, Search, Users, X } from 'lucide-react-native';
+import * as DocumentPicker from 'expo-document-picker';
+import { FileArchive, MapPin, MoreHorizontal, NotebookPen, Search, Users, X } from 'lucide-react-native';
 import { autoTitle, dayKey, formatDiaryDate, throwbacks, weatherLine, type DiaryNote } from '@core/diary';
-import { createDiary, useVersion } from '../../lib/store';
-import { listDiaries, sweepMissing } from '../../lib/diary';
+import { createDiary, getSetting, setSetting, useVersion } from '../../lib/store';
+import { importJourneyUri, listDiaries, sweepMissing } from '../../lib/diary';
 import { useTheme } from '../../lib/theme';
-import { EmptyState, Fab, openNote, thumbOf } from '../../ui/kit';
+import { EmptyState, Fab, IconBtn, openNote, thumbOf } from '../../ui/kit';
 import { CountLine, TabHeader } from '../../ui/TopBar';
 import { useHideOnScroll, useListPad } from '../../ui/nav';
+import { sheet, toast } from '../../ui/dialogs';
+import { DiaryMonth } from '../../ui/DiaryMonth';
+import { DiaryMapView } from '../../ui/DiaryMapView';
+import { mapPins } from '../../ui/diaryMap';
+
+type Mode = 'timeline' | 'calendar' | 'map';
+const MODES: [Mode, string][] = [['timeline', '타임라인'], ['calendar', '달력'], ['map', '지도']];
+
+/** Journey ZIP 고르기 → 가져오기 */
+async function importJourneyFlow(setBusy: (m: string | null) => void) {
+  const r = await DocumentPicker.getDocumentAsync({ type: ['application/zip', 'application/x-zip-compressed', 'application/octet-stream'], copyToCacheDirectory: true });
+  if (r.canceled || !r.assets[0]) return;
+  setBusy('ZIP 읽는 중…');
+  try {
+    const res = await importJourneyUri(r.assets[0].uri, (m) => setBusy(m));
+    const more = [
+      res.skippedDuplicates ? `이미 가져온 ${res.skippedDuplicates}개는 건너뜀` : '',
+      res.missingPhotos ? `ZIP에 없는 사진 ${res.missingPhotos}장` : '',
+      res.skippedFiles ? `너무 큰 파일 ${res.skippedFiles}개 건너뜀` : '',
+    ].filter(Boolean).join(', ');
+    toast(`일기 ${res.entries}개 · 사진 ${res.photos}장을 가져왔습니다${more ? ` (${more})` : ''}`);
+  } catch (e) {
+    toast(e instanceof Error ? e.message : String(e));
+  } finally {
+    setBusy(null);
+  }
+}
 
 export const diaryTitle = (n: DiaryNote) => n.title || autoTitle(n.diary) || '일기';
 
@@ -29,6 +57,10 @@ export default function DiaryScreen() {
   const hide = useHideOnScroll();
   const pad = useListPad();
   const [q, setQ] = useState('');
+  const [mode, setModeState] = useState<Mode>(() => getSetting<Mode>('diaryMode') ?? 'timeline');
+  const setMode = (m: Mode) => { setModeState(m); setSetting('diaryMode', m === 'timeline' ? null : m); };
+  const [busy, setBusy] = useState<string | null>(null);
+  const [day, setDay] = useState(() => dayKey(Date.now()));
   const all = useMemo(() => listDiaries(), [v]);
   useEffect(() => { void sweepMissing(all); }, [all.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const shown = useMemo(() => {
@@ -48,48 +80,87 @@ export default function DiaryScreen() {
     return out;
   }, [shown]);
 
+  const header = (
+    <>
+      <Text style={[st.big, { color: t.ink }]}>일기</Text>
+      <View style={[st.search, { backgroundColor: t.surface }]}>
+        <Search size={17} color={t.ink3} />
+        <TextInput value={q} onChangeText={setQ} placeholder="일기 찾기 (글·장소·사람·날짜)" placeholderTextColor={t.ink3} accessibilityLabel="일기 찾기"
+          style={{ flex: 1, color: t.ink, fontSize: 15, paddingVertical: 8 }} returnKeyType="search" />
+        {q ? <Pressable onPress={() => setQ('')} accessibilityLabel="찾기 지우기" hitSlop={8}><X size={17} color={t.ink3} /></Pressable> : null}
+      </View>
+      <View style={[st.seg, { backgroundColor: t.surface }]} accessibilityRole="tablist">
+        {MODES.map(([m, label]) => (
+          <Pressable key={m} onPress={() => setMode(m)} accessibilityRole="tab" accessibilityState={{ selected: mode === m }} accessibilityLabel={label}
+            style={[st.segItem, mode === m && { backgroundColor: t.panel }]}>
+            <Text style={{ color: mode === m ? t.ink : t.ink2, fontSize: 13.5, fontWeight: mode === m ? '600' : '400' }}>{label}</Text>
+          </Pressable>
+        ))}
+      </View>
+      {busy ? <View style={st.busy}><ActivityIndicator color={t.accent} /><Text style={{ color: t.ink2, fontSize: 13 }}>{busy}</Text></View> : null}
+    </>
+  );
+  const menu = () => void sheet([
+    { label: 'Journey에서 가져오기 (ZIP)…', icon: <FileArchive size={19} color={t.ink} />, onPress: () => void importJourneyFlow(setBusy) },
+  ], '일기');
+  const dayList = shown.filter((n) => dayKey(n.diary.occurredAt) === day);
+
   return (
     <View style={{ flex: 1, backgroundColor: t.panel }}>
-      <TabHeader />
-      <ScrollView contentContainerStyle={{ paddingBottom: pad }} keyboardShouldPersistTaps="handled" {...hide}>
-        <Text style={[st.big, { color: t.ink }]}>일기</Text>
-        <View style={[st.search, { backgroundColor: t.surface }]}>
-          <Search size={17} color={t.ink3} />
-          <TextInput value={q} onChangeText={setQ} placeholder="일기 찾기 (글·장소·사람·날짜)" placeholderTextColor={t.ink3} accessibilityLabel="일기 찾기"
-            style={{ flex: 1, color: t.ink, fontSize: 15, paddingVertical: 8 }} returnKeyType="search" />
-          {q ? <Pressable onPress={() => setQ('')} accessibilityLabel="찾기 지우기" hitSlop={8}><X size={17} color={t.ink3} /></Pressable> : null}
+      <TabHeader right={<IconBtn label="일기 메뉴" onPress={menu}><MoreHorizontal size={21} color={t.ink} /></IconBtn>} />
+      {mode === 'map' ? (
+        <View style={{ flex: 1 }}>
+          {header}
+          {shown.some((n) => n.diary.lat == null) ? <Text style={[st.note, { color: t.ink3 }]}>장소 좌표가 없는 일기는 지도에 없습니다</Text> : null}
+          <View style={[st.mapBox, { marginBottom: pad - 70, borderColor: t.line }]}>
+            <DiaryMapView data={mapPins(shown)} onOpen={openNote} dark={t.scheme === 'dark'} />
+          </View>
         </View>
-        {memories.length ? (
-          <View style={{ marginTop: 14 }}>
-            <Text style={[st.section, { color: t.ink2 }]}>오늘의 추억</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10, paddingHorizontal: 17 }}>
-              {memories.map(({ years, note }) => {
-                const img = thumbOf(note);
-                return (
-                  <Pressable key={note.guid} onPress={() => openNote(note.guid)} accessibilityRole="button" accessibilityLabel={`${years}년 전 오늘, ${diaryTitle(note)}`}
-                    style={[st.memory, { backgroundColor: t.surface }]}>
-                    {img ? <Image source={{ uri: img }} style={st.memoryImg} /> : null}
-                    <Text style={{ color: t.accent, fontSize: 12, fontWeight: '600' }}>{years}년 전 오늘</Text>
-                    <Text style={{ color: t.ink, fontSize: 14 }} numberOfLines={1}>{diaryTitle(note)}</Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-          </View>
-        ) : null}
-        {all.length ? <CountLine>{q ? `찾은 일기 ${shown.length}개` : `일기 ${all.length}개`}</CountLine> : null}
-        {groups.map((g) => (
-          <View key={g.month}>
-            <Text style={[st.month, { color: t.ink2 }]}>{g.month}</Text>
-            {g.list.map((n) => <Row key={n.guid} n={n} />)}
-          </View>
-        ))}
-        {!all.length ? (
-          <EmptyState title="아직 일기가 없어요" body="여행이나 하루를 사진과 함께 남겨 보세요. 사진의 촬영 시각·위치로 날짜와 장소를 채우고, 그날 날씨도 찾아 둡니다."
-            action="첫 일기 쓰기" color={t.accent} onAction={newDiary}
-            icon={<View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}><NotebookPen size={56} color={t.accent} /></View>} />
-        ) : null}
-      </ScrollView>
+      ) : (
+        <ScrollView contentContainerStyle={{ paddingBottom: pad }} keyboardShouldPersistTaps="handled" {...hide}>
+          {header}
+          {mode === 'calendar' ? (
+            <>
+              <DiaryMonth list={shown} day={day} onDay={setDay} />
+              <Text style={[st.month, { color: t.ink2 }]}>{formatDiaryDate(new Date(day + 'T12:00').getTime(), false)}</Text>
+              {dayList.length ? dayList.map((n) => <Row key={n.guid} n={n} />) : <Text style={[st.note, { color: t.ink3 }]}>이날 쓴 일기가 없습니다</Text>}
+            </>
+          ) : (
+            <>
+              {memories.length ? (
+                <View style={{ marginTop: 14 }}>
+                  <Text style={[st.section, { color: t.ink2 }]}>오늘의 추억</Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10, paddingHorizontal: 17 }}>
+                    {memories.map(({ years, note }) => {
+                      const img = thumbOf(note);
+                      return (
+                        <Pressable key={note.guid} onPress={() => openNote(note.guid)} accessibilityRole="button" accessibilityLabel={`${years}년 전 오늘, ${diaryTitle(note)}`}
+                          style={[st.memory, { backgroundColor: t.surface }]}>
+                          {img ? <Image source={{ uri: img }} style={st.memoryImg} /> : null}
+                          <Text style={{ color: t.accent, fontSize: 12, fontWeight: '600' }}>{years}년 전 오늘</Text>
+                          <Text style={{ color: t.ink, fontSize: 14 }} numberOfLines={1}>{diaryTitle(note)}</Text>
+                        </Pressable>
+                      );
+                    })}
+                  </ScrollView>
+                </View>
+              ) : null}
+              {all.length ? <CountLine>{q ? `찾은 일기 ${shown.length}개` : `일기 ${all.length}개`}</CountLine> : null}
+              {groups.map((g) => (
+                <View key={g.month}>
+                  <Text style={[st.month, { color: t.ink2 }]}>{g.month}</Text>
+                  {g.list.map((n) => <Row key={n.guid} n={n} />)}
+                </View>
+              ))}
+              {!all.length ? (
+                <EmptyState title="아직 일기가 없어요" body="여행이나 하루를 사진과 함께 남겨 보세요. 사진의 촬영 시각·위치로 날짜와 장소를 채우고, 그날 날씨도 찾아 둡니다. Journey에서 옮겨 오려면 오른쪽 위 ··· 메뉴."
+                  action="첫 일기 쓰기" color={t.accent} onAction={newDiary}
+                  icon={<View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}><NotebookPen size={56} color={t.accent} /></View>} />
+              ) : null}
+            </>
+          )}
+        </ScrollView>
+      )}
       <Fab onPress={newDiary} label="새 일기" color={t.accent} icon={<NotebookPen size={24} color="#fff" />} />
     </View>
   );
@@ -130,4 +201,9 @@ const st = StyleSheet.create({
   metaItem: { flexDirection: 'row', alignItems: 'center', gap: 3, maxWidth: '70%' },
   metaText: { fontSize: 12.5 },
   thumb: { width: 64, height: 64, borderRadius: 8 },
+  seg: { flexDirection: 'row', marginHorizontal: 17, marginTop: 10, borderRadius: 9, padding: 3 },
+  segItem: { flex: 1, alignItems: 'center', paddingVertical: 6, borderRadius: 7 },
+  busy: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 17, paddingTop: 10 },
+  mapBox: { flex: 1, marginHorizontal: 12, marginTop: 10, borderRadius: 12, overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth },
+  note: { fontSize: 13, paddingHorizontal: 17, paddingVertical: 8 },
 });
