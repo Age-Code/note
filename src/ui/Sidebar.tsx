@@ -5,7 +5,7 @@ import { canRecord } from './ai/Recorder';
 import { useAppSettings } from './settingsStore';
 import type { SidebarItem } from '../core/settings';
 import type { NoteIntent } from './noteIntent';
-import { Book, Boxes, BookOpen, Image as ImageIcon, Mic, PenLine, Sparkles, Sun, Tag, CalendarDays, CalendarPlus, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CirclePlus, FilePlus2, FileText, Hash, House, Layers, LayoutTemplate, ListPlus, MoreHorizontal, CircleX, CircleEllipsis, AudioLines, SlidersHorizontal, Trash2, Paperclip, Plus, Search, Star, Users, X, PanelLeftOpen } from 'lucide-react';
+import { NotebookPen, Book, Boxes, BookOpen, Image as ImageIcon, Mic, PenLine, Sparkles, Sun, Tag, CalendarDays, CalendarPlus, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CirclePlus, FilePlus2, FileText, Hash, House, Layers, LayoutTemplate, ListPlus, MoreHorizontal, CircleX, CircleEllipsis, AudioLines, SlidersHorizontal, Trash2, Paperclip, Plus, Search, Star, Users, X, PanelLeftOpen } from 'lucide-react';
 import { importEnexFiles as importEnexFileList, importMessage } from '../db/enexIO';
 import { db } from '../db/db';
 import { repo } from '../db/repo';
@@ -233,6 +233,7 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
             {show('tasks') && <NavItem icon={<CheckCircle2 size={16} />} label="작업" count={showCounts ? openTasks || undefined : undefined} active={isActive({ type: 'tasks' })} onClick={() => setView({ type: 'tasks' })} />}
             {show('files') && <NavItem icon={<Paperclip size={16} />} label="파일" active={isActive({ type: 'files' })} onClick={() => setView({ type: 'files' })} />}
             {show('calendar') && <NavItem icon={<CalendarDays size={16} />} label="캘린더" active={isActive({ type: 'calendar' })} onClick={() => setView({ type: 'calendar' })} />}
+            {show('diary') && <NavItem icon={<NotebookPen size={16} />} label="일기" active={isActive({ type: 'diary' })} onClick={() => setView({ type: 'diary' })} />}
             {show('templates') && <NavItem icon={<LayoutTemplate size={16} />} label="템플릿" active={isActive({ type: 'templates' })} onClick={() => setView({ type: 'templates' })} />}
           </div>
 
@@ -315,7 +316,7 @@ export function SidebarRail(props: { onExpand(): void; onNewNote(): void; onSear
   if (isDesktop) return <DesktopRail {...props} />;
   const { onExpand, onNewNote, onSearch, setView, view, shared } = props;
   const items: [string, ReactNode, View][][] = [
-    [['홈', <House size={20} />, { type: 'home' }], ['노트', <FileText size={20} />, { type: 'all' }], ['작업', <CheckCircle2 size={20} />, { type: 'tasks' }], ['파일', <Paperclip size={20} />, { type: 'files' }], ['캘린더', <CalendarDays size={20} />, { type: 'calendar' }], ['템플릿', <LayoutTemplate size={20} />, { type: 'templates' }]],
+    [['홈', <House size={20} />, { type: 'home' }], ['노트', <FileText size={20} />, { type: 'all' }], ['작업', <CheckCircle2 size={20} />, { type: 'tasks' }], ['파일', <Paperclip size={20} />, { type: 'files' }], ['캘린더', <CalendarDays size={20} />, { type: 'calendar' }], ['일기', <NotebookPen size={20} />, { type: 'diary' }], ['템플릿', <LayoutTemplate size={20} />, { type: 'templates' }]],
     [['노트북', <BookOpen size={20} />, { type: 'notebooks' }], ['태그', <Hash size={20} />, { type: 'tags' }], ...(shared ? [['나와 공유됨', <Users size={20} />, { type: 'shared' }] as [string, ReactNode, View]] : [])],
     [['휴지통', <Trash2 size={20} />, { type: 'trash' }]],
   ];
@@ -357,6 +358,7 @@ function DesktopRail({ onExpand, onNewNote, onSearch, setView, view, shared }: {
         {item('작업', <CheckCircle2 size={16} />, { type: 'tasks' })}
         {item('파일', <Paperclip size={16} />, { type: 'files' })}
         {item('캘린더', <CalendarDays size={16} />, { type: 'calendar' })}
+        {item('일기', <NotebookPen size={16} />, { type: 'diary' })}
         {item('템플릿', <LayoutTemplate size={16} />, { type: 'templates' })}
       </div>
       <div className="mt-3 flex flex-col items-center gap-1">

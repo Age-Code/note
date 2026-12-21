@@ -221,6 +221,8 @@ function termMatches(term: Term, note: Note, ctx: SearchContext): boolean {
       return (
         textMatches(note.title, term.value) ||
         textMatches(note.contentText, term.value) ||
+        // 일기: 장소·함께한 사람으로도 찾는다
+        (!!note.diary && [note.diary.placeName, ...(note.diary.people ?? [])].some((x) => !!x && textMatches(x, term.value))) ||
         (note.resources ?? []).some((r) => textMatches(r.fileName, term.value) || textMatches(ctx.attachmentText?.(r.hash) ?? '', term.value))
       );
     case 'intitle':

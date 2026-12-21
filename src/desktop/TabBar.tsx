@@ -5,7 +5,7 @@
  */
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Boxes, BookOpen, CalendarDays, CheckCircle2, FileText, Hash, House, Layers, LayoutTemplate, Paperclip, Pin, Plus, Search, Trash2, Users, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Boxes, BookOpen, CalendarDays, CheckCircle2, FileText, Hash, House, Layers, LayoutTemplate, Paperclip, Pin, Plus, Search, Trash2, Users, X , NotebookPen } from 'lucide-react';
 import { db } from '../db/db';
 import type { View } from '../ui/view';
 import { canGoBack, canGoForward, type Tab, type TabsState } from './tabs';
@@ -27,6 +27,7 @@ export interface TabActions {
 
 const VIEW_ICON: Record<View['type'], typeof FileText> = {
   all: FileText,
+  diary: NotebookPen,
   notebook: BookOpen,
   stack: Layers,
   tag: Hash,
@@ -62,6 +63,7 @@ export function useTabTitle(tab: Tab): string {
         case 'search': return `검색: ${v.query}`;
         case 'tasks': return '작업';
         case 'calendar': return '캘린더';
+        case 'diary': return '일기';
         case 'home': return '홈';
         case 'templates': return '템플릿';
         case 'files': return '파일';

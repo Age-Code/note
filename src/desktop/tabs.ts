@@ -35,7 +35,7 @@ export const blankTab = (init?: Partial<Omit<Tab, 'id'>>): Tab => ({ id: tabId()
 /** 앱을 처음 열 때(웹은 매번)는 홈 대시보드부터 (명세 ③ §4) */
 /** 앱을 열 때 처음 화면 (설정 › 앱 '앱을 열 때') */
 export type StartView = 'home' | 'notes' | 'last';
-const LAST_OK = new Set(['home', 'all', 'tasks', 'calendar', 'files', 'templates', 'notebooks', 'tags', 'shared']);
+const LAST_OK = new Set(['home', 'all', 'tasks', 'calendar', 'diary', 'files', 'templates', 'notebooks', 'tags', 'shared']);
 
 export function initialTabs(start: StartView = 'home', last?: unknown): TabsState {
   const lastView = last && typeof last === 'object' && LAST_OK.has((last as { type?: string }).type ?? '') ? (last as Tab['view']) : null;
@@ -164,7 +164,7 @@ export function forgetNote(s: TabsState, guid: string): TabsState {
   return s.tabs.some((t) => t.selected === guid) ? { ...s, tabs: s.tabs.map((t) => (t.selected === guid ? { ...t, selected: null } : t)) } : s;
 }
 
-const VIEW_TYPES = new Set(['all', 'notebook', 'stack', 'tag', 'trash', 'shared', 'search', 'tasks', 'calendar', 'home', 'templates', 'files', 'notebooks', 'tags']);
+const VIEW_TYPES = new Set(['all', 'notebook', 'stack', 'tag', 'trash', 'shared', 'search', 'tasks', 'calendar', 'diary', 'home', 'templates', 'files', 'notebooks', 'tags']);
 
 /** 저장해 둔 값 읽기. 모양이 이상하면 기본 탭 하나 */
 export function parseTabs(raw: unknown): TabsState {

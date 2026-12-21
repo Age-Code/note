@@ -1227,3 +1227,16 @@ mark.sn-hit {
 .sn-task-line > .sn-task-title.done { color: var(--color-ink-3); text-decoration: line-through; }
 .sn-task-line > .sn-task-due { margin-left: 8px; font-size: 12px; color: var(--color-ink-2); }
 .sn-task-line > .sn-task-flag { margin-left: 6px; color: var(--color-danger); }
+
+/* 일기 지도 핀·말풍선 (ui/diary/DiaryMap.tsx) */
+.sn-diary-pin { background: none; border: 0; }
+.sn-diary-pin-dot {
+  display: block; width: 40px; height: 40px; border-radius: 50%;
+  background: var(--accent, #2fa4b8) center / cover no-repeat; border: 3px solid #fff; box-shadow: 0 2px 6px rgb(0 0 0 / 0.35);
+}
+.sn-diary-pop { width: 180px; font: 13px/1.4 system-ui, sans-serif; color: #222; }
+.sn-diary-pop-img { height: 100px; border-radius: 6px; background: #eee center / cover no-repeat; margin-bottom: 6px; }
+.sn-diary-pop-t { font-weight: 600; }
+.sn-diary-pop-d { color: #666; font-size: 12px; margin-bottom: 6px; }
+.sn-diary-pop button { height: 26px; padding: 0 12px; border-radius: 999px; background: #2fa4b8; color: #fff; font-size: 12px; }
+.sn-nolistarrow::-webkit-calendar-picker-indicator { display: none !important; }

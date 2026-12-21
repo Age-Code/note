@@ -8,6 +8,9 @@ import Placeholder from '@tiptap/extension-placeholder';
 import TaskList from '@tiptap/extension-task-list';
 import TaskItem from '@tiptap/extension-task-item';
 import { TableKit } from '@tiptap/extension-table';
+import { DiaryBar } from './diary/DiaryBar';
+import { clearDiary, convertToDiary } from '../db/diary';
+import { isDiary } from '../core/diary';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
@@ -39,7 +42,7 @@ import { BodyTaskPortals, createTaskSlots } from './planner/BodyTask';
 import { ReminderButton } from './planner/ReminderButton';
 import { nextHour, usePlanner } from './planner/Planner';
 import { TemplatePicker } from './templates/TemplatePicker';
-import { LayoutTemplate, MessageSquare, MessageSquarePlus, Sparkles } from 'lucide-react';
+import { NotebookPen, LayoutTemplate, MessageSquare, MessageSquarePlus, Sparkles } from 'lucide-react';
 import { CommentsPanel, selectedQuote, useComments } from './CommentsPanel';
 import { useAi } from './ai/AiContext';
 import { AiEditPanel } from './ai/AiEditPanel';
@@ -682,6 +685,14 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
                 ] },
                 ...(getSession() ? [{ label: '노트 기록', icon: <History />, onSelect: () => { void flush(); setHistory(true); } }] : []),
                 { label: '노트 정보', icon: <Info />, onSelect: () => { void flush(); setInfo(true); } },
+                ...(canEdit ? [note.diary
+                  ? { label: '일기 칸 떼기 (보통 노트로)', icon: <NotebookPen />, onSelect: () => { void flush(); safe(() => clearDiary(note.guid)); } }
+                  : { label: '일기로 바꾸기', icon: <NotebookPen />, keywords: 'diary 여행 journey', onSelect: async () => {
+                    await flush();
+                    const drop = await safe(() => convertToDiary(note.guid, undefined, { keepContent: true }));
+                    const first = editor?.state.doc.firstChild;
+                    if (drop && editor && first) editor.chain().deleteRange({ from: 0, to: first.nodeSize }).run();
+                  } }] : []),
                 { label: note.attributes.editProtected ? '편집 보호 끄기' : '편집 보호 켜기', icon: <ShieldCheck />, onSelect: () => { void flush(); setUnlocked(false); safe(() => repo.setNoteProtected(note.guid, !note.attributes.editProtected)); } },
               ] },
               ...(ai.on.edit ? [{ title: 'AI', items: [
@@ -810,7 +821,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
             value={title}
             readOnly={!canEdit}
             rows={1}
-            placeholder="제목"
+            placeholder={isDiary(note) ? '제목 (선택)' : '제목'}
             autoFocus={focusTitle}
             aria-label="노트 제목"
             onChange={(e) => {
@@ -830,6 +841,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
             }}
             className="mb-2 w-full resize-none bg-transparent py-2 text-[30px] font-semibold leading-10 text-ink outline-none placeholder:text-ink-3"
           />
+          {isDiary(note) && <DiaryBar note={note} readOnly={!canEdit} />}
           <NoteTasks noteGuid={note.guid} readOnly={readOnly} focusKey={taskFocus} editor={editor} />
           <EditorContent editor={editor} className={!readOnly && !title.trim() && note.contentLength === 0 && !note.resources?.length ? 'sn-blank' : undefined} />
           <BodyTaskPortals slots={taskSlots} readOnly={readOnly} />

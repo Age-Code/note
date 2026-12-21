@@ -45,6 +45,8 @@ export function syncLabel(s: SyncStatus | null): { text: string; tone: 'ok' | 'b
   if (!s) return { text: '', tone: 'ok' };
   if (s.phase === 'syncing') return { text: '동기화 중…', tone: 'busy' };
   if (s.phase === 'offline') return { text: s.pending ? `오프라인 · 변경 ${s.pending}개 대기` : '오프라인', tone: 'warn' };
+  // 서버에 닿지 않음(꺼짐·터널 오류): 이 기기에 저장해 두었다가 연결되면 올린다
+  if (s.phase === 'error' && /서버에 연결하지 못했습니다/.test(s.error ?? '')) return { text: s.pending ? `서버 연결 안 됨 · 변경 ${s.pending}개 이 기기에 저장됨` : '서버 연결 안 됨 · 다시 시도 중', tone: 'warn' };
   if (s.phase === 'error') return { text: '동기화 실패 · 잠시 뒤 다시 시도', tone: 'error' };
   if (!s.lastSync) return { text: '동기화 준비 중', tone: 'busy' };
   return { text: s.pending ? `변경 ${s.pending}개 올리는 중` : `동기화됨 · ${relTime(s.lastSync)}`, tone: s.pending ? 'busy' : 'ok' };

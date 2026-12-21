@@ -55,9 +55,9 @@ export interface AppSettings {
   aiMemory?: string[];
 }
 
-export type SidebarItem = 'shortcuts' | 'recent' | 'tasks' | 'files' | 'calendar' | 'templates' | 'tags' | 'shared' | 'searches' | 'spaces';
+export type SidebarItem = 'shortcuts' | 'recent' | 'tasks' | 'files' | 'calendar' | 'diary' | 'templates' | 'tags' | 'shared' | 'searches' | 'spaces';
 export const SIDEBAR_ITEMS: [SidebarItem, string][] = [
-  ['shortcuts', '바로가기'], ['recent', '최근 노트'], ['tasks', '작업'], ['files', '파일'], ['calendar', '캘린더'], ['templates', '템플릿'],
+  ['shortcuts', '바로가기'], ['recent', '최근 노트'], ['tasks', '작업'], ['files', '파일'], ['calendar', '캘린더'], ['diary', '일기'], ['templates', '템플릿'],
   ['tags', '태그'], ['shared', '나와 공유됨'], ['searches', '저장된 검색'], ['spaces', '스페이스'],
 ];
 

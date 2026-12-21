@@ -66,6 +66,7 @@ const ShortcutsPanel = lazy(() => import('./ui/ShortcutsPanel').then((m) => ({ d
 const AssistantPanel = lazy(() => import('./ui/ai/AssistantPanel').then((m) => ({ default: m.AssistantPanel })));
 const TasksPane = lazy(() => import('./ui/planner/TasksPane').then((m) => ({ default: m.TasksPane })));
 const CalendarPane = lazy(() => import('./ui/planner/CalendarPane').then((m) => ({ default: m.CalendarPane })));
+const DiaryPane = lazy(() => import('./ui/diary/DiaryPane').then((m) => ({ default: m.DiaryPane })));
 const TemplatesPane = lazy(() => import('./ui/templates/TemplatesPane').then((m) => ({ default: m.TemplatesPane })));
 const FilesPane = lazy(() => import('./ui/FilesPane').then((m) => ({ default: m.FilesPane })));
 const QuickSwitch = lazy(() => import('./desktop/QuickSwitch').then((m) => ({ default: m.QuickSwitch })));
@@ -76,8 +77,8 @@ const PaneLoading = () => <div className="flex flex-1 items-center justify-cente
 type Theme = 'dark' | 'light';
 /** 노트 목록·에디터 대신 자기 화면을 그리는 보기 */
 /** 목록 칸은 바탕 위, 오른쪽 내용만 둥근 판 */
-const SPLIT = new Set<View['type']>(['files', 'templates']);
-const NOTELESS = new Set<View['type']>(['shared', 'tasks', 'calendar', 'home', 'templates', 'files', 'space', 'notebooks', 'tags']);
+const SPLIT = new Set<View['type']>(['files', 'templates', 'diary']);
+const NOTELESS = new Set<View['type']>(['shared', 'tasks', 'calendar', 'diary', 'home', 'templates', 'files', 'space', 'notebooks', 'tags']);
 const load = <T,>(k: string, d: T): T => {
   try {
     const v = localStorage.getItem(`sn.${k}`);
@@ -952,6 +953,12 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
             } : undefined} spaces={user ? loadTaskSpaces : undefined} />
           ) : view.type === 'calendar' ? (
             <CalendarPane />
+          ) : view.type === 'diary' ? (
+            <DiaryPane narrow={narrow} renderEditor={(g, closed) => (
+              <LoadBoundary fallback={<PaneLoading />} reset={g} message="이 일기를 여는 중 오류가 났습니다.">
+                <NoteEditor key={g} guid={g} focusTitle={g === freshGuid} onClosed={closed} share={share} desktop={isDesktop ? { openInNewTab: openNoteInNewTab, openInWindow: openSelectedInWindow } : undefined} />
+              </LoadBoundary>
+            )} />
           ) : view.type === 'home' ? (
             <HomePane actions={{ openNote, setView, newNote: () => void newNote(), openDaily: () => void openDaily(), newFromTemplate: () => setPicker(true), useTemplate: (id) => void newFromTemplate(id), openClipperHelp: () => setPrefsOpen('connect') }} />
           ) : view.type === 'files' ? (

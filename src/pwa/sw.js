@@ -70,15 +70,20 @@ self.addEventListener('fetch', (event) => {
   if (req.mode === 'navigate') {
     event.respondWith(
       (async () => {
+        const shell = () => caches.match('/index.html', { cacheName: SHELL });
         try {
-          const res = await fetch(req);
+          // 집 서버가 꺼지면 터널(Cloudflare)이 502·530 같은 오류 화면을 '응답'으로 준다. 연결이 끊긴 것과 똑같이
+          // 저장해 둔 화면을 열어, 오프라인으로 쓰고(일기·노트는 이 기기에 저장) 연결되면 동기화하게 한다.
+          // 응답이 오래 걸리면(서버가 반쯤 죽음) 10초 뒤 저장본으로
+          const res = await Promise.race([fetch(req), new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 10_000))]);
+          if (res.status >= 500) return (await shell()) || res;
           if (cacheable(res, true) && path === '/' && !url.search) {
             const copy = res.clone();
             event.waitUntil(caches.open(SHELL).then((c) => c.put('/index.html', copy)));
           }
           return res;
         } catch (err) {
-          const cached = await caches.match('/index.html', { cacheName: SHELL });
+          const cached = await shell();
           if (cached) return cached;
           throw err;
         }
@@ -105,6 +110,7 @@ self.addEventListener('fetch', (event) => {
 
   // 아이콘·manifest·로고·vendor 등: 네트워크 먼저, 끊기면 저장본
   if (BUILD.precache.includes(path)) {
-    event.respondWith(fetch(req).catch(async () => (await caches.match(path, { cacheName: SHELL })) || Response.error()));
+    const saved = async () => (await caches.match(path, { cacheName: SHELL })) || Response.error();
+    event.respondWith(fetch(req).then(async (res) => (res.status >= 500 ? (await caches.match(path, { cacheName: SHELL })) || res : res), saved));
   }
 });

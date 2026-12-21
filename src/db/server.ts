@@ -121,6 +121,12 @@ export const calSyncApi = new CalSyncApi(http);
 /** 링크 카드: 주소의 제목·설명·그림 (server/app/linkpreview.py) */
 export const linkPreviewApi = async (url: string) => (await http('GET', `/api/link-preview?url=${encodeURIComponent(url)}`)) as import('../ui/editorExtras').LinkPreview;
 export const mailInApi = new MailInApi(http);
+/** 일기: 날씨·장소 이름 찾기 (server/app/diary.py) */
+export const diaryApi = {
+  weather: async (lat: number, lng: number, t: number) => (await http('GET', `/api/diary/weather?lat=${lat}&lng=${lng}&t=${Math.round(t)}`)) as { code: number; tempC: number; at: string },
+  place: async (lat: number, lng: number) => (await http('GET', `/api/diary/place?lat=${lat}&lng=${lng}`)) as { name: string; full: string },
+  geocode: async (q: string) => ((await http('GET', `/api/diary/geocode?q=${encodeURIComponent(q)}`)) as { results: { name: string; full: string; lat: number; lng: number }[] }).results,
+};
 export const fileApi = new FileApi(http, createBinHttp(httpOptions));
 /** AI는 답이 길게 걸릴 수 있어 3분까지 기다린다 */
 export const aiApi = new AiApi(createHttp({ ...httpOptions, timeoutMs: 180_000 }));
