@@ -33,6 +33,7 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "usesCleartextTraffic": true,
+      "permissions": ["android.permission.ACCESS_MEDIA_LOCATION"],
       "softwareKeyboardLayoutMode": "resize",
       "predictiveBackGestureEnabled": false
     },
