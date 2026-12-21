@@ -39,12 +39,35 @@ const DELIMS: [string, Mark][] = [
   ['_', { type: 'italic' }],
 ];
 
+// 제자리에서 맞춰 보는(sticky) 식. 글자 수 상한으로 '[[[[…' 같은 줄에서도 한 번에 멀리 훑지 않는다
+const IMG_RE = /!\[([^\]\n]{0,500})\]\([^)\n]{0,2000}\)/y;
+const LINK_RE = /\[([^\]\n]{1,500})\]\(\s*<?([^)\s>]{1,2000})>?(?:\s+"[^"\n]{0,300}")?\s*\)/y;
+const ANGLE_RE = /<((?:https?:|mailto:)[^\s<>]{1,2000})>/iy;
+const URL_RE = /https?:\/\/[^\s<>]{1,2000}/iy;
+/** 한 줄이 이보다 길면 서식 없이 글자 그대로 (붙여 넣은 큰 덩어리) */
+const MAX_LINE = 20_000;
+
 export function mdInline(s: string, marks: Mark[] = [], depth = 0): PMNode[] {
+  if (s.length > MAX_LINE) return s ? [textNode(s, marks)] : [];
   const out: PMNode[] = [];
   let buf = '';
   const flush = () => {
     if (buf) out.push(textNode(buf, marks));
     buf = '';
+  };
+  // 기호마다 '여기부터는 닫는 기호가 없다'를 기억한다. 닫히지 않는 '*'가 줄에 수만 개 있어도 제곱 시간이 걸리지 않게
+  // (뒤로 갈수록 닫는 후보만 줄어드므로 한 번 없으면 그 뒤로도 없다)
+  const noClose = new Map<string, number>();
+  const close = (d: string, from: number) => {
+    const known = noClose.get(d);
+    if (known != null && from >= known) return -1;
+    const j = d === '`' ? s.indexOf('`', from) : findClose(s, d, from);
+    if (j < 0) noClose.set(d, Math.min(from, known ?? from));
+    return j;
+  };
+  const at = (re: RegExp, k: number) => {
+    re.lastIndex = k;
+    return re.exec(s);
   };
   let i = 0;
   outer: while (i < s.length) {
@@ -55,7 +78,7 @@ export function mdInline(s: string, marks: Mark[] = [], depth = 0): PMNode[] {
       continue;
     }
     if (c === '`') {
-      const j = s.indexOf('`', i + 1);
+      const j = close('`', i + 1);
       if (j > i + 1) {
         flush();
         out.push(textNode(s.slice(i + 1, j), [...marks.filter((m) => m.type === 'link'), { type: 'code' }]));
@@ -65,7 +88,7 @@ export function mdInline(s: string, marks: Mark[] = [], depth = 0): PMNode[] {
     }
     if (c === '!' && s[i + 1] === '[') {
       // 본문 속 그림(![](사진.jpg))은 Journey에선 사진 목록으로 따로 온다 → 설명 글만 남긴다
-      const m = /^!\[([^\]]*)\]\([^)]*\)/.exec(s.slice(i));
+      const m = at(IMG_RE, i);
       if (m) {
         flush();
         if (m[1].trim()) out.push(textNode(m[1], marks));
@@ -74,7 +97,7 @@ export function mdInline(s: string, marks: Mark[] = [], depth = 0): PMNode[] {
       }
     }
     if (c === '[') {
-      const m = /^\[([^\]]+)\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/.exec(s.slice(i));
+      const m = at(LINK_RE, i);
       if (m) {
         flush();
         const href = m[2];
@@ -85,7 +108,7 @@ export function mdInline(s: string, marks: Mark[] = [], depth = 0): PMNode[] {
       }
     }
     if (c === '<') {
-      const m = /^<((?:https?:|mailto:)[^\s<>]+)>/i.exec(s.slice(i));
+      const m = at(ANGLE_RE, i);
       if (m) {
         flush();
         out.push(textNode(m[1], [...marks.filter((x) => x.type !== 'link'), { type: 'link', attrs: { href: m[1] } }]));
@@ -94,7 +117,7 @@ export function mdInline(s: string, marks: Mark[] = [], depth = 0): PMNode[] {
       }
     }
     if ((c === 'h' || c === 'H') && !marks.some((m) => m.type === 'link') && !isWord(s[i - 1])) {
-      const m = /^https?:\/\/[^\s<>]+/i.exec(s.slice(i));
+      const m = at(URL_RE, i);
       if (m) {
         let url = m[0].replace(/[.,;:!?'"]+$/, '');
         // 괄호 안 주소 "(https://a.b)"의 닫는 괄호는 빼고, 주소 속 짝 맞는 괄호는 둔다
@@ -109,7 +132,7 @@ export function mdInline(s: string, marks: Mark[] = [], depth = 0): PMNode[] {
       for (const [d, mark] of DELIMS) {
         if (!s.startsWith(d, i) || isSpace(s[i + d.length])) continue;
         if (d[0] === '_' && isWord(s[i - 1])) continue; // snake_case 같은 낱말 속 밑줄
-        const j = findClose(s, d, i + d.length);
+        const j = close(d, i + d.length);
         if (j < 0) continue;
         flush();
         const has = marks.some((m) => m.type === mark.type);

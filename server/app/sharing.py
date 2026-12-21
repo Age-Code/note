@@ -124,9 +124,20 @@ def is_active(d: dict[str, Any]) -> bool:
     return d.get("active", True) is not False
 
 
+# 공유받은 사람·링크 방문자에게 보이는 일기 칸 (좌표·사진별 위치는 빼서 정확한 곳은 알리지 않는다)
+DIARY_SHOWN = ("occurredAt", "placeName", "weather", "people", "mood")
+
+
+def diary_view(d: dict[str, Any]) -> dict[str, Any] | None:
+    di = d.get("diary")
+    if not isinstance(di, dict):
+        return None
+    return {k: di[k] for k in DIARY_SHOWN if di.get(k) is not None}
+
+
 def public_view(data: str, usn: int) -> dict[str, Any]:
     d = json.loads(data)
-    return {
+    out = {
         "guid": d.get("guid"),
         "title": d.get("title"),
         "content": d.get("content"),
@@ -137,6 +148,10 @@ def public_view(data: str, usn: int) -> dict[str, Any]:
         "active": is_active(d),
         "usn": usn,
     }
+    dv = diary_view(d)
+    if dv is not None:
+        out["diary"] = dv
+    return out
 
 
 def apply_patch(c: sqlite3.Connection, s: Settings, owner: str, guid: str, patch: Any, expected_usn: int, editor: str, actor: str | None = None) -> dict[str, Any]:

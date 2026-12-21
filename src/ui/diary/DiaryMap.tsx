@@ -11,7 +11,7 @@ import { thumbUrl } from './thumbs';
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
-export default function DiaryMap({ list, selected, onOpen, title }: { list: DiaryNote[]; selected: string | null; onOpen(guid: string): void; title(n: DiaryNote): string }) {
+export default function DiaryMap({ list, selected, onOpen, title, thumb = thumbUrl }: { list: DiaryNote[]; selected: string | null; onOpen(guid: string): void; title(n: DiaryNote): string; /** 대표 사진 주소 (링크 방문자는 서버 주소) */ thumb?: (hash: string, size: number) => Promise<string | null> }) {
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
   const layer = useRef<L.LayerGroup | null>(null);
@@ -22,6 +22,8 @@ export default function DiaryMap({ list, selected, onOpen, title }: { list: Diar
   listRef.current = list;
   const titleRef = useRef(title);
   titleRef.current = title;
+  const thumbRef = useRef(thumb);
+  thumbRef.current = thumb;
   // 지도에 보이는 것(좌표·제목·날짜·대표 사진·동선)이 바뀔 때만 다시 그린다.
   // 본문만 고친 자동 저장마다 핀을 다 지우고 다시 그리면 열린 풍선이 닫히고 지도가 움직인다.
   const pins = useMemo(
@@ -85,7 +87,7 @@ export default function DiaryMap({ list, selected, onOpen, title }: { list: Diar
       mk.bindPopup(pop, { minWidth: 180 });
       mk.on('click', () => openRef.current(n.guid));
       markers.current.set(n.guid, mk);
-      if (cover) void thumbUrl(cover, 160).then((u) => {
+      if (cover) void thumbRef.current(cover, 160).then((u) => {
         if (!alive || !u) return;
         const el = mk.getElement()?.querySelector('.sn-diary-pin-dot') as HTMLElement | null;
         if (el) el.style.backgroundImage = `url("${u}")`;
