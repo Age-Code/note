@@ -143,7 +143,7 @@ function WeatherChip({ d, readOnly, busy, label, onRefresh, onText }: { d: Diary
 }
 
 function People({ d, readOnly, onSet }: { d: DiaryInfo; readOnly: boolean; onSet(p: string[]): void }) {
-  const people = d.people ?? [];
+  const people = Array.isArray(d.people) ? d.people : [];
   const [text, setText] = useState('');
   const known = useLiveQuery(async () => {
     const s = new Set<string>();

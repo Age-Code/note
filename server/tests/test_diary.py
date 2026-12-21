@@ -86,6 +86,9 @@ def test_endpoints(client, monkeypatch):
     assert client.get("/api/diary/place", params={"lat": 36, "lng": 129}).status_code == 401
     assert client.get("/api/diary/place", params={"lat": 91, "lng": 129}, headers=h(t)).status_code == 422
     assert client.get("/api/diary/geocode", params={"q": " "}, headers=h(t)).status_code == 422
+    for bad in (10**18, -(10**18)):
+        assert client.get("/api/diary/weather", params={"lat": 36, "lng": 129, "t": bad}, headers=h(t)).status_code == 422
+    assert client.get("/api/diary/weather", params={"lat": "nan", "lng": 129, "t": ts}, headers=h(t)).status_code == 422
 
     def down(url):
         raise diary.LookupError_("날씨·장소 서비스에 연결하지 못했습니다. 잠시 뒤 다시 시도하세요.")
@@ -93,3 +96,14 @@ def test_endpoints(client, monkeypatch):
     monkeypatch.setattr(diary, "get_json", down)
     r = client.get("/api/diary/place", params={"lat": 35, "lng": 128}, headers=h(t))
     assert r.status_code == 502 and "연결하지 못했습니다" in r.json()["detail"]
+
+
+def test_nominatim_queue_is_capped(monkeypatch):
+    """줄 선 요청이 많으면 서버 작업자를 붙잡지 않고 바로 거절한다"""
+    monkeypatch.setattr(diary, "_nomi_waiting", [diary.NOMI_QUEUE_MAX])
+    with pytest.raises(diary.LookupError_, match="몰려"):
+        diary._nominatim("/reverse", {})
+    monkeypatch.setattr(diary, "_nomi_waiting", [0])
+    monkeypatch.setattr(diary, "get_json", lambda url: {"ok": 1})
+    assert diary._nominatim("/reverse", {}) == {"ok": 1}
+    assert diary._nomi_waiting == [0]

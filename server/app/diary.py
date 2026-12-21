@@ -86,10 +86,26 @@ _place_cache = _Cache(2000)
 _geo_cache = _Cache(500)
 _nomi_lock = threading.Lock()
 _nomi_last = [0.0]
+_nomi_waiting = [0]
+_nomi_count_lock = threading.Lock()
+# 줄 선 요청이 이보다 많으면 기다리지 않고 거절한다 (줄 선 요청마다 서버 작업자 하나를 붙잡으므로)
+NOMI_QUEUE_MAX = 3
 
 
 def _nominatim(path: str, params: dict[str, Any]) -> Any:
     """초당 1번을 넘지 않게 (서버 전체에서) 줄 세워 보낸다"""
+    with _nomi_count_lock:
+        if _nomi_waiting[0] >= NOMI_QUEUE_MAX:
+            raise LookupError_("장소 찾기 요청이 몰려 있습니다. 잠시 뒤 다시 시도하세요.")
+        _nomi_waiting[0] += 1
+    try:
+        return _nominatim_now(path, params)
+    finally:
+        with _nomi_count_lock:
+            _nomi_waiting[0] -= 1
+
+
+def _nominatim_now(path: str, params: dict[str, Any]) -> Any:
     with _nomi_lock:
         wait = _nomi_last[0] + 1.05 - time.monotonic()
         if wait > 0:
@@ -226,9 +242,15 @@ def _run(fn, *a):
         raise HTTPException(502, str(e)) from None
 
 
+# 1900년 ~ 2200년 (ms)
+T_MIN, T_MAX = -2_208_988_800_000, 7_258_118_400_000
+
+
 @router.get("/weather")
 def weather_api(lat: float, lng: float, t: int, user: User = Depends(current_user)):
     check_coord(lat, lng)
+    if not T_MIN <= t <= T_MAX:
+        raise HTTPException(422, "날짜가 올바르지 않습니다.")
     limit.check(user.id)
     return _run(weather, lat, lng, t)
 

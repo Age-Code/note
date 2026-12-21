@@ -204,7 +204,7 @@ function Timeline({ list, selected, onSelect }: { list: DiaryNote[]; selected: s
             <span>{String(d.getHours()).padStart(2, '0')}:{String(d.getMinutes()).padStart(2, '0')}</span>
             {n.diary.placeName && <span className="flex min-w-0 items-center gap-0.5"><MapPin size={11} /><span className="truncate">{n.diary.placeName}</span></span>}
             {n.diary.weather && <span>{weatherLine(n.diary.weather)}</span>}
-            {!!n.diary.people?.length && <span className="flex items-center gap-0.5"><Users size={11} />{n.diary.people.join(', ')}</span>}
+            {Array.isArray(n.diary.people) && n.diary.people.length > 0 && <span className="flex items-center gap-0.5"><Users size={11} />{n.diary.people.join(', ')}</span>}
             {photos > 1 && <span className="flex items-center gap-0.5"><Images size={11} />{photos}</span>}
           </span>
           {n.contentText.trim() && <span className="sn-ko mt-1 line-clamp-2 text-[12.5px] leading-[18px] text-ink-2">{n.contentText.slice(0, 240)}</span>}

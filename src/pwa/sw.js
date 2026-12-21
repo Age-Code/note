@@ -75,7 +75,13 @@ self.addEventListener('fetch', (event) => {
           // 집 서버가 꺼지면 터널(Cloudflare)이 502·530 같은 오류 화면을 '응답'으로 준다. 연결이 끊긴 것과 똑같이
           // 저장해 둔 화면을 열어, 오프라인으로 쓰고(일기·노트는 이 기기에 저장) 연결되면 동기화하게 한다.
           // 응답이 오래 걸리면(서버가 반쯤 죽음) 10초 뒤 저장본으로
-          const res = await Promise.race([fetch(req), new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 10_000))]);
+          const net = fetch(req);
+          const slow = await Promise.race([net.then(() => false, () => false), new Promise((r) => setTimeout(() => r(true), 10_000))]);
+          if (slow) {
+            const cached = await shell();
+            if (cached) return cached;
+          }
+          const res = await net;
           if (res.status >= 500) return (await shell()) || res;
           if (cacheable(res, true) && path === '/' && !url.search) {
             const copy = res.clone();
