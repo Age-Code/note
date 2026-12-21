@@ -1,3 +1,4 @@
+import { autoTitle } from '../core/diary';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { tagChipStyle } from './tagStyle';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -377,7 +378,7 @@ export function NoteCard({ note: n, selected, mode, meta, tasks, tags, highlight
       <div className="flex min-h-0 flex-1 gap-3">
         <div className="flex min-w-0 flex-1 flex-col">
           {!cards && (meta || pinned) && <div className="mb-1 flex items-center gap-1 truncate text-[12px] text-ink-2">{pinned && <PinMark />}{meta}</div>}
-          <div className={`text-[13px] font-semibold text-ink ${cards ? 'sn-ko line-clamp-2' : 'truncate'}`}>{n.title || '제목 없음'}</div>
+          <div className={`text-[13px] font-semibold text-ink ${cards ? 'sn-ko line-clamp-2' : 'truncate'}`}>{shownTitle(n)}</div>
           {show.body && n.contentText && (
             <p className={`mt-1 text-[13px] leading-[18px] text-ink-2 ${cards ? 'sn-ko line-clamp-6' : 'truncate'}`}>
               <Highlight text={n.contentText.slice(0, 300)} words={highlight} />
@@ -437,7 +438,7 @@ function SideRow({ note: n, selected, pinned, when, tags, show, highlight, onCli
     <button onClick={onClick} onAuxClick={onAuxClick} onContextMenu={onContextMenu} aria-current={selected ? 'true' : undefined} className={`${rowCls(selected)} flex items-center gap-2 rounded-md px-3 py-2`}>
       {show.image && <Thumb note={n} className="h-7 w-7 shrink-0 rounded" />}
       {pinned && <PinMark />}
-      <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink"><Highlight text={n.title || '제목 없음'} words={highlight} /></span>
+      <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink"><Highlight text={shownTitle(n)} words={highlight} /></span>
       {show.tags && tags[0] && <span className="max-w-[72px] shrink-0 truncate rounded-full bg-surface px-2 py-0.5 text-[11px] text-ink-2" style={tagChipStyle(tags[0])}>{tags[0].name}</span>}
       {show.date && <span className="shrink-0 text-[12px] text-ink-3">{when}</span>}
     </button>
@@ -449,7 +450,7 @@ function TopRow({ note: n, selected, pinned, first, second, notebook, tags, show
   return (
     <button onClick={onClick} onAuxClick={onAuxClick} onContextMenu={onContextMenu} aria-current={selected ? 'true' : undefined} role="row"
       className={`${rowCls(selected)} grid grid-cols-[minmax(0,3fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,1.4fr)_minmax(0,1.6fr)] items-center gap-3 px-3 py-1.5 text-[13px]`}>
-      <span className="flex min-w-0 items-center gap-2">{show.image && <Thumb note={n} className="h-6 w-6 shrink-0 rounded" />}{pinned && <PinMark />}<span className="truncate font-medium text-ink">{n.title || '제목 없음'}</span></span>
+      <span className="flex min-w-0 items-center gap-2">{show.image && <Thumb note={n} className="h-6 w-6 shrink-0 rounded" />}{pinned && <PinMark />}<span className="truncate font-medium text-ink">{shownTitle(n)}</span></span>
       <span className="truncate text-ink-2">{show.date ? first : ''}</span>
       <span className="truncate text-ink-2">{show.date ? second : ''}</span>
       <span className="truncate text-ink-2">{notebook}</span>
@@ -550,3 +551,6 @@ function SortViewPanel({ anchor, onClose, sort, setSort, mode, setMode, narrow, 
     document.body,
   );
 }
+
+/** 목록에 보일 제목: 제목 없는 일기는 '날짜 장소' */
+const shownTitle = (n: Note) => n.title || (n.diary ? autoTitle(n.diary) : '제목 없음');

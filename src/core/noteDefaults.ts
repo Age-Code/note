@@ -1,4 +1,5 @@
 import type { Note } from './types';
+import { normalizeDiary } from './diary';
 
 /**
  * 서버에서 받은 노트의 빠진 칸을 채운다. API·외부 도구로 만든 노트에 attributes·contentLength 등이 없으면
@@ -21,5 +22,7 @@ export function withNoteDefaults(n: Note): Note {
     hasTodo: !!n.hasTodo,
     hasCheckedTodo: !!n.hasCheckedTodo,
     hasUncheckedTodo: !!n.hasUncheckedTodo,
+    // 일기 칸은 있을 때만 다듬는다 (모양이 틀린 일기 칸은 버려 보통 노트로)
+    ...('diary' in n ? { diary: normalizeDiary(n.diary, typeof n.created === 'number' ? n.created : t) } : {}),
   };
 }

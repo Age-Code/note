@@ -2,6 +2,8 @@
  * 본문 속 첨부: 이미지(image)와 파일 카드(attachment). 노드에는 해시와 이름·형식·크기만 두고
  * 내용은 FileSource에서 읽는다. 붙여넣기·끌어 놓기로 파일을 넣는 것도 여기서 처리한다.
  */
+import { readPhotoMeta } from '../core/exif';
+import { rememberPhotoMeta } from '../core/photoFresh';
 import { Extension, Node, mergeAttributes, type Editor } from '@tiptap/core';
 import { NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from '@tiptap/react';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
@@ -454,6 +456,8 @@ export async function insertFiles(editor: Editor, files: File[], source: FileSou
       let data = await f.arrayBuffer();
       let fileName = cleanFileName(f.name);
       let mime = guessMime(fileName, f.type);
+      // 일기: 사진의 촬영 시각·GPS (HEIC를 JPEG로 바꾸면 사라지므로 먼저 읽는다)
+      const meta = /^image\//.test(mime) ? readPhotoMeta(data) : null;
       // 아이폰 사진(HEIC)은 대부분 브라우저가 못 그려서 JPEG로 바꿔 넣는다
       if (/^image\/hei[cf]/.test(mime)) {
         const { heicToJpeg } = await import('./heic');
@@ -461,6 +465,7 @@ export async function insertFiles(editor: Editor, files: File[], source: FileSou
         if (jpg) { data = jpg; mime = 'image/jpeg'; fileName = fileName.replace(/\.hei[cf]$/i, '') + '.jpg'; }
       }
       const hash = await source.add(data, mime);
+      if (meta) rememberPhotoMeta(hash, meta);
       if (isImageMime(mime)) {
         const dim = await imageSize(data, mime);
         nodes.push({ type: IMAGE_NODE, attrs: { hash, mime, size: data.byteLength, fileName, width: dim?.width ?? null, height: dim?.height ?? null } });

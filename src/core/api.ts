@@ -50,6 +50,9 @@ export function createHttp(o: HttpOptions): Http {
     if (!res.ok) {
       if (res.status === 401 && token) o.onUnauthorized?.();
       const detail = data && typeof data === 'object' && 'detail' in data && typeof data.detail === 'string' ? data.detail : null;
+      // 집 서버가 꺼지면 터널(Cloudflare)이 502·530 같은 오류 화면을 준다: 연결이 안 된 것으로 알린다
+      if (!detail && (res.status === 502 || res.status === 503 || res.status === 504 || (res.status >= 520 && res.status <= 530)))
+        throw new ApiError(`서버에 연결하지 못했습니다 (${res.status}). 서버가 꺼져 있을 수 있습니다. 이 기기에 저장한 것은 연결되면 올립니다.`, res.status);
       throw new ApiError(detail ?? `서버 오류 (${res.status})`, res.status);
     }
     return data;

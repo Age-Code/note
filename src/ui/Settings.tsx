@@ -4,7 +4,7 @@
  */
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Bell, CalendarDays, CalendarSync, CircleCheck, Clock, Download, Eye, EyeOff, FileStack, FolderSync, Hash, Layers, Paperclip, Star, Users, KeyRound, Keyboard, Lock, ShieldCheck, Megaphone, Plug, RotateCcw, Search, Settings as Gear, SlidersHorizontal, Sparkles, Upload, X } from 'lucide-react';
+import { NotebookPen, Bell, CalendarDays, CalendarSync, CircleCheck, Clock, Download, Eye, EyeOff, FileStack, FolderSync, Hash, Layers, Paperclip, Star, Users, KeyRound, Keyboard, Lock, ShieldCheck, Megaphone, Plug, RotateCcw, Search, Settings as Gear, SlidersHorizontal, Sparkles, Upload, X } from 'lucide-react';
 import { DailySettingsBody } from './home/HomePane';
 import { exportNotesToEnex, importEnexFiles, importMessage } from '../db/enexIO';
 import { useDialogs, useSafe } from './dialogs';
@@ -604,7 +604,7 @@ function MemoryEditor({ s }: { s: AppSettings }) {
   );
 }
 
-const SIDEBAR_ICON: Partial<Record<SidebarItem, typeof Star>> = { shortcuts: Star, recent: Clock, tasks: CircleCheck, files: Paperclip, calendar: CalendarDays, templates: FileStack, tags: Hash, shared: Users, searches: Bell, spaces: Layers };
+const SIDEBAR_ICON: Partial<Record<SidebarItem, typeof Star>> = { shortcuts: Star, recent: Clock, tasks: CircleCheck, files: Paperclip, calendar: CalendarDays, diary: NotebookPen, templates: FileStack, tags: Hash, shared: Users, searches: Bell, spaces: Layers };
 
 /** 사이드바 (Evernote Preferences › Sidebar): 위 체크 상자들 + '항목 고르기' 줄(눈 아이콘으로 숨기기) */
 function SidebarPrefs({ s }: { s: AppSettings }) {

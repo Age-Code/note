@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { BookOpen, CalendarDays, CheckCircle2, CornerDownLeft, FileText, Hash, Home, LayoutTemplate, Paperclip, Plus, Search, Sparkles, Trash2, Users, X } from 'lucide-react';
+import { BookOpen, CalendarDays, CheckCircle2, CornerDownLeft, FileText, Hash, Home, LayoutTemplate, Paperclip, Plus, Search, Sparkles, Trash2, Users, X , NotebookPen } from 'lucide-react';
 import { db } from '../db/db';
 import { matchNote, parseQuery } from '../core/search';
 import { taskCounts } from './NoteList';
@@ -31,6 +31,7 @@ const SCOPES: { label: string; icon: React.ReactNode; view: View }[] = [
   { label: '홈', icon: <Home size={14} />, view: { type: 'home' } },
   { label: '작업', icon: <CheckCircle2 size={14} />, view: { type: 'tasks' } },
   { label: '캘린더', icon: <CalendarDays size={14} />, view: { type: 'calendar' } },
+  { label: '일기', icon: <NotebookPen size={14} />, view: { type: 'diary' } },
   { label: '노트북', icon: <BookOpen size={14} />, view: { type: 'notebooks' } },
   { label: '태그', icon: <Hash size={14} />, view: { type: 'tags' } },
   { label: '노트', icon: <FileText size={14} />, view: { type: 'all' } },

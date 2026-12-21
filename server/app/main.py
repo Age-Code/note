@@ -11,7 +11,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 
-from . import ai, aikeys, assign, assistant, mailin, mcp, presence, auth, calfeed, calsync, linkpreview, clip, comments, db, files, google, live, mailer, mentions, nbshare, semantic, sendnote, spaces, twofa, sharing, sync, versions
+from . import ai, aikeys, diary, assign, assistant, mailin, mcp, presence, auth, calfeed, calsync, linkpreview, clip, comments, db, files, google, live, mailer, mentions, nbshare, semantic, sendnote, spaces, twofa, sharing, sync, versions
 from .config import Settings, load
 
 log = logging.getLogger("note")
@@ -69,7 +69,7 @@ class SecurityHeaders:
                 # 공유 링크(?share=…)·재설정 링크 토큰이 주소에 있으므로 다른 사이트로 주소를 넘기지 않는다
                 add(b"referrer-policy", "no-referrer")
                 add(b"x-frame-options", "DENY")
-                add(b"permissions-policy", "camera=(self), microphone=(self), geolocation=(), payment=(), usb=()")
+                add(b"permissions-policy", "camera=(self), microphone=(self), geolocation=(self), payment=(), usb=()")
                 if not is_api:
                     add(b"content-security-policy", CSP)
                 elif not is_docs:
@@ -211,6 +211,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(auth.router)
     app.include_router(google.router)
     app.include_router(sync.router)
+    app.include_router(diary.router)
     app.include_router(sharing.router)
     app.include_router(nbshare.router)
     app.include_router(versions.router)

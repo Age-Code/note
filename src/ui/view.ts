@@ -10,6 +10,7 @@ export type View =
   | { type: 'search'; query: string; savedGuid?: Guid }
   | { type: 'tasks' }
   | { type: 'calendar' }
+  | { type: 'diary' }
   | { type: 'home' }
   | { type: 'templates' }
   | { type: 'files' }

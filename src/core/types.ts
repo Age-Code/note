@@ -7,6 +7,7 @@
  */
 import type { ResourceRef } from './files';
 import type { TagColor } from './tagColors';
+import type { DiaryInfo } from './diary';
 
 export type Guid = string;
 export type Timestamp = number; // 1970-01-01 UTC 기준 ms
@@ -68,6 +69,8 @@ export interface Note extends SyncFields {
   todoTotal?: number;
   /** 본문에 든 첨부 요약 (resource: 검색·내보내기용, 예전 노트에는 없을 수 있음). 파일 내용은 해시로 따로 저장한다. */
   resources?: ResourceRef[];
+  /** 일기 항목이면 날짜·장소·날씨·동행 (core/diary.ts). 없으면 보통 노트 */
+  diary?: DiaryInfo;
 }
 
 export interface Tag extends SyncFields {
