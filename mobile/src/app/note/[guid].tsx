@@ -145,7 +145,7 @@ export default function NoteScreen() {
   };
 
   const onAction = async (a: ToolAction) => {
-    if (a === 'image') return insert(() => pickImages(false));
+    if (a === 'image') return insert(() => pickImages(false, !!diary));
     if (a === 'camera') return insert(() => pickImages(true));
     if (a === 'file') return insert(pickFiles);
     if (a === 'link') {
@@ -156,7 +156,7 @@ export default function NoteScreen() {
       return editor.current?.post({ type: 'link', href });
     }
     if (a === 'ai') return void openAi();
-    if (a === 'more') return void moreSheet((m) => editor.current?.post(m));
+    if (a === 'more') return void moreSheet((m) => editor.current?.post(m), (x) => void onAction(x));
     editor.current?.post({ type: 'command', name: a });
   };
 

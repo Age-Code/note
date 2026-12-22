@@ -7,9 +7,10 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { Share2, CalendarDays, ChevronLeft, ChevronRight, Images, List, Map as MapIcon, MapPin, MoreHorizontal, NotebookPen, Plus, Search, Users } from 'lucide-react';
 import { db } from '../../db/db';
 import { createDiary, importJourneyFile } from '../../db/diary';
-import { autoTitle, dayKey, formatDiaryDate, imageHashes, isDiary, throwbacks, weatherLine, type DiaryNote } from '../../core/diary';
+import { autoTitle, dayKey, diaryMatches, formatDiaryDate, imageHashes, isDiary, weatherLine, type DiaryNote } from '../../core/diary';
 import { useGrowing } from '../useGrowing';
 import { useThumb } from './thumbs';
+import { Cover, MemoriesCard, useMemoryAlerts } from './Memories';
 import { sweepMissing } from './autofill';
 import { Menu } from '../Menu';
 import { useDialogs } from '../dialogs';
@@ -30,6 +31,7 @@ const titleOf = (n: DiaryNote) => n.title || autoTitle(n.diary) || '일기';
 
 export function DiaryPane({ narrow, syncNow, renderEditor }: { narrow: boolean; syncNow?: () => Promise<unknown>; renderEditor(guid: string, onClosed: () => void): ReactNode }) {
   const all = useLiveQuery(async () => (await db.notes.filter((n) => n.active && isDiary(n)).toArray()) as DiaryNote[], []);
+  const tags = useLiveQuery(() => db.tags.toArray(), []);
   const list = useMemo(() => [...(all ?? [])].sort((a, b) => b.diary.occurredAt - a.diary.occurredAt), [all]);
   const [mode, setModeRaw] = useState<Mode>(() => (localStorage.getItem(MODE_KEY) as Mode) || 'timeline');
   const setMode = (m: Mode) => { setModeRaw(m); localStorage.setItem(MODE_KEY, m); };
@@ -54,11 +56,11 @@ export function DiaryPane({ narrow, syncNow, renderEditor }: { narrow: boolean; 
   }, [list]);
 
   const shown = useMemo(() => {
-    const s = q.trim().toLowerCase();
-    if (!s) return list;
-    return list.filter((n) => [n.title, n.contentText, n.diary.placeName, ...(Array.isArray(n.diary.people) ? n.diary.people : []), dayKey(n.diary.occurredAt)].some((x) => typeof x === 'string' && x.toLowerCase().includes(s)));
-  }, [list, q]);
-  const tb = useMemo(() => throwbacks(list), [list]);
+    if (!q.trim()) return list;
+    const names = new Map((tags ?? []).map((t) => [t.guid, t.name]));
+    return list.filter((n) => diaryMatches(n, q, (g) => names.get(g)));
+  }, [list, q, tags]);
+  const alerts = useMemoryAlerts();
 
   const newDiary = async () => {
     try {
@@ -107,6 +109,7 @@ export function DiaryPane({ narrow, syncNow, renderEditor }: { narrow: boolean; 
               <Menu label="일기 더보기" trigger={<MoreHorizontal size={17} />} items={[
                 { label: '공유·내보내기 (링크·Word·PDF)…', onSelect: () => setSharing(true) },
                 { label: 'Journey에서 가져오기 (ZIP)…', onSelect: () => fileRef.current?.click() },
+                { label: alerts.on ? '몇 년 전 오늘 알림 끄기' : '몇 년 전 오늘 알림 받기', onSelect: () => void alerts.toggle() },
               ]} />
             </div>
           </div>
@@ -119,25 +122,13 @@ export function DiaryPane({ narrow, syncNow, renderEditor }: { narrow: boolean; 
             </div>
             <label className="flex h-8 min-w-[140px] flex-1 items-center gap-2 rounded-full border border-line px-3 text-ink-2 focus-within:border-accent">
               <Search size={14} />
-              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="본문·장소·사람 찾기" aria-label="일기 찾기" className="min-w-0 flex-1 bg-transparent text-[13px] text-ink outline-none placeholder:text-ink-3" />
+              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="본문·장소·사람·태그 찾기" aria-label="일기 찾기" className="min-w-0 flex-1 bg-transparent text-[13px] text-ink outline-none placeholder:text-ink-3" />
             </label>
           </div>
           {importing && <p className="mt-2 text-[12.5px] text-ink-2" role="status">{importing}</p>}
           <input ref={fileRef} type="file" accept=".zip,application/zip" hidden onChange={(e) => { void onImport(e.target.files?.[0]); e.target.value = ''; }} />
         </header>
-        {tb.length > 0 && mode === 'timeline' && !q && (
-          <div className="mx-4 mb-2 rounded-lg border border-accent/30 bg-accent/5 px-3 py-2">
-            <div className="text-[12px] font-semibold text-accent">오늘의 추억</div>
-            <div className="mt-1 flex gap-2 overflow-x-auto">
-              {tb.map(({ years, note }) => (
-                <button key={note.guid} onClick={() => setSelected(note.guid)} className="flex shrink-0 items-center gap-2 rounded-md px-1.5 py-1 text-left hover:bg-surface">
-                  <Cover note={note} className="h-9 w-9 rounded-md" />
-                  <span><span className="block text-[12.5px] font-medium text-ink">{years}년 전 오늘</span><span className="block max-w-[180px] truncate text-[12px] text-ink-2">{titleOf(note)}</span></span>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
+        {mode === 'timeline' && !q && <MemoriesCard list={list} onOpen={setSelected} className="mx-4 mb-2" />}
         <div className={`min-h-0 flex-1 ${mode === 'map' ? 'flex px-3 pb-3' : 'overflow-y-auto px-3 pb-8'}`}>
           {all === undefined ? null : !list.length ? (
             <Empty onNew={() => void newDiary()} onImport={() => fileRef.current?.click()} />
@@ -173,16 +164,6 @@ function Empty({ onNew, onImport }: { onNew(): void; onImport(): void }) {
         <button onClick={onImport} className="h-9 rounded-full border border-line px-4 text-[13px] font-medium text-ink hover:bg-surface">Journey에서 가져오기</button>
       </div>
     </div>
-  );
-}
-
-function Cover({ note, className, size = 160 }: { note: DiaryNote; className?: string; size?: number }) {
-  const hash = useMemo(() => imageHashes(note.content)[0] ?? null, [note.content]);
-  const url = useThumb(hash, size);
-  return (
-    <span className={`block shrink-0 overflow-hidden bg-surface ${className ?? ''}`}>
-      {url ? <img src={url} alt="" className="h-full w-full object-cover" /> : hash ? null : <span className="flex h-full w-full items-center justify-center text-ink-3"><NotebookPen size={16} /></span>}
-    </span>
   );
 }
 

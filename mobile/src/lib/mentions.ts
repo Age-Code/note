@@ -47,10 +47,13 @@ export function notifyMention(guid: string, email: string, label: string, owner:
   );
 }
 
-/** 툴바 '+' : 편집기 추가 요소 넣기 */
-export function moreSheet(post: (m: ToEditor) => void, noteLink = true) {
+/** 툴바 '+' : 사진·파일과 편집기 추가 요소 넣기 */
+export function moreSheet(post: (m: ToEditor) => void, attach: (a: 'image' | 'camera' | 'file') => void, noteLink = true) {
   const cmd = (name: Command) => () => post({ type: 'command', name });
   return sheet([
+    { label: '사진', onPress: () => attach('image') },
+    { label: '사진 찍기', onPress: () => attach('camera') },
+    { label: '파일', onPress: () => attach('file') },
     ...(noteLink ? [{ label: '노트 링크  [[', onPress: cmd('noteLink') }] : []),
     { label: '사람 언급  @', onPress: cmd('mention') },
     { label: '토글', onPress: cmd('toggle') },

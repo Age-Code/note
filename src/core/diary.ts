@@ -276,3 +276,13 @@ export function throwbacks<T extends { diary: DiaryInfo }>(list: T[], now = Date
   }
   return out.sort((a, b) => a.years - b.years);
 }
+
+/** 일기 찾기: 제목·본문·장소·사람·태그·날짜('2026-12'). 앞에 #을 붙이면 태그만 본다. 빈 말이면 모두 맞는다 */
+export function diaryMatches(n: DiaryNote, q: string, tagName: (guid: string) => string | undefined): boolean {
+  const s = q.trim().toLocaleLowerCase();
+  if (!s) return true;
+  const has = (x: unknown) => typeof x === 'string' && x.toLocaleLowerCase().includes(s.replace(/^#/, '') || s);
+  if ((n.tagGuids ?? []).some((g) => has(tagName(g)))) return true;
+  if (s.length > 1 && s.startsWith('#')) return false;
+  return [n.title, n.contentText, n.diary.placeName, ...(Array.isArray(n.diary.people) ? n.diary.people : []), dayKey(n.diary.occurredAt)].some(has);
+}

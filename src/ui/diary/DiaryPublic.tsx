@@ -7,7 +7,7 @@ import { Loader2, Lock } from 'lucide-react';
 import { ApiError } from '../../core/api';
 import { autoTitle, formatDiaryDate, hasCoords, normalizeDiary, type DiaryNote } from '../../core/diary';
 import { DiaryLine } from './DiaryLine';
-import { diaryLinkApi, type DiaryPublicEntry } from '../../db/server';
+import { diaryPublicApi, type DiaryPublicEntry } from '../../db/server';
 import { renderNoteBody } from '../exportHtml';
 
 const DiaryMap = lazy(() => import('./DiaryMap'));
@@ -24,7 +24,7 @@ export function DiaryPublicPage({ token }: { token: string }) {
   const open = async (password?: string) => {
     setBusy(true);
     try {
-      const r = await diaryLinkApi.open(token, password);
+      const r = await diaryPublicApi.open(token, password);
       // 받은 일기 칸은 모양이 맞는 것만 (형식이 틀린 칸에 화면이 멈추지 않게)
       const entries = (Array.isArray(r.entries) ? r.entries : []).flatMap((e) => {
         const diary = normalizeDiary(e?.diary);
@@ -79,7 +79,7 @@ function Book({ token, title, k, entries }: { token: string; title: string; k: s
   const geo = notes.some((n) => hasCoords(n.diary));
   const [map, setMap] = useState(false);
   const refs = useRef(new Map<string, HTMLElement>());
-  const fileUrl = (h: string) => diaryLinkApi.fileUrl(token, h, k);
+  const fileUrl = (h: string) => diaryPublicApi.fileUrl(token, h, k);
   const range = entries.length ? [formatDiaryDate(entries[0].diary.occurredAt, false), formatDiaryDate(entries[entries.length - 1].diary.occurredAt, false)] : [];
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">

@@ -11,6 +11,7 @@ import re
 import subprocess
 import sys
 import time
+from datetime import date, timedelta
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -109,11 +110,22 @@ def tap(pattern: str, timeout: float = 15, last: bool = False) -> ET.Element:
 
 
 def tab(label: str) -> None:
+    # 더보기 팝업이 떠 있으면 아래 탭이 접근성 트리에서 가려지므로 먼저 닫는다
+    if find('내비게이션 편집') is not None:
+        back()
     # 아래 내비바: 접근성 이름이 '노트, tab, 2 of 5' 같은 꼴이거나 글자만 있다. 맨 아래 것을 고른다.
     try:
         tap(rf'{label}(, tab.*)?', last=True)
     except TimeoutError:
         tap(label, last=True)
+    time.sleep(1)
+
+
+def section(label: str) -> None:
+    """더보기 팝업 안의 화면(작업·캘린더·일기…)으로"""
+    tab('더보기')
+    wait_for('내비게이션 편집', timeout=10)
+    tap(label, timeout=10)
     time.sleep(1)
 
 
@@ -168,8 +180,10 @@ def check_toolbar(when: str) -> None:
     n = wait_for('키보드 내리기', timeout=5)
     x1, y1, x2, y2 = bounds(n)
     # 내비게이션 막대 높이(px) = 화면 높이 - 앱이 실제로 받는 아래 안전 영역 시작. 대략 48dp 이하.
-    nav = re.search(r'navigationBars[^\n]*?frame=\[\d+,(\d+)\]', sh('dumpsys window windows'))
+    nav = re.search(r'navigationBars[^\n]*?frame=\[\d+,(\d+)\]', sh('dumpsys window'))
     nav_top = int(nav.group(1)) if nav else height
+    if not nav:
+        log('주의: 내비게이션 막대 위치를 못 읽어 화면 끝과 견줌')
     ok = y2 <= nav_top
     log(f'{"확인" if ok else "실패"} 도구줄({when}): 아래끝 {y2}px, 내비게이션 막대 위끝 {nav_top}px, 화면 {height}px')
 
@@ -268,23 +282,13 @@ def s_notes():
 
 
 def s_tasks():
-    tab('작업')
-    tap('작업 추가', timeout=10)
-    for x in ['보고서 마무리', '장보기', '운동 30분']:
-        type_text(x)
-        enter()
-    sh('input keyevent 111')
+    section('작업')
     shot('08-작업')
 
 
-def s_month():
-    tap('달력', timeout=10)
-    shot('09-달력')
-
-
-def s_agenda():
-    tap('일정', timeout=10)
-    shot('10-일정')
+def s_calendar():
+    section('캘린더')
+    shot('09-캘린더')
 
 
 def s_notebooks():
@@ -312,7 +316,7 @@ def s_search():
 
 def s_event():
     tab('홈')
-    tap('새 일정', timeout=10)
+    tap('이벤트', timeout=10)
     shot('15-새일정')
     back()
     if find('일정 이름') is not None:  # 첫 back은 키보드만 닫을 수 있음
@@ -329,11 +333,114 @@ def s_dark():
     sh('cmd uimode night no')
 
 
+GPS_PHOTO = Path(__file__).with_name('gps.jpg')  # 촬영 시각과 GPS(포항)가 든 작은 시험 사진
+
+
+def s_diary_photo():
+    """일기에 넣은 사진의 GPS가 앱까지 오는지 (시스템 사진 선택기는 GPS를 지운다)"""
+    adb('push', str(GPS_PHOTO), '/sdcard/Pictures/gps.jpg', check=True)
+    sh('content call --uri content://media/ --method scan_volume --arg external_primary >/dev/null')
+    launch(clear=False)
+    section('일기')
+    tap('새 일기', timeout=10, last=True)
+    wait_for(r'일기 정보|제목.*|\d{4}-\d{2}-\d{2}.*', timeout=15)
+    tap_xy(540, 1300)
+    type_text('영일대에서')
+    tap('더 넣기.*', timeout=10)
+    shot('20-더넣기-사진맨위')
+    tap('사진', timeout=10)
+    shot('21-사진고르기')
+    tap('gps.jpg', timeout=20)
+    n = wait_for('사진에서 찾음.*', timeout=30)
+    text = n.get('text') or n.get('content-desc') or ''
+    log(f'{"확인" if "촬영 위치" in text else "실패"} 일기 사진 위치: {text}')
+    shot('22-일기-사진에서찾음')
+    tap('사진 정보 적용', timeout=10)
+
+
+def s_toolbar_3button():
+    """뒤로·홈·최근 버튼 3개짜리 막대(삼성 기본)에서 도구줄이 안 겹치는지"""
+    sh('cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton')
+    time.sleep(3)
+    try:
+        launch(clear=False)
+        tab('노트')
+        tap('읽을 책.*', timeout=10)
+        time.sleep(3)
+        tap_xy(540, 900)
+        check_toolbar('버튼 3개, 키보드 위')
+        back()
+        shot('23-버튼3개-키보드-내림')
+        check_toolbar('버튼 3개, 키보드 내림')
+    finally:
+        sh('cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.gestural')
+        time.sleep(2)
+
+
+def s_memory():
+    """1년 전 내일로 날짜를 바꾸고 추억 알림을 켜면, 내일 아침 9시에 알림이 오는지"""
+    today = date.fromisoformat(sh('date +%Y-%m-%d').strip())
+    day = today + timedelta(days=1)
+    launch(clear=False)
+    section('일기')
+    tap(r'\d{4}년 \d+월 \d+일.*', timeout=10)
+    wait_for('일기 정보|제목.*|기분', timeout=15)
+    tap(r'\d{4}년 \d+월 \d+일.* \d\d:\d\d', timeout=10)
+    wait_for('날짜·시각', timeout=10)
+    sh('am broadcast -a ADB_CLEAR_TEXT >/dev/null')
+    type_text(f'{day.year - 1}-{day:%m-%d} 10:00')
+    tap('저장', timeout=10)
+    launch(clear=False)
+    section('일기')
+    tap('일기 메뉴', timeout=10)
+    tap('몇 년 전 오늘 알림 받기', timeout=10)
+    time.sleep(4)
+    adb('root')
+    adb('wait-for-device')
+    sh('settings put global auto_time 0')
+    sh(f'date {day:%m%d}0859{day.year}.40')
+    for _ in range(12):
+        time.sleep(10)
+        if '1년 전 오늘' in sh('dumpsys notification --noredact'):
+            break
+    ok = '1년 전 오늘' in sh('dumpsys notification --noredact')
+    log(f'{"확인" if ok else "실패"} 추억 알림 ({sh("date").strip()})')
+    sh('cmd statusbar expand-notifications')
+    shot('24-추억-알림')
+    sh('cmd statusbar collapse')
+    launch(clear=False)
+    wait_for('1년 전 오늘.*', timeout=20)
+    shot('25-홈-오늘의추억')
+
+
+def s_diary_export():
+    launch(clear=False)
+    section('일기')
+    tap('사진(, tab.*)?', timeout=10)
+    shot('26-일기-사진모아보기')
+    tap('일기 메뉴', timeout=10)
+    tap('공유·내보내기.*', timeout=10)
+    wait_for('넣을 일기', timeout=15)
+    shot('27-일기-공유내보내기')
+    for kind, ext in (('Word', 'docx'), ('PDF', 'pdf')):
+        tap(kind, timeout=10)
+        time.sleep(6)
+        shot(f'28-{kind}-공유시트')
+        cache = f'/data/data/{PKG}/cache'
+        hit = [x.strip() for x in sh(f'su 0 ls {cache}').splitlines() if x.strip().endswith(f'.{ext}')]
+        log(f'{"확인" if hit else "실패"} {kind} 파일: {hit[0] if hit else "없음"}')
+        if hit:
+            data = subprocess.run(['adb', 'exec-out', f"su 0 cat '{cache}/{hit[0]}'"], capture_output=True, timeout=60).stdout
+            (OUT / f'export.{ext}').write_bytes(data)
+        back()
+
+
 for name, fn in [
     ('welcome', s_welcome), ('login', s_login), ('local', s_local),
     ('note1', s_note1), ('note2', s_note2), ('note3', s_note3),
-    ('home', s_home), ('notes', s_notes), ('tasks', s_tasks), ('month', s_month), ('agenda', s_agenda),
+    ('home', s_home), ('notes', s_notes), ('tasks', s_tasks), ('calendar', s_calendar),
     ('notebooks', s_notebooks), ('more', s_more), ('search', s_search), ('event', s_event), ('dark', s_dark),
+    ('diary_photo', s_diary_photo), ('toolbar_3button', s_toolbar_3button), ('memory', s_memory), ('diary_export', s_diary_export),
 ]:
     log(f'== {name}')
     step(name, fn)

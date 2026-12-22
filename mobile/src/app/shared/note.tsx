@@ -188,7 +188,7 @@ export default function SharedNoteScreen() {
       try { setAiSnap(await requestSnapshot((m) => editor.current?.post(m))); } catch (e) { toast(e instanceof Error ? e.message : String(e)); }
       return;
     }
-    if (a === 'more') return void moreSheet((m) => editor.current?.post(m), false);
+    if (a === 'more') return void moreSheet((m) => editor.current?.post(m), (x) => void onAction(x), false);
     editor.current?.post({ type: 'command', name: a });
   };
 
