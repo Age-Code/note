@@ -110,11 +110,22 @@ def tap(pattern: str, timeout: float = 15, last: bool = False) -> ET.Element:
 
 
 def tab(label: str) -> None:
+    # 더보기 팝업이 떠 있으면 아래 탭이 접근성 트리에서 가려지므로 먼저 닫는다
+    if find('내비게이션 편집') is not None:
+        back()
     # 아래 내비바: 접근성 이름이 '노트, tab, 2 of 5' 같은 꼴이거나 글자만 있다. 맨 아래 것을 고른다.
     try:
         tap(rf'{label}(, tab.*)?', last=True)
     except TimeoutError:
         tap(label, last=True)
+    time.sleep(1)
+
+
+def section(label: str) -> None:
+    """더보기 팝업 안의 화면(작업·캘린더·일기…)으로"""
+    tab('더보기')
+    wait_for('내비게이션 편집', timeout=10)
+    tap(label, timeout=10)
     time.sleep(1)
 
 
@@ -271,23 +282,13 @@ def s_notes():
 
 
 def s_tasks():
-    tab('작업')
-    tap('작업 추가', timeout=10)
-    for x in ['보고서 마무리', '장보기', '운동 30분']:
-        type_text(x)
-        enter()
-    sh('input keyevent 111')
+    section('작업')
     shot('08-작업')
 
 
-def s_month():
-    tap('달력', timeout=10)
-    shot('09-달력')
-
-
-def s_agenda():
-    tap('일정', timeout=10)
-    shot('10-일정')
+def s_calendar():
+    section('캘린더')
+    shot('09-캘린더')
 
 
 def s_notebooks():
@@ -315,7 +316,7 @@ def s_search():
 
 def s_event():
     tab('홈')
-    tap('새 일정', timeout=10)
+    tap('이벤트', timeout=10)
     shot('15-새일정')
     back()
     if find('일정 이름') is not None:  # 첫 back은 키보드만 닫을 수 있음
@@ -339,9 +340,8 @@ def s_diary_photo():
     """일기에 넣은 사진의 GPS가 앱까지 오는지 (시스템 사진 선택기는 GPS를 지운다)"""
     adb('push', str(GPS_PHOTO), '/sdcard/Pictures/gps.jpg', check=True)
     sh('content call --uri content://media/ --method scan_volume --arg external_primary >/dev/null')
-    time.sleep(2)
-    tab('더보기')
-    tap('일기', timeout=10)
+    launch(clear=False)
+    section('일기')
     tap('새 일기', timeout=10, last=True)
     wait_for(r'일기 정보|제목.*|\d{4}-\d{2}-\d{2}.*', timeout=15)
     tap_xy(540, 1300)
@@ -363,6 +363,11 @@ def s_toolbar_3button():
     sh('cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton')
     time.sleep(3)
     try:
+        launch(clear=False)
+        tab('노트')
+        tap('읽을 책.*', timeout=10)
+        time.sleep(3)
+        tap_xy(540, 900)
         check_toolbar('버튼 3개, 키보드 위')
         back()
         shot('23-버튼3개-키보드-내림')
@@ -376,11 +381,17 @@ def s_memory():
     """1년 전 내일로 날짜를 바꾸고 추억 알림을 켜면, 내일 아침 9시에 알림이 오는지"""
     today = date.fromisoformat(sh('date +%Y-%m-%d').strip())
     day = today + timedelta(days=1)
+    launch(clear=False)
+    section('일기')
     tap(r'\d{4}년 \d+월 \d+일.*', timeout=10)
+    wait_for('일기 정보|제목.*|기분', timeout=15)
+    tap(r'\d{4}년 \d+월 \d+일.* \d\d:\d\d', timeout=10)
     wait_for('날짜·시각', timeout=10)
+    sh('am broadcast -a ADB_CLEAR_TEXT >/dev/null')
     type_text(f'{day.year - 1}-{day:%m-%d} 10:00')
     tap('저장', timeout=10)
-    back()
+    launch(clear=False)
+    section('일기')
     tap('일기 메뉴', timeout=10)
     tap('몇 년 전 오늘 알림 받기', timeout=10)
     time.sleep(4)
@@ -403,8 +414,8 @@ def s_memory():
 
 
 def s_diary_export():
-    tab('더보기')
-    tap('일기', timeout=10)
+    launch(clear=False)
+    section('일기')
     tap('사진(, tab.*)?', timeout=10)
     shot('26-일기-사진모아보기')
     tap('일기 메뉴', timeout=10)
@@ -427,7 +438,7 @@ def s_diary_export():
 for name, fn in [
     ('welcome', s_welcome), ('login', s_login), ('local', s_local),
     ('note1', s_note1), ('note2', s_note2), ('note3', s_note3),
-    ('home', s_home), ('notes', s_notes), ('tasks', s_tasks), ('month', s_month), ('agenda', s_agenda),
+    ('home', s_home), ('notes', s_notes), ('tasks', s_tasks), ('calendar', s_calendar),
     ('notebooks', s_notebooks), ('more', s_more), ('search', s_search), ('event', s_event), ('dark', s_dark),
     ('diary_photo', s_diary_photo), ('toolbar_3button', s_toolbar_3button), ('memory', s_memory), ('diary_export', s_diary_export),
 ]:
