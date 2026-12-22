@@ -2,6 +2,7 @@
  * 노트북 화면 · 태그 화면 (Evernote 사이드바의 'Notebooks' · 'Tags' 페이지).
  * 노트북은 표(이름 · 노트 수 · 수정한 날짜 · 공유), 태그는 표 또는 가나다 묶음 보기에 색·하위 태그·노트 수.
  */
+import { noteTitle } from '../core/diary';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Fragment, useMemo, useState } from 'react';
 import { EmptyNotesArt } from './EmptyArt';
@@ -22,6 +23,7 @@ type NbSort = 'name' | 'updated' | 'created' | 'count';
 const NB_SORT_LABEL: Record<NbSort, string> = { name: '이름', updated: '수정한 날짜', created: '만든 날짜', count: '노트 수' };
 
 const th = 'whitespace-nowrap px-3 py-2.5 text-left text-[12px] font-medium text-ink-menu';
+const wide = 'max-md:hidden'; // 좁은 화면에서는 이름이 보이도록 덜 중요한 열을 뺀다
 const td = 'h-12 px-3 py-2 text-[13px]';
 
 function PaneHeader({ icon, title, count, q, setQ, placeholder, onAdd, addLabel, children, titleExtra, oneRow }: { icon: React.ReactNode; title: string; count: number; q: string; setQ(v: string): void; placeholder: string; onAdd(): void; addLabel: string; children?: React.ReactNode; /** 제목 바로 옆 (태그 화면의 표·묶음 전환) */ titleExtra?: React.ReactNode; /** 태그 화면: 제목과 단추를 한 줄에 */ oneRow?: boolean }) {
@@ -109,21 +111,21 @@ export function NotebooksPane({ setView, notebookShare, onOpenNote }: { setView(
         </button>
         </div>
       </td>
-      <td className={`${td} truncate text-ink-menu`}>{me}</td>
+      <td className={`${td} ${wide} truncate text-ink-menu`}>{me}</td>
       <td className={`${td} text-ink-2`}>{relTime(stat(nb).updated)}</td>
-      <td className={`${td} text-ink-2`}>{notebookShare?.isShared(nb.guid) ? <span className="flex items-center gap-1"><Users size={13} /> 공유 중</span> : '나만'}</td>
+      <td className={`${td} ${wide} text-ink-2`}>{notebookShare?.isShared(nb.guid) ? <span className="flex items-center gap-1"><Users size={13} /> 공유 중</span> : '나만'}</td>
       <td className="w-10 pr-2 text-right"><div className="opacity-60 group-hover:opacity-100 focus-within:opacity-100"><Menu items={menu(nb)} label={`'${nb.name}' 작업`} /></div></td>
     </tr>
     {openNb.has(nb.guid) && notesOf(nb.guid).map((n) => (
       <tr key={n.guid} className="border-b border-line/40 hover:bg-surface/60">
         <td className={td} style={{ paddingLeft: 34 + depth * 22 }}>
           <button onClick={() => (onOpenNote ? onOpenNote(n.guid) : setView({ type: 'notebook', guid: nb.guid }))} className="flex min-w-0 items-center gap-2 text-left text-ink hover:underline">
-            <FileText size={14} className="shrink-0 text-ink-3" /><span className="truncate">{n.title || '제목 없음'}</span>
+            <FileText size={14} className="shrink-0 text-ink-3" /><span className="truncate">{noteTitle(n)}</span>
           </button>
         </td>
-        <td className={`${td} truncate text-ink-menu`}>{me}</td>
+        <td className={`${td} ${wide} truncate text-ink-menu`}>{me}</td>
         <td className={`${td} text-ink-2`}>{relTime(n.updated)}</td>
-        <td className={`${td} text-ink-2`}>나만</td>
+        <td className={`${td} ${wide} text-ink-2`}>나만</td>
         <td />
       </tr>
     ))}
@@ -147,8 +149,8 @@ export function NotebooksPane({ setView, notebookShare, onOpenNote }: { setView(
       <div className="flex-1 overflow-y-auto px-5 pb-5 pt-2">
         <div className={`${shown.length ? 'min-h-full' : ''} rounded-xl bg-app px-1.5 pb-1.5 ring-1 ring-line/60`}>
         <table className="w-full table-fixed [&_tbody_tr]:bg-editor">
-          <colgroup><col /><col className="w-[18%]" /><col className="w-[18%]" /><col className="w-[12%]" /><col className="w-10" /></colgroup>
-          <thead className="sticky top-0 z-[1] bg-app"><tr><th className={th}>제목{sort === 'name' && <span className="ml-1 text-ink-3">↑</span>}</th><th className={th}>만든 사람</th><th className={th}>수정</th><th className={th}>공유 대상</th><th /></tr></thead>
+          <colgroup><col /><col className="w-[18%] max-md:hidden" /><col className="w-[18%] max-md:w-[84px]" /><col className="w-[12%] max-md:hidden" /><col className="w-10" /></colgroup>
+          <thead className="sticky top-0 z-[1] bg-app"><tr><th className={th}>제목{sort === 'name' && <span className="ml-1 text-ink-3">↑</span>}</th><th className={`${th} ${wide}`}>만든 사람</th><th className={th}>수정</th><th className={`${th} ${wide}`}>공유 대상</th><th /></tr></thead>
           <tbody>
             {stacks.map((st) => {
               const nbs = shown.filter((n) => n.stack === st).sort(cmp);
@@ -163,9 +165,9 @@ export function NotebooksPane({ setView, notebookShare, onOpenNote }: { setView(
                         <span className="text-[12px] text-ink-3">노트북 {nbs.length}</span>
                       </div>
                     </td>
-                    <td className={`${td} text-ink-3`}>노트 {nbs.reduce((a, n) => a + stat(n).count, 0).toLocaleString('ko-KR')}</td>
+                    <td className={`${td} ${wide} text-ink-3`}>노트 {nbs.reduce((a, n) => a + stat(n).count, 0).toLocaleString('ko-KR')}</td>
                     <td className={`${td} text-ink-2`}>{relTime(Math.max(0, ...nbs.map((n) => stat(n).updated)))}</td>
-                    <td />
+                    <td className={wide} />
                     <td className="w-10 pr-2 text-right"><div className="opacity-60 group-hover:opacity-100 focus-within:opacity-100">
                       <Menu label={`'${st}' 스택 작업`} items={[
                         { label: isShortcut('stack', st) ? '바로가기에서 빼기' : '바로가기에 추가', onSelect: () => safe(() => repo.toggleShortcut({ kind: 'stack', id: st })) },
@@ -250,7 +252,7 @@ export function TagsPane({ setView }: { setView(v: View): void }) {
   ];
 
   const tagButton = (t: Tag) => (
-    <button onClick={() => setView({ type: 'tag', guid: t.guid })} className="flex min-w-0 items-center gap-1.5 text-left text-ink hover:underline">
+    <button onClick={() => setView({ type: 'tag', guid: t.guid })} className="flex min-w-0 max-w-full items-center gap-1.5 text-left text-ink hover:underline">
       <Hash size={14} className="shrink-0" style={tagIconStyle(t) ?? { color: 'var(--color-ink-2)' }} />
       <span className="truncate">{t.name}</span>
       {isShortcut(t.guid) && <Star size={11} className="shrink-0 fill-current text-primary" aria-label="바로가기" />}
@@ -328,15 +330,15 @@ export function TagsPane({ setView }: { setView(v: View): void }) {
         ) : match.size > 0 && (
           <div className="min-h-full rounded-xl bg-app px-1.5 pb-1.5 ring-1 ring-line/60">
           <table className="w-full table-fixed [&_tbody_tr]:bg-editor">
-            <colgroup><col />{cols.notes && <col className="w-[90px]" />}{cols.sub && <col className="w-[90px]" />}{cols.used && <col className="w-[120px]" />}<col className="w-10" /></colgroup>
-            <thead className="sticky top-0 z-[1] bg-app"><tr><th className={th}>이름</th>{cols.notes && <th className={th}>노트</th>}{cols.sub && <th className={th}>하위 태그</th>}{cols.used && <th className={th}>마지막 사용</th>}<th /></tr></thead>
+            <colgroup><col />{cols.notes && <col className="w-[90px] max-md:w-[64px]" />}{cols.sub && <col className="w-[90px] max-md:hidden" />}{cols.used && <col className="w-[120px] max-md:hidden" />}<col className="w-10" /></colgroup>
+            <thead className="sticky top-0 z-[1] bg-app"><tr><th className={th}>이름</th>{cols.notes && <th className={th}>노트</th>}{cols.sub && <th className={`${th} ${wide}`}>하위 태그</th>}{cols.used && <th className={`${th} ${wide}`}>마지막 사용</th>}<th /></tr></thead>
             <tbody>
               {tree.map(({ t, depth }) => (
                 <tr key={t.guid} className="group border-b border-line/60 hover:bg-surface/60">
                   <td className={td} style={{ paddingLeft: 12 + depth * 22 }}>{tagButton(t)}</td>
                   {cols.notes && <td className={`${td} tabular-nums text-ink-2`}>{count.get(t.guid) ?? 0}</td>}
-                  {cols.sub && <td className={`${td} tabular-nums text-ink-2`}>{subCount(t.guid) || '–'}</td>}
-                  {cols.used && <td className={`${td} text-ink-2`}>{lastUsed.get(t.guid) ? relTime(lastUsed.get(t.guid)!) : '–'}</td>}
+                  {cols.sub && <td className={`${td} ${wide} tabular-nums text-ink-2`}>{subCount(t.guid) || '–'}</td>}
+                  {cols.used && <td className={`${td} ${wide} text-ink-2`}>{lastUsed.get(t.guid) ? relTime(lastUsed.get(t.guid)!) : '–'}</td>}
                   <td className="w-10 pr-2 text-right"><div className="opacity-60 group-hover:opacity-100 focus-within:opacity-100"><Menu items={menu(t)} label={`'${t.name}' 작업`} /></div></td>
                 </tr>
               ))}

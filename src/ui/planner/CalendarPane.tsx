@@ -117,14 +117,14 @@ export function CalendarPane() {
   const newEventAt = (start: number, allDay = false) => planner?.newEvent(allDay ? { start, end: addDays(start, 1), allDay: true } : { start, end: start + 3_600_000 });
 
   const newEventNow = () => newEventAt(startOfDay(cursor) === startOfDay(now) ? nextHourFrom(now) : startOfDay(cursor) + 9 * 3_600_000);
-  const pill = 'flex h-8 items-center gap-1.5 rounded-full border border-line px-3 text-[13px] font-medium text-ink hover:bg-surface';
+  const pill = 'flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap max-md:px-2.5 rounded-full border border-line px-3 text-[13px] font-medium text-ink hover:bg-surface';
   return (
     <section className="flex min-w-0 flex-1 flex-col bg-editor">
       {/* Evernote 캘린더처럼: 위 줄 = '캘린더' 제목 + 오른쪽 만들기·연결·보기 */}
       <div className="flex h-[64px] shrink-0 items-center gap-2 px-5">
         <h1 className="flex-1 truncate text-[20px] font-semibold text-ink">캘린더</h1>
-        <button onClick={() => planner?.newTask({ due: startOfDay(cursor), dueAllDay: true })} className={pill}><CircleCheck size={15} className="text-task" /> 새 작업</button>
-        <button onClick={newEventNow} className={pill}><CalendarPlus size={15} className="text-accent" /> 새 일정</button>
+        <button onClick={() => planner?.newTask({ due: startOfDay(cursor), dueAllDay: true })} aria-label="새 작업" title="새 작업" className={pill}><CircleCheck size={15} className="text-task" /><span className="max-md:hidden">새 작업</span></button>
+        <button onClick={newEventNow} aria-label="새 일정" title="새 일정" className={pill}><CalendarPlus size={15} className="text-accent" /><span className="max-md:hidden">새 일정</span></button>
         <button onClick={() => setConnect(true)} title="구글·아웃룩 캘린더 연결, 구독 주소, .ics 가져오기" aria-label="다른 캘린더 연결" className="flex h-8 w-8 items-center justify-center rounded-full text-ink-2 hover:bg-surface hover:text-ink"><CalendarSync size={16} /></button>
         <Menu label="보기 옵션" trigger={<SlidersHorizontal size={16} />} items={[
           { label: (weekends ? '✓ ' : '   ') + '주말 보이기', onSelect: () => setWeekends(!weekends) },

@@ -6,7 +6,7 @@
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { CalendarClock, Camera, CloudSun, MapPin, Smile, Users } from 'lucide-react-native';
-import { autoTitle, cleanPeople, dayKey, formatDiaryDate, fromLocalInput, hasCoords, suggestFromPhotos, toLocalInput, weatherLine, type DiaryInfo, type DiaryNote, type PhotoMeta } from '@core/diary';
+import { autoTitle, cleanPeople, formatDiaryDate, fromLocalInput, hasCoords, suggestFromPhotos, toLocalInput, weatherLine, type DiaryInfo, type DiaryNote, type PhotoMeta } from '@core/diary';
 import { updateDiary } from '../lib/store';
 import { diaryApi, fillMissing, newPhotoMetas } from '../lib/diary';
 import { online } from '../lib/share';
@@ -26,9 +26,9 @@ export function DiaryBar({ note, readOnly }: { note: DiaryNote; readOnly: boolea
 
   // 좌표가 있는데 장소 이름·날씨가 없으면 서버에 묻는다
   useEffect(() => {
-    if (readOnly || !hasCoords(d) || (d.placeName && d.weather)) return;
+    if (readOnly || !hasCoords(d) || (d.placeName && d.weather !== undefined)) return;
     void fillMissing(note);
-  }, [readOnly, d.lat, d.lng, d.occurredAt, !!d.placeName, !!d.weather]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [readOnly, d.lat, d.lng, d.occurredAt, !!d.placeName, d.weather === undefined]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 새로 넣은 사진의 촬영 정보 → 제안
   const [suggest, setSuggest] = useState<{ occurredAt?: number; lat?: number; lng?: number; hashes: string[]; metas: Record<string, PhotoMeta> } | null>(null);
@@ -59,7 +59,7 @@ export function DiaryBar({ note, readOnly }: { note: DiaryNote; readOnly: boolea
     if (v == null) return;
     const ms = fromLocalInput(v.trim().replace(/\s+/, 'T'));
     if (ms == null) return toast('날짜를 2026-12-21 15:30 처럼 적어 주세요.');
-    set({ occurredAt: ms, ...(d.weather?.source === 'open-meteo' && dayKey(ms) !== dayKey(d.occurredAt) ? { weather: undefined } : {}) });
+    set({ occurredAt: ms, ...(d.weather?.source === 'open-meteo' && Math.abs(ms - d.occurredAt) > 3600_000 ? { weather: undefined } : {}) });
   };
 
   const searchPlace = async () => {

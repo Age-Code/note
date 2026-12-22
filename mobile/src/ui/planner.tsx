@@ -1,6 +1,7 @@
 /**
  * 작업·일정 공용 조각 (모바일). 규칙은 웹과 같은 @core/tasks.
  */
+import { noteTitle } from '@core/diary';
 import { assigneeLabel } from '@core/assign';
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -48,7 +49,7 @@ export function TaskRow({ task, showNote = true }: { task: Task; showNote?: bool
             {task.due != null ? <Text style={[s.metaText, { color: b === 'overdue' ? t.danger : b === 'today' ? t.task : t.ink2, fontWeight: b === 'overdue' || b === 'today' ? '600' : '400' }]}>{dueLabel(task)}</Text> : null}
             {task.repeat ? <Repeat size={12} color={t.ink3} /> : null}
             {task.reminders.length ? <Bell size={12} color={t.ink3} /> : null}
-            {note ? <Text style={[s.metaText, { color: t.ink3, flexShrink: 1 }]} numberOfLines={1}>· {note.title || '제목 없음'}</Text> : null}
+            {note ? <Text style={[s.metaText, { color: t.ink3, flexShrink: 1 }]} numberOfLines={1}>· {noteTitle(note)}</Text> : null}
             {task.assignee ? <Text style={[s.metaText, { color: t.ink2 }]} numberOfLines={1}>· 👤 {assigneeLabel(task.assignee)}</Text> : null}
           </View>
         ) : null}

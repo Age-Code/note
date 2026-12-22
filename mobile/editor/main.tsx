@@ -15,6 +15,7 @@ import TaskItem from '@tiptap/extension-task-item';
 import { TableKit } from '@tiptap/extension-table';
 import { AttachmentNode, ImageNode } from '../../src/ui/fileNodes';
 import { safeDoc } from '../../src/core/safeDoc';
+import { isRealEdit } from '../../src/core/realEdit';
 import type { FileSource } from '../../src/ui/fileSource';
 import type { ActiveState, Command, FoundItem, FromEditor, ToEditor } from '../src/editor/protocol';
 import { setTaskInfo } from '../../src/ui/noteTaskNode';
@@ -144,7 +145,7 @@ function extensions(placeholder: string) {
     TaskList,
     TaskItem.configure({ nested: true }),
     Placeholder.configure({ placeholder }),
-    TableKit.configure({ table: { resizable: false, renderWrapper: true } }),
+    TableKit.configure({ table: { resizable: false, renderWrapper: true, cellMinWidth: 72 } }),
     ImageNode.configure(files),
     AttachmentNode.configure(files),
     ...richExtensions(rich),
@@ -238,7 +239,8 @@ function App({ init }: { init: Extract<ToEditor, { type: 'load' }> }) {
     editable: init.editable,
     autofocus: init.autofocus ? 'end' : false,
     editorProps: { attributes: { class: 'sn-prose', autocapitalize: 'sentences' } },
-    onUpdate: ({ editor }) => {
+    onUpdate: ({ editor, transaction }) => {
+      if (!isRealEdit(transaction)) return; // 편집기가 모양만 다듬은 것
       // 글자마다 보내지 않고 잠깐 멈췄을 때 보낸다(앱이 저장)
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(() => send({ type: 'change', content: editor.getJSON() }), 300);

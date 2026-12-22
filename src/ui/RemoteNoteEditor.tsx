@@ -4,6 +4,8 @@
  * 고치는 중이 아니면, 서버가 바뀌었다고 알려 올 때(실시간) 또는 1분마다 서버본을 다시 읽는다.
  */
 import { safeDoc } from '../core/safeDoc';
+import { isRealEdit } from '../core/realEdit';
+import { TitleArea } from './TitleArea';
 import { keyLabel } from '../desktop/platform';
 import { useEditor, EditorContent } from '@tiptap/react';
 import { BubbleMenu } from '@tiptap/react/menus';
@@ -79,7 +81,7 @@ export function RemoteNoteEditor({
     editable,
     shouldRerenderOnTransaction: true,
     editorProps: { attributes: { class: 'sn-prose', 'aria-label': '노트 본문' } },
-    onUpdate: ({ editor: ed }) => schedule({ content: ed.getJSON() }),
+    onUpdate: ({ editor: ed, transaction }) => { if (isRealEdit(transaction)) schedule({ content: ed.getJSON() }); },
   });
 
   // 같은 노트를 연 사람들의 커서 이름표 (로그인해서 공유받은 노트만)
@@ -221,12 +223,10 @@ export function RemoteNoteEditor({
             <span className="min-w-0 flex-1">{relTime(note.updated)} 수정{note.lastEditedBy ? ` · ${note.lastEditedBy}` : ''}</span>
             <PeerAvatars peers={peers} />
           </div>
-          <textarea
+          <TitleArea
             value={title}
             readOnly={!editable}
-            rows={1}
             placeholder={diary ? autoTitle(diary) : '제목'}
-            aria-label="노트 제목"
             onChange={(e) => {
               const v = e.target.value.replace(/\n/g, '');
               setTitle(v);
@@ -239,7 +239,6 @@ export function RemoteNoteEditor({
                 editor?.commands.setTextSelection(1);
               }
             }}
-            className="mb-2 w-full resize-none bg-transparent py-2 text-[30px] font-semibold leading-10 text-ink outline-none placeholder:text-ink-3"
           />
           {diary && <DiaryLine d={diary} className="-mt-1 mb-4" />}
           <EditorContent editor={editor} />

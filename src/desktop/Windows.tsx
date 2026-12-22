@@ -2,6 +2,7 @@
  * 데스크톱 앱의 보조 창: 빠른 메모(전역 단축키·트레이), 별도 노트 창.
  * 이 창들은 동기화를 돌리지 않고 로컬 DB에만 쓰며, 메인 창에 알려 메인 창이 올린다.
  */
+import { noteTitle } from '../core/diary';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
@@ -24,7 +25,7 @@ export function NoteWindow({ guid }: { guid: string }) {
   useSecondaryWindow();
   const note = useLiveQuery(async () => (await db.notes.get(guid)) ?? null, [guid]);
   useEffect(() => {
-    if (note) void setWindowTitle(`${note.title || '제목 없음'} - note`);
+    if (note) void setWindowTitle(`${noteTitle(note)} - note`);
   }, [note?.title]);
   if (note === undefined) return <div className="flex h-full items-center justify-center bg-editor text-ink-2"><Loader2 size={20} className="animate-spin" /></div>;
   if (note === null) return <div className="flex h-full items-center justify-center bg-editor text-[14px] text-ink-3">이 노트는 지워졌습니다.</div>;

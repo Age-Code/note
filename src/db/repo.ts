@@ -2,7 +2,7 @@
 import type { Table } from 'dexie';
 import { db as defaultDb, tableOf, type NoteDB } from './db';
 import { withNoteDefaults } from '../core/noteDefaults';
-import { pruneDiaryPhotos } from '../core/diary';
+import { copyOfNote, pruneDiaryPhotos } from '../core/diary';
 import type { CalEvent, Guid, Note, Notebook, NoteTemplate, Pref, SavedSearch, Shortcut, Tag, Task } from '../core/types';
 import { DAILY_SOURCE, builtinById, dailySettings, dayStart, findDaily, instantiate, isBuiltin, makePref, templateFromNote, type DailySettings, type PrefKey, PREF_GUIDS } from '../core/templates';
 import { completionPatch, dateLabel, makeEvent, makeTask, normalizeEvent, normalizeTask, stripSync, timeLabel } from '../core/tasks';
@@ -93,9 +93,11 @@ export function createRepo(db: NoteDB = defaultDb) {
     const s = summarize(content);
     if (s.contentLength > LIMITS.NOTE_CONTENT_MAX) throw new ValidationError('노트가 너무 깁니다.');
     // 일기: 본문에서 지운 사진의 촬영 정보(시각·좌표)는 같이 지운다 (공유·동기화에 남지 않게)
-    const old = await db.notes.get(guid);
-    const diary = old?.diary ? pruneDiaryPhotos(old.diary, content) : null;
-    await db.notes.update(guid, { content, ...s, ...(diary ? { diary } : {}), updated: now(), dirty: true });
+    await db.transaction('rw', db.notes, async () => {
+      const old = await db.notes.get(guid);
+      const diary = old?.diary ? pruneDiaryPhotos(old.diary, content) : null;
+      await db.notes.update(guid, { content, ...s, ...(diary ? { diary } : {}), updated: now(), dirty: true });
+    });
   }
 
   async function updateNoteTitle(guid: Guid, title: string) {
@@ -109,7 +111,7 @@ export function createRepo(db: NoteDB = defaultDb) {
   async function duplicateNote(guid: Guid): Promise<Note | undefined> {
     const n = await db.notes.get(guid);
     if (!n) return;
-    return createNote(n.notebookGuid, { title: `${n.title || '제목 없음'} 사본`, content: structuredClone(n.content), tagGuids: [...n.tagGuids], attributes: { ...n.attributes } });
+    return createNote(n.notebookGuid, copyOfNote(n));
   }
 
   async function trashNote(guid: Guid) {
@@ -533,6 +535,7 @@ export function dexieSyncStore(d: NoteDB = defaultDb): SyncStore {
   const r = d === defaultDb ? repo : createRepo(d);
   return {
     afterReceive: () => r.reconcileDefaults(),
+    batch: (fn) => d.transaction('rw', [d.notes, d.notebooks, d.tags, d.searches, d.tasks, d.events, d.templates, d.prefs], fn),
     async getLastUsn() { return ((await d.meta.get('lastUsn'))?.value as number) ?? 0; },
     async getLastSyncTime() { return ((await d.meta.get('lastSync'))?.value as number) ?? 0; },
     // 처음 받는 기기(lastUsn 0)는 어차피 전부 받으므로 판을 따지지 않는다

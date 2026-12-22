@@ -6,7 +6,7 @@ import { NoteDB } from './db';
 import { convertToDiary, createDiary, importJourneyZip, listDiaries, newPhotoMetas, updateDiary, clearDiary } from './diary';
 import { createRepo } from './repo';
 import { parseJourneyEntry } from '../core/journey';
-import { autoTitle, parseInterimNote, suggestFromPhotos, throwbacks, weatherLine, type DiaryNote } from '../core/diary';
+import { autoTitle, noteTitle, parseInterimNote, suggestFromPhotos, throwbacks, weatherLine, type DiaryNote } from '../core/diary';
 import { md5Bytes } from '../core/files';
 
 let d: NoteDB;
@@ -95,6 +95,26 @@ describe('일기', () => {
     expect(autoTitle(n.diary!)).toMatch(/^2026-12-21 포항 장성동$/);
   });
 
+  it('묻는 사이 사용자가 바꾼 값은 덮지 않는다', async () => {
+    const n = await createDiary({ lat: 36, lng: 129 }, d);
+    await updateDiary(n.guid, { placeName: '직접 쓴 곳' }, d);
+    await updateDiary(n.guid, { placeName: '늦게 온 답' }, d, (x) => !x.placeName);
+    expect((await d.notes.get(n.guid))!.diary!.placeName).toBe('직접 쓴 곳');
+  });
+
+  it('일기를 복제하면 일기로 남는다 (가져온 표시만 뺀다)', async () => {
+    const n = await createDiary({ occurredAt: 1000, placeName: '포항', importKey: 'journey:z' }, d);
+    const c = (await createRepo(d).duplicateNote(n.guid))!;
+    expect(c.diary).toMatchObject({ occurredAt: 1000, placeName: '포항' });
+    expect(c.diary!.importKey).toBeUndefined();
+  });
+
+  it('노트 이름: 제목 없는 일기는 날짜와 장소', () => {
+    expect(noteTitle({ title: '제목', diary: { occurredAt: 0 } })).toBe('제목');
+    expect(noteTitle({ title: '', diary: { occurredAt: new Date(2026, 11, 21, 9).getTime(), placeName: '포항' } })).toBe('2026-12-21 포항');
+    expect(noteTitle({ title: '' })).toBe('제목 없음');
+  });
+
   it('사진 촬영 정보로 제안', async () => {
     const jpg = jpegWithGps(36.5, 127.25, '2026:12:20 10:00:00');
     const hash = md5Bytes(jpg.slice().buffer);
@@ -164,6 +184,27 @@ describe('Journey 가져오기', () => {
     const again = await importJourneyZip(chunksOf(zip), d);
     expect(again).toMatchObject({ entries: 0, skippedDuplicates: 2 });
     expect(await d.notes.count()).toBe(2);
+  });
+
+  it('사진이 많고 커도 멈추지 않는다 (앞 파일의 뒷부분이 아직 안 왔을 때)', async () => {
+    const files: Record<string, Uint8Array> = {};
+    for (let i = 0; i < 12; i++) {
+      const p = new Uint8Array(300_000);
+      for (let k = 0; k < p.length; k++) p[k] = (k * 31 + i * 7 + (k >> 8)) & 255;
+      files[`k${i}-a.jpg`] = p;
+      files[`k${i}.json`] = strToU8(JSON.stringify(entry(`k${i}`)));
+    }
+    const r = await importJourneyZip(chunksOf(zipSync(files, { level: 0 }), 64 * 1024), d);
+    expect(r).toMatchObject({ entries: 12, photos: 12, missingPhotos: 0 });
+  }, 15_000);
+
+  it('대소문자만 다른 태그는 하나로, 같은 항목이 ZIP에 두 번 있어도 한 번만', async () => {
+    const r = await importJourneyZip(chunksOf(zipSync({
+      'a.json': strToU8(JSON.stringify(entry('a', { photos: [], tags: ['Trip', 'trip'] }))),
+      'b/a.json': strToU8(JSON.stringify(entry('a', { photos: [], tags: ['TRIP'] }))),
+    })), d);
+    expect(r).toMatchObject({ entries: 1, skippedDuplicates: 1 });
+    expect(await d.tags.count()).toBe(1);
   });
 
   it('Journey ZIP이 아니면 알려 준다', async () => {

@@ -485,11 +485,12 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
   }, [selected, freshGuid]);
 
   // 아무것도 고르지 않았으면 목록의 첫 노트를 연다
-  // (데스크톱에서 + 로 연 빈 탭은 검색부터 하도록 비워 둔다)
+  // (데스크톱에서 + 로 연 빈 탭은 검색부터 하도록 비워 둔다. 좁은 화면은 목록과 편집기를 한 번에 하나만 보이므로 목록부터 —
+  //  여기서 노트를 열면 '목록'을 눌러도 곧바로 노트가 다시 열려 목록을 볼 수 없다)
   const blankTab = useRef<string | null>(null);
   useEffect(() => {
-    if (!selected && notes[0] && !NOTELESS.has(view.type) && blankTab.current !== tabs.active) setSelected(notes[0].guid);
-  }, [notes, selected, view.type, tabs.active]);
+    if (!narrow && !selected && notes[0] && !NOTELESS.has(view.type) && blankTab.current !== tabs.active) setSelected(notes[0].guid);
+  }, [narrow, notes, selected, view.type, tabs.active]);
 
   // 입력하면서 바로 검색 (250ms 지연), 지우면 원래 목록으로
   useEffect(() => {
@@ -957,7 +958,7 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
           ) : view.type === 'calendar' ? (
             <CalendarPane />
           ) : view.type === 'diary' ? (
-            <DiaryPane narrow={narrow} renderEditor={(g, closed) => (
+            <DiaryPane narrow={narrow} syncNow={user ? () => user.controller.syncNow() : undefined} renderEditor={(g, closed) => (
               <LoadBoundary fallback={<PaneLoading />} reset={g} message="이 일기를 여는 중 오류가 났습니다.">
                 <NoteEditor key={g} guid={g} focusTitle={g === freshGuid} onClosed={closed} share={share} desktop={isDesktop ? { openInNewTab: openNoteInNewTab, openInWindow: openSelectedInWindow } : undefined} />
               </LoadBoundary>

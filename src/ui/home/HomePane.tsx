@@ -3,6 +3,7 @@
  * 위젯: 노트 · 스크래치 패드 · 오늘 노트 · 고정 노트 · 내 작업 · 캘린더 · 바로가기 · 태그 · 노트북 · 최근 첨부 · 필터한 노트.
  * '꾸미기'에서 추가·삭제·순서·너비를 바꾸고, 배치와 스크래치 패드는 여러 기기에서 같이 쓴다(공용 설정).
  */
+import { noteTitle } from '../../core/diary';
 import { tagChipStyle } from '../tagStyle';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -332,7 +333,7 @@ function NoteLine({ note, onOpen, meta }: { note: Note; onOpen(): void; meta?: R
   return (
     <button onClick={onOpen} className="block w-full rounded-lg px-3 py-2 text-left hover:bg-surface/70">
       <div className="flex items-center gap-2">
-        <span className="min-w-0 flex-1 truncate text-[14px] font-medium text-ink">{note.title || '제목 없음'}</span>
+        <span className="min-w-0 flex-1 truncate text-[14px] font-medium text-ink">{noteTitle(note)}</span>
         <span className="shrink-0 text-[12px] text-ink-3">{meta ?? relTime(note.updated)}</span>
       </div>
       {note.contentText && <div className="truncate text-[12px] text-ink-2">{note.contentText.slice(0, 160)}</div>}
@@ -377,7 +378,7 @@ function NotesWidget({ actions, size }: { actions: HomeActions; size: WidgetSize
           <button key={n.guid} onClick={() => actions.openNote(n.guid)}
             className="flex h-full w-[171px] shrink-0 flex-col rounded-lg bg-editor px-4 pb-4 pt-4 text-left shadow-[var(--home-card-shadow)] transition hover:shadow-[0_0_0_1px_var(--line)]">
             <span className="truncate text-[12px] text-ink-2">{nbName(n.notebookGuid)}</span>
-            <span className="sn-ko mt-1 line-clamp-2 shrink-0 text-[13px] font-semibold leading-[18px] text-ink">{n.title || '제목 없음'}</span>
+            <span className="sn-ko mt-1 line-clamp-2 shrink-0 text-[13px] font-semibold leading-[18px] text-ink">{noteTitle(n)}</span>
             <FitLines className="mt-1.5 text-[13px] leading-5 text-ink-2" lineHeight={20}>{n.contentText?.slice(0, 240)}</FitLines>
             {(!!c && c.open + c.done > 0) || tg.length ? (
               <span className="mt-1.5 flex min-w-0 flex-wrap gap-1 overflow-hidden" style={{ maxHeight: 20 }}>
@@ -486,7 +487,7 @@ function DailyWidget({ actions }: { actions: HomeActions }) {
       {today ? (
         <button onClick={() => actions.openNote(today.guid)} className="rounded-lg bg-editor p-3 text-left hover:ring-1 hover:ring-accent">
           <div className="text-[12px] font-medium text-accent">오늘</div>
-          <div className="truncate text-[15px] font-semibold text-ink">{today.title || '제목 없음'}</div>
+          <div className="truncate text-[15px] font-semibold text-ink">{noteTitle(today)}</div>
           <div className="mt-0.5 line-clamp-2 text-[12px] text-ink-2">{today.contentText || '아직 비어 있습니다'}</div>
           {!!today.todoTotal && <div className="mt-1.5 text-[12px] text-ink-3">할 일 {today.todoDone}/{today.todoTotal}</div>}
         </button>
@@ -500,7 +501,7 @@ function DailyWidget({ actions }: { actions: HomeActions }) {
         {recent.map((n) => (
           <button key={n.guid} onClick={() => actions.openNote(n.guid)} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-surface/70">
             <span className="w-24 shrink-0 text-[12px] text-ink-3">{n.attributes.subjectDate ? dateLabel(n.attributes.subjectDate) : ''}</span>
-            <span className="truncate text-[13px] text-ink">{n.title || '제목 없음'}</span>
+            <span className="truncate text-[13px] text-ink">{noteTitle(n)}</span>
           </button>
         ))}
       </div>
@@ -576,7 +577,7 @@ function PinnedWidget({ widget, actions, onPatch }: { widget: Widget; actions: H
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="노트 제목으로 찾기" aria-label="고정할 노트 찾기" className="mb-2 h-8 rounded-lg bg-editor px-3 text-[13px] text-ink outline-none focus:ring-1 focus:ring-accent" />
         <div className="flex-1 overflow-y-auto">
           {found.map((n) => (
-            <button key={n.guid} onClick={() => { onPatch({ noteGuid: n.guid }); setChoosing(false); setQ(''); }} className="block w-full truncate rounded-md px-2 py-1.5 text-left text-[13px] text-ink hover:bg-surface/70">{n.title || '제목 없음'}</button>
+            <button key={n.guid} onClick={() => { onPatch({ noteGuid: n.guid }); setChoosing(false); setQ(''); }} className="block w-full truncate rounded-md px-2 py-1.5 text-left text-[13px] text-ink hover:bg-surface/70">{noteTitle(n)}</button>
           ))}
         </div>
         {note && <button onClick={() => setChoosing(false)} className="mt-1 self-end text-[12px] text-ink-2 hover:underline">취소</button>}
@@ -586,7 +587,7 @@ function PinnedWidget({ widget, actions, onPatch }: { widget: Widget; actions: H
   return (
     <div className="flex h-full flex-col">
       <button onClick={() => actions.openNote(note.guid)} className="min-h-0 flex-1 overflow-hidden px-4 pt-3 text-left">
-        <div className="mb-1 truncate text-[16px] font-semibold text-ink">{note.title || '제목 없음'}</div>
+        <div className="mb-1 truncate text-[16px] font-semibold text-ink">{noteTitle(note)}</div>
         <div className="whitespace-pre-wrap text-[13px] leading-6 text-ink-2">{note.contentText.slice(0, 900) || '내용 없음'}</div>
       </button>
       <div className="flex shrink-0 items-center justify-between border-t border-line px-3 py-1.5 text-[12px]">
@@ -676,7 +677,7 @@ function ShortcutsWidget({ actions }: { actions: HomeActions }) {
     if (s.kind === 'notebook') { const x = data.notebooks.find((n) => n.guid === s.id); return x && { key: s.id, label: x.name, icon: <BookOpen size={14} />, go: () => actions.setView({ type: 'notebook', guid: x.guid }) }; }
     if (s.kind === 'tag') { const x = data.tags.find((n) => n.guid === s.id); return x && { key: s.id, label: x.name, icon: <Hash size={14} />, go: () => actions.setView({ type: 'tag', guid: x.guid }) }; }
     if (s.kind === 'search') { const x = data.searches.find((n) => n.guid === s.id); return x && { key: s.id, label: x.name, icon: <Search size={14} />, go: () => actions.setView({ type: 'search', query: x.query, savedGuid: x.guid }) }; }
-    if (s.kind === 'note') { const x = data.notes.find((n) => n.guid === s.id && n.active); return x && { key: s.id, label: x.title || '제목 없음', icon: <FileText size={14} />, go: () => actions.openNote(x.guid) }; }
+    if (s.kind === 'note') { const x = data.notes.find((n) => n.guid === s.id && n.active); return x && { key: s.id, label: noteTitle(x), icon: <FileText size={14} />, go: () => actions.openNote(x.guid) }; }
     return null;
   }).filter(Boolean) as { key: string; label: string; icon: ReactNode; go(): void }[];
   if (!items.length) return <Empty>노트·노트북·태그 메뉴의 '바로가기에 추가'로 여기에 모읍니다</Empty>;
@@ -773,7 +774,7 @@ function CapturedWidget({ widget, actions }: { widget: Widget; actions: HomeActi
       {items.map((n) => (
         <button key={n.guid} onClick={() => actions.openNote(n.guid)} className="flex h-full w-[171px] shrink-0 flex-col rounded-lg bg-editor p-3.5 text-left hover:ring-1 hover:ring-line">
           <span className="truncate text-[12px] text-ink-2">{n.attributes.sourceURL ? safeHost(n.attributes.sourceURL) : relTime(n.created)}</span>
-          <span className="sn-ko mt-1 line-clamp-2 shrink-0 text-[13px] font-semibold leading-[18px] text-ink">{n.title || '제목 없음'}</span>
+          <span className="sn-ko mt-1 line-clamp-2 shrink-0 text-[13px] font-semibold leading-[18px] text-ink">{noteTitle(n)}</span>
           <FitLines className="mt-1.5 text-[13px] leading-5 text-ink-2" lineHeight={20}>{n.contentText?.slice(0, 200)}</FitLines>
         </button>
       ))}

@@ -150,7 +150,13 @@ export async function importEnexChunks(chunks: AsyncIterable<string> | Iterable<
         await storeFile(r.data.slice().buffer, r.mime, 0, d);
         out.files++;
       }
-      const tagGuids = [...new Set((await Promise.all(n.tags.map(tagFor))).filter((g): g is Guid => !!g))].slice(0, LIMITS.NOTE_TAGS_MAX);
+      // 태그는 하나씩: 같은 이름이 대소문자만 달리 두 번 있으면 동시에 만들다 겹친다
+      const tagGuids: Guid[] = [];
+      for (const raw of n.tags) {
+        const g = await tagFor(raw);
+        if (g && !tagGuids.includes(g)) tagGuids.push(g);
+      }
+      tagGuids.splice(LIMITS.NOTE_TAGS_MAX);
       const now = Date.now();
       const noteGuid = newGuid();
       // 작업: 묶음마다 sortWeight 순서로 작업을 만들고, 본문 자리에 작업 줄을 넣는다
@@ -179,8 +185,23 @@ export async function importEnexChunks(chunks: AsyncIterable<string> | Iterable<
       out.notes++;
     }
   };
-  if (!first.done) await one(first.value);
-  for await (const xml of notes) await one(xml);
+  // 여러 노트를 한 번에 저장한다. 노트·첨부마다 따로 쓰면 그때마다 화면이 노트 전체를 다시 읽어, 큰 노트북일수록 점점 느려진다
+  let group: string[] = [];
+  let groupSize = 0;
+  const flushGroup = async () => {
+    const list = group;
+    group = [];
+    groupSize = 0;
+    if (list.length) await d.transaction('rw', [d.notes, d.tags, d.tasks, d.files, d.prefs], async () => { for (const xml of list) await one(xml); });
+  };
+  const add = async (xml: string) => {
+    group.push(xml);
+    groupSize += xml.length;
+    if (group.length >= 25 || groupSize >= 4_000_000) await flushGroup();
+  };
+  if (!first.done) await add(first.value);
+  for await (const xml of notes) await add(xml);
+  await flushGroup();
   return out;
 }
 

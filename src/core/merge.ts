@@ -1,4 +1,5 @@
 /** 노트 합치기 (Evernote 'Merge notes') — 웹 repo.mergeNotes·휴대폰 store.mergeNotes가 같이 쓴다 */
+import { noteTitle } from './diary';
 import type { Guid, Note } from './types';
 import { LIMITS } from './limits';
 
@@ -16,7 +17,7 @@ export function mergedContent(notes: Pick<Note, 'title' | 'content' | 'tagGuids'
   const blocks: unknown[] = [];
   notes.forEach((n, i) => {
     if (i > 0 && opts.dividers !== false) blocks.push({ type: 'horizontalRule' });
-    if (opts.titles) blocks.push({ type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: n.title || '제목 없음' }] });
+    if (opts.titles) blocks.push({ type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: noteTitle(n) }] });
     blocks.push(...structuredClone((n.content as { content?: unknown[] } | null)?.content ?? []));
   });
   return {

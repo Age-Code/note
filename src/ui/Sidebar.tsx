@@ -1,3 +1,4 @@
+import { noteTitle } from '../core/diary';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { isDesktop, keyLabel } from '../desktop/platform';
 import { useState, type ReactNode, forwardRef } from 'react';
@@ -103,7 +104,7 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
     if (s.kind === 'notebook') { const nb = notebooks.find((n) => n.guid === s.id); return nb ? { label: nb.name, view: { type: 'notebook', guid: nb.guid }, icon: <BookOpen size={14} /> } : null; }
     if (s.kind === 'tag') { const t = tags.find((n) => n.guid === s.id); return t ? { label: t.name, view: { type: 'tag', guid: t.guid }, icon: <Hash size={14} style={tagIconStyle(t)} /> } : null; }
     if (s.kind === 'search') { const q = searches.find((n) => n.guid === s.id); return q ? { label: q.name, view: { type: 'search', query: q.query, savedGuid: q.guid }, icon: <Search size={14} /> } : null; }
-    if (s.kind === 'note') { const n = notes.find((x) => x.guid === s.id); return n ? { label: n.title || '제목 없음', view: { type: 'all' }, icon: <FileText size={14} /> } : null; }
+    if (s.kind === 'note') { const n = notes.find((x) => x.guid === s.id); return n ? { label: noteTitle(n), view: { type: 'all' }, icon: <FileText size={14} /> } : null; }
     return null;
   };
   const recent = [...notes].sort((a, b) => b.updated - a.updated).slice(0, 3);
@@ -223,7 +224,7 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
             <div className="mt-2">
               <div className="pb-1 pl-5 pr-2 text-[10px] font-semibold uppercase tracking-[0.06em] text-ink-2">최근 노트</div>
               {recent.map((n) => (
-                <NavItem key={n.guid} depth={1} icon={<FileText size={14} />} label={n.title || '제목 없음'} active={false} onClick={() => onOpenNote(n.guid)} />
+                <NavItem key={n.guid} depth={1} icon={<FileText size={14} />} label={noteTitle(n)} active={false} onClick={() => onOpenNote(n.guid)} />
               ))}
             </div>
           )}

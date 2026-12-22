@@ -47,6 +47,8 @@ export interface DiaryInfo {
 export type DiaryNote = Note & { diary: DiaryInfo };
 
 const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+/** Date가 나타낼 수 있는 시각인가 (넘으면 화면에 'NaN년 NaN월'이 된다) */
+const validTime = (v: unknown): v is number => fin(v) && Math.abs(v) <= 8.64e15;
 
 /**
  * 동기화로 받은 일기 칸 다듬기. API·MCP·다른 기기에서 형식이 어긋난 값(사람 칸이 글자, 좌표가 글자 등)이 오면
@@ -55,7 +57,7 @@ const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinit
 export function normalizeDiary(v: unknown, fallbackTime = 0): DiaryInfo | undefined {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
   const o = v as Record<string, unknown>;
-  const t = fin(o.occurredAt) ? o.occurredAt : fin(fallbackTime) ? fallbackTime : 0;
+  const t = validTime(o.occurredAt) ? o.occurredAt : validTime(fallbackTime) ? fallbackTime : 0;
   const d: DiaryInfo = { occurredAt: t };
   if (typeof o.placeName === 'string' && o.placeName.trim()) d.placeName = o.placeName.slice(0, 300);
   if (fin(o.lat) && fin(o.lng) && Math.abs(o.lat) <= 90 && Math.abs(o.lng) <= 180) {
@@ -188,6 +190,20 @@ export const fromLocalInput = (s: string): number | null => {
   if (!m) return null;
   return new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]).getTime();
 };
+
+/** 노트 이름 (목록·탭·검색·바로가기). 제목 없는 일기는 '날짜 장소', 제목 없는 노트는 '제목 없음' */
+export const noteTitle = (n: { title?: string | null; diary?: DiaryInfo | null }): string =>
+  n.title || (n.diary && fin(n.diary.occurredAt) ? autoTitle(n.diary) : '') || '제목 없음';
+
+/** 노트 복제: 새 노트에 넣을 칸. 일기는 일기로 복제한다 (가져온 항목 표시는 원본에만) */
+export function copyOfNote(n: Note): Partial<Note> {
+  const out: Partial<Note> = { title: `${noteTitle(n)} 사본`, content: structuredClone(n.content), tagGuids: [...n.tagGuids], attributes: { ...n.attributes } };
+  if (n.diary) {
+    const { importKey: _drop, ...diary } = structuredClone(n.diary);
+    out.diary = diary;
+  }
+  return out;
+}
 
 /** 일기 제목이 비었을 때 목록에 보일 이름: '2026-12-21 포항' */
 export const autoTitle = (d: DiaryInfo) => [dayKey(d.occurredAt), d.placeName?.trim()].filter(Boolean).join(' ');

@@ -1,6 +1,7 @@
 /**
  * 노트 목록 필터 단추·창·칩 줄, 노트 오른쪽 클릭 메뉴.
  */
+import { noteTitle } from '../core/diary';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -233,7 +234,7 @@ export function NoteContextMenu({ note, x, y, onClose, onOpenInNewTab, onOpen, i
   // 편집기 쪽 동작(이동·태그·정보·인쇄…)은 노트를 연 뒤 편집기가 실행한다
   const viaEditor = (k: NoteIntent) => () => { onOpen?.(note.guid); setNoteIntent(note.guid, k); };
   return createPortal(
-    <div ref={ref} role="menu" aria-label={`'${note.title || '제목 없음'}' 메뉴`} className="fixed z-[80] max-h-[calc(100vh-16px)] w-[240px] overflow-y-auto rounded-lg border border-line/70 bg-editor p-2 shadow-pop" style={pos}>
+    <div ref={ref} role="menu" aria-label={`'${noteTitle(note)}' 메뉴`} className="fixed z-[80] max-h-[calc(100vh-16px)] w-[240px] overflow-y-auto rounded-lg border border-line/70 bg-editor p-2 shadow-pop" style={pos}>
       {onOpenInNewTab && <>{item(<ExternalLink />, '새 탭에서 열기', () => onOpenInNewTab(note.guid))}{sep}</>}
       {item(<FolderInput />, '이동…', viaEditor('move'))}
       {item(<Copy />, '다른 노트북에 복사…', viaEditor('copy'))}
@@ -251,7 +252,7 @@ export function NoteContextMenu({ note, x, y, onClose, onOpenInNewTab, onOpen, i
       {item(<FileDown />, 'PDF로 내보내기', viaEditor('pdf'))}
       {item(<Printer />, '인쇄', viaEditor('print'))}
       {sep}
-      {item(<Trash2 />, '휴지통으로 이동', async () => { await safe(() => repo.trashNote(note.guid)); toast(`'${note.title || '제목 없음'}'을(를) 휴지통으로 옮겼습니다`, { label: '실행 취소', run: () => repo.restoreNote(note.guid) }); }, true)}
+      {item(<Trash2 />, '휴지통으로 이동', async () => { await safe(() => repo.trashNote(note.guid)); toast(`'${noteTitle(note)}'을(를) 휴지통으로 옮겼습니다`, { label: '실행 취소', run: () => repo.restoreNote(note.guid) }); }, true)}
     </div>,
     document.body,
   );

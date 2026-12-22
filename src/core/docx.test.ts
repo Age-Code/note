@@ -44,4 +44,24 @@ describe('docx', () => {
     expect(docXml).toContain('cx="5486400" cy="2743200"');
     expect(strFromU8(z['word/_rels/document.xml.rels'])).toContain('Target="media/image1.jpeg"');
   });
+
+  it('목록·인용·표 안의 사진도 빠지지 않는다', () => {
+    const img = (c: string) => ({ type: 'image', attrs: { hash: c.repeat(32), mime: 'image/png' } });
+    const p = (t: string) => ({ type: 'paragraph', content: [{ type: 'text', text: t }] });
+    const b = docBlocks({ type: 'doc', content: [
+      { type: 'bulletList', content: [{ type: 'listItem', content: [p('회'), img('a')] }] },
+      { type: 'blockquote', content: [p('인용'), img('b')] },
+      { type: 'table', content: [{ type: 'tableRow', content: [{ type: 'tableCell', content: [p('칸'), img('c')] }] }] },
+    ] });
+    expect(b.map((x) => (x.kind === 'image' ? x.hash[0] : x.kind))).toEqual(['item', 'a', 'quote', 'b', 'p', 'c']);
+  });
+
+  it('Word가 정한 요소 순서를 지키고, XML에 못 넣는 글자는 뺀다', () => {
+    const z = unzipSync(buildDocx('t', [{ kind: 'p', runs: [{ text: 'a\uffff\ud83d b😀', bold: true, italic: true, underline: true, strike: true }] }]));
+    const x = strFromU8(z['word/document.xml']);
+    expect(x).toContain('<w:b/><w:i/><w:strike/><w:u w:val="single"/>');
+    expect(x).toContain('>a b😀<');
+    const quote = /w:styleId="Quote".*?<\/w:style>/.exec(strFromU8(z['word/styles.xml']))![0];
+    expect(quote.indexOf('<w:pBdr>')).toBeLessThan(quote.indexOf('<w:ind '));
+  });
 });

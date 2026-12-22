@@ -4,6 +4,7 @@
  * - 일정: 시작·끝(또는 종일), 반복, 알림
  * - 노트 리마인더: NoteAttributes.reminderOrder(목록에 올린 순서) · reminderTime(알림 시각) · reminderDoneTime(완료)
  */
+import { noteTitle } from './diary';
 import type { CalEvent, Guid, Note, Priority, Repeat, Task, Timestamp } from './types';
 import { newGuid } from './id';
 import { ValidationError } from './validate';
@@ -333,7 +334,7 @@ export function alertsBetween(
     const a = n.attributes;
     if (!n.active || a.reminderTime == null || a.reminderDoneTime) continue;
     if (a.reminderTime >= from && a.reminderTime <= to)
-      out.push({ key: `note:${n.guid}:${a.reminderTime}`, at: a.reminderTime, title: n.title || '제목 없음', body: '노트 리마인더', target: { kind: 'note', guid: n.guid } });
+      out.push({ key: `note:${n.guid}:${a.reminderTime}`, at: a.reminderTime, title: noteTitle(n), body: '노트 리마인더', target: { kind: 'note', guid: n.guid } });
   }
   return out.sort((a, b) => a.at - b.at);
 }

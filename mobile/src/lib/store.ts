@@ -15,7 +15,7 @@ import { EMPTY_DOC, summarize } from '@core/content';
 import { assertUniqueName, normalizeNoteTitle, validateName, validateTagName, ValidationError } from '@core/validate';
 import { LIMITS } from '@core/limits';
 import { withNoteDefaults } from '@core/noteDefaults';
-import { cleanPeople, DIARY_NOTEBOOK, pruneDiaryPhotos, type DiaryInfo } from '@core/diary';
+import { cleanPeople, copyOfNote, DIARY_NOTEBOOK, pruneDiaryPhotos, type DiaryInfo } from '@core/diary';
 import { collectResources, md5Bytes } from '@core/files';
 import { sameContent, type AnyEntity, type SyncStore } from '@core/sync';
 import { kv } from './kv';
@@ -52,7 +52,15 @@ const listeners = new Set<() => void>();
 const writeListeners = new Set<() => void>();
 let loaded = false;
 
+/** 묶음으로 쓰는 중이면 화면 알림을 끝에 한 번만 보낸다 (null = 묶음 아님) */
+let held: { any: boolean; write: boolean } | null = null;
+
 function changed(write = true) {
+  if (held) {
+    held.any = true;
+    held.write ||= write;
+    return;
+  }
   version++;
   for (const fn of listeners) fn();
   if (write) for (const fn of writeListeners) fn();
@@ -249,7 +257,7 @@ export function moveNote(guid: Guid, notebookGuid: Guid) {
 export function duplicateNote(guid: Guid): Note | undefined {
   const n = get('note', guid);
   if (!n) return;
-  return createNote(n.notebookGuid, { title: `${n.title || '제목 없음'} 사본`, content: structuredClone(n.content), tagGuids: [...n.tagGuids], attributes: { ...n.attributes } });
+  return createNote(n.notebookGuid, copyOfNote(n));
 }
 
 /** 노트를 목록 맨 위에 고정·풀기 (웹 repo.setNotePinned과 같은 규칙 — 수정 날짜는 그대로) */
@@ -596,8 +604,22 @@ export function pendingChanges(): number {
   return n;
 }
 
+/** fn이 쓰는 동안 화면 알림을 모아 끝에 한 번만 보낸다. 노트마다 온 화면을 다시 그리면 많이 받을 때 휴대폰이 멈춘 듯 느려진다 */
+export async function batchWrites(fn: () => Promise<void>): Promise<void> {
+  if (held) return fn();
+  held = { any: false, write: false };
+  try {
+    await fn();
+  } finally {
+    const h = held;
+    held = null;
+    if (h.any) changed(h.write);
+  }
+}
+
 export const syncStore: SyncStore = {
   afterReceive: async () => reconcileDefaults(),
+  batch: batchWrites,
   getLastUsn: async () => getMeta<number>('lastUsn') ?? 0,
   getLastSyncTime: async () => getMeta<number>('lastSync') ?? 0,
   getKindsVersion: async () => getMeta<number>('kindsVersion') ?? 1,

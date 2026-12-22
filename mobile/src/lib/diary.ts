@@ -2,14 +2,14 @@
  * 휴대폰 일기: 서버 조회(장소 이름·날씨·장소 찾기), 빠진 칸 자동 채우기, 사진 촬영 정보.
  * 웹 ui/diary/autofill.ts·db/diary.ts와 같은 규칙. 서버에 닿지 않으면(여행 중 집 서버가 꺼짐) 조용히 넘어가고 다음에 다시 한다.
  */
-import { hasCoords, imageHashes, type DiaryNote, type PhotoMeta } from '@core/diary';
+import { hasCoords, imageHashes, type DiaryInfo, type DiaryNote, type PhotoMeta } from '@core/diary';
 import { metaFromPickerExif, readPhotoMeta } from '@core/exif';
 import { freshPhotoMeta, rememberPhotoMeta } from '@core/photoFresh';
 import { http } from './server';
 import { online } from './share';
 import { Platform } from 'react-native';
 import { importJourney, type JourneyImportResult } from '@core/journeyImport';
-import { activeNotes, all, createNote, createTag, ensureDiaryNotebook, storeFile, updateDiary } from './store';
+import { activeNotes, all, batchWrites, createNote, get, createTag, ensureDiaryNotebook, storeFile, updateDiary } from './store';
 import { blobs } from './blobs';
 
 export const diaryApi = {
@@ -21,29 +21,51 @@ export const diaryApi = {
 export const listDiaries = (): DiaryNote[] =>
   activeNotes().filter((n): n is DiaryNote => !!n.diary && typeof n.diary.occurredAt === 'number').sort((a, b) => b.diary.occurredAt - a.diary.occurredAt);
 
-const tried = new Set<string>();
+/**
+ * 이번에 이미 물어본 것 → 이때까지는 다시 묻지 않는다 (서버가 '없음'이라고 답한 것을 자꾸 묻지 않게).
+ * 연결이 안 돼 못 물은 것은 바로 지우고, 502(날씨·장소 서비스나 터널 문제)는 10분 뒤 다시 묻는다.
+ */
+const askedUntil = new Map<string, number>();
+const tried = { has: (k: string) => (askedUntil.get(k) ?? 0) > Date.now(), add: (k: string) => void askedUntil.set(k, Infinity) };
+function failed(k: string, e: unknown) {
+  const s = (e as { status?: number } | null)?.status ?? 0;
+  if (s === 502) askedUntil.set(k, Date.now() + 10 * 60_000);
+  else if (s === 0 || s === 429 || s >= 503) askedUntil.delete(k);
+}
+const keysOf = (n: DiaryNote) => ({ place: `p|${n.guid}|${n.diary.lat}|${n.diary.lng}`, weather: `w|${n.guid}|${n.diary.lat}|${n.diary.lng}|${n.diary.occurredAt}` });
+/** 물을 것이 남았나. 날씨 null은 사용자가 일부러 지운 것이라 다시 채우지 않는다 */
+const wants = (n: DiaryNote) => {
+  const d = n.diary;
+  const k = keysOf(n);
+  return hasCoords(d) && ((!d.placeName && !tried.has(k.place)) || (d.weather === undefined && d.occurredAt < Date.now() + 14 * 86400_000 && !tried.has(k.weather)));
+};
 
 /** 좌표가 있는데 장소 이름·날씨가 없으면 서버에 묻는다. 채운 것이 있으면 true. force면 이번에 실패했던 것도 다시 */
 export async function fillMissing(n: DiaryNote, force = false): Promise<boolean> {
   const d = n.diary;
   if (!online() || !hasCoords(d)) return false;
   let changed = false;
-  const placeKey = `p|${n.guid}|${d.lat}|${d.lng}`;
-  if (!d.placeName && (force || !tried.has(placeKey))) {
-    tried.add(placeKey);
+  const key = keysOf(n);
+  // 묻는 사이 사용자가 곳·날짜를 바꾸거나 직접 적었으면 그 값을 덮지 않는다
+  const samePlace = (x: DiaryInfo) => x.lat === d.lat && x.lng === d.lng;
+  if (!d.placeName && (force || !tried.has(key.place))) {
+    tried.add(key.place);
     try {
       const r = await diaryApi.place(d.lat, d.lng);
-      if (r.name) { updateDiary(n.guid, { placeName: r.name }); changed = true; }
-    } catch { /* 다음에 다시 */ }
+      if (r.name) { const x = get('note', n.guid)?.diary; if (x && samePlace(x) && !x.placeName) { updateDiary(n.guid, { placeName: r.name }); changed = true; } }
+    } catch (e) { failed(key.place, e); }
   }
-  const wKey = `w|${n.guid}|${d.lat}|${d.lng}|${d.occurredAt}`;
-  if (!d.weather && d.occurredAt < Date.now() + 14 * 86400_000 && (force || !tried.has(wKey))) {
-    tried.add(wKey);
+  if ((force ? !d.weather : d.weather === undefined) && d.occurredAt < Date.now() + 14 * 86400_000 && (force || !tried.has(key.weather))) {
+    tried.add(key.weather);
     try {
       const w = await diaryApi.weather(d.lat, d.lng, d.occurredAt);
-      updateDiary(n.guid, { weather: { code: w.code, tempC: w.tempC, at: w.at, source: 'open-meteo' } });
-      changed = true;
+      const x = get('note', n.guid)?.diary;
+      if (x && samePlace(x) && x.occurredAt === d.occurredAt && (force || x.weather === undefined)) {
+        updateDiary(n.guid, { weather: { code: w.code, tempC: w.tempC, at: w.at, source: 'open-meteo' } });
+        changed = true;
+      }
     } catch (e) {
+      failed(key.weather, e);
       if (force) throw e;
     }
   }
@@ -59,7 +81,7 @@ export async function sweepMissing(list: DiaryNote[], max = 30): Promise<void> {
     let k = 0;
     for (const x of list) {
       if (k >= max || !online()) break;
-      if (!hasCoords(x.diary) || (x.diary.placeName && x.diary.weather)) continue;
+      if (!wants(x)) continue;
       k++;
       await fillMissing(x);
     }
@@ -141,5 +163,6 @@ export function importJourneyUri(uri: string, onProgress?: (msg: string) => void
       return (all('tag').find((t) => t.name.toLocaleLowerCase() === key) ?? createTag(name)).guid;
     },
     createNote: (nb, init) => createNote(nb, init),
+    batch: batchWrites,
   }, onProgress);
 }

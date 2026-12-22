@@ -27,10 +27,10 @@ export async function createDiary(init: Partial<DiaryInfo> = {}, d: NoteDB = def
 }
 
 /** 일기 칸 고치기 (넘긴 칸만 바뀐다. undefined는 지움) */
-export async function updateDiary(guid: Guid, patch: Partial<DiaryInfo>, d: NoteDB = defaultDb): Promise<void> {
+export async function updateDiary(guid: Guid, patch: Partial<DiaryInfo>, d: NoteDB = defaultDb, /** 지금 일기 칸이 이럴 때만 (서버에 묻는 사이 사용자가 바꿨으면 그만둔다) */ when?: (now: DiaryInfo) => boolean): Promise<void> {
   await d.transaction('rw', d.notes, async () => {
     const n = await d.notes.get(guid);
-    if (!n?.diary) return;
+    if (!n?.diary || (when && !when(n.diary))) return;
     const next: DiaryInfo = { ...n.diary, ...patch };
     for (const k of Object.keys(next) as (keyof DiaryInfo)[]) if (next[k] === undefined) delete next[k];
     if (next.people) next.people = cleanPeople(next.people);
@@ -56,10 +56,11 @@ export async function convertToDiary(guid: Guid, d: NoteDB = defaultDb, o: { /**
 
 /** 일기 칸을 떼어 보통 노트로 */
 export async function clearDiary(guid: Guid, d: NoteDB = defaultDb): Promise<void> {
-  const n = await d.notes.get(guid);
-  if (!n?.diary) return;
-  const { diary: _drop, ...rest } = n;
-  await d.notes.put({ ...rest, updated: Date.now(), dirty: true });
+  // 노트를 통째로 다시 쓰지 않는다: 방금 친 글을 저장하는 것과 겹치면 옛 본문으로 되돌아간다
+  await d.transaction('rw', d.notes, async () => {
+    const n = await d.notes.get(guid);
+    if (n?.diary) await d.notes.update(guid, { diary: undefined, updated: Date.now(), dirty: true });
+  });
 }
 
 export async function listDiaries(d: NoteDB = defaultDb): Promise<DiaryNote[]> {
@@ -98,6 +99,7 @@ export async function importJourneyZip(chunks: Chunks, d: NoteDB = defaultDb, on
       return hit ? hit.guid : (await r.createTag(name)).guid;
     },
     createNote: (nb, init) => r.createNote(nb, init),
+    batch: (fn) => d.transaction('rw', [d.notes, d.tags], fn),
   }, onProgress);
 }
 

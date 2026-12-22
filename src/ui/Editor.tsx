@@ -1,7 +1,9 @@
 import { safeDoc } from '../core/safeDoc';
+import { isRealEdit } from '../core/realEdit';
+import { TitleArea } from './TitleArea';
 import { useEditor, EditorContent, type Editor as TEditor } from '@tiptap/react';
 import { tagChipStyle } from './tagStyle';
-import { keyLabel } from '../desktop/platform';
+import { isDesktop, keyLabel } from '../desktop/platform';
 import { BubbleMenu } from '@tiptap/react/menus';
 import StarterKit from '@tiptap/starter-kit';
 import Placeholder from '@tiptap/extension-placeholder';
@@ -10,7 +12,7 @@ import TaskItem from '@tiptap/extension-task-item';
 import { TableKit } from '@tiptap/extension-table';
 import { DiaryBar } from './diary/DiaryBar';
 import { clearDiary, convertToDiary } from '../db/diary';
-import { autoTitle, isDiary } from '../core/diary';
+import { isDiary, noteTitle } from '../core/diary';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
@@ -86,7 +88,7 @@ export function noteExtensions(placeholder: string | ((p: { editor: { isEmpty: b
     TaskList,
     TaskItem.configure({ nested: true }),
     Placeholder.configure({ placeholder }),
-    TableKit.configure({ table: { resizable: false, renderWrapper: true } }),
+    TableKit.configure({ table: { resizable: false, renderWrapper: true, cellMinWidth: 72 } }),
     ImageNode.configure(files),
     AttachmentNode.configure(files),
     FileDrop.configure(files),
@@ -102,7 +104,7 @@ export async function findMyNotes(query: string, except?: string): Promise<NoteR
   return notes
     .sort((a, b) => Number((b.title || '').toLowerCase().startsWith(q)) - Number((a.title || '').toLowerCase().startsWith(q)) || b.updated - a.updated)
     .slice(0, 8)
-    .map((n) => ({ guid: n.guid, title: n.title || '제목 없음', hint: nbName.get(n.notebookGuid) }));
+    .map((n) => ({ guid: n.guid, title: noteTitle(n), hint: nbName.get(n.notebookGuid) }));
 }
 
 /** 노트를 볼 수 있는 사람 중 @ 뒤 글과 맞는 사람 (나는 빼고) */
@@ -140,7 +142,7 @@ export function Backlinks({ guid, onOpen }: { guid: string; onOpen(guid: string)
       <div className="flex flex-wrap gap-1.5">
         {list.sort((a, b) => b.updated - a.updated).map((n) => (
           <button key={n.guid} onClick={() => onOpen(n.guid)} className="max-w-[260px] truncate rounded-full border border-line px-3 py-1 text-[13px] text-ink hover:bg-surface">
-            {n.title || '제목 없음'}
+            {noteTitle(n)}
           </button>
         ))}
       </div>
@@ -410,7 +412,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
         return false;
       },
     },
-    onUpdate: ({ editor: ed }) => schedule('content', ed.getJSON()),
+    onUpdate: ({ editor: ed, transaction }) => { if (isRealEdit(transaction)) schedule('content', ed.getJSON()); },
     onTransaction: ({ editor: ed }) => {
       const q = settingsRef.current.editor.slash === false ? null : slashQuery(ed);
       if (!q) { if (slashRef.current.slash) setSlash(null); return; }
@@ -490,7 +492,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
   const trash = async () => {
     flush();
     await repo.trashNote(note.guid);
-    toast(`'${note.title || '제목 없음'}'을(를) 휴지통으로 옮겼습니다`, { label: '실행 취소', run: () => repo.restoreNote(note.guid) });
+    toast(`'${noteTitle(note)}'을(를) 휴지통으로 옮겼습니다`, { label: '실행 취소', run: () => repo.restoreNote(note.guid) });
     onClosed();
   };
 
@@ -536,7 +538,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
       case 'note-history': if (getSession()) { void flush(); setHistory(true); } else toast('노트 기록은 서버에 로그인했을 때 볼 수 있습니다.'); return;
       case 'note-print': print(); return;
       case 'note-export-pdf': toast("인쇄 창의 '대상'에서 'PDF로 저장'을 고르세요."); print(); return;
-      case 'note-export': void flush().then(() => safe(() => exportNotesToEnex([note.guid], title || '제목 없음'))); return;
+      case 'note-export': void flush().then(() => safe(() => exportNotesToEnex([note.guid], noteTitle({ title, diary: note.diary })))); return;
       case 'note-trash': void trash(); return;
     }
   };
@@ -574,7 +576,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
     const t = await prompt({ title: '새 연결 노트', label: '새 노트 제목', initial: '', confirmText: '만들기' });
     if (t == null) return;
     const n = await safe(() => repo.createNote(note.notebookGuid, { title: t.trim() }));
-    if (n) ed.chain().focus().insertNoteLink({ guid: n.guid, title: n.title || '제목 없음' }).run();
+    if (n) ed.chain().focus().insertNoteLink({ guid: n.guid, title: noteTitle(n) }).run();
   };
   /** 날짜 언급: '내일', '금요일', '12/25' 처럼 적으면 날짜로 넣는다 */
   const dateMention = async (ed: TEditor) => {
@@ -602,8 +604,11 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
       <header className="@container flex h-[62px] shrink-0 items-center gap-2 px-4">
         {/* 좁은 창(데스크톱 640~)에서는 경로를 줄여 공유 단추와 겹치지 않게: 제목 → 노트북 순으로 숨김 */}
         <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden text-[13px] text-ink-2">
+          {/* 좁은 화면은 목록과 편집기를 하나씩만 보여 주므로 숨기고 넓힐 것이 없다 */}
+          <span className={isDesktop ? 'contents' : 'contents max-md:hidden'}>
           {!lay.expanded && <TB label={lay.listHidden ? '노트 목록 보이기' : '노트 목록 숨기기'} onClick={() => noteLayout.setListHidden(!lay.listHidden)}>{lay.listHidden ? <ChevronsRight size={16} /> : <ChevronsLeft size={16} />}</TB>}
           <TB label={lay.expanded ? '크게 보기 끝내기 (Esc)' : '노트 크게 보기'} active={lay.expanded} onClick={() => noteLayout.setExpanded(!lay.expanded)}>{lay.expanded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}</TB>
+          </span>
           <div className="mx-1 h-4 w-px shrink-0 bg-line @max-[400px]:hidden" />
           <div className="flex min-w-0 items-center gap-1 @max-[400px]:hidden">
           {readOnly ? (
@@ -617,7 +622,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
             />
           )}
           <ChevronRight size={13} className="shrink-0 @max-[560px]:hidden" />
-          <span className="truncate @max-[560px]:hidden">{title || (isDiary(note) ? autoTitle(note.diary) : '제목 없음')}</span>
+          <span className="truncate @max-[560px]:hidden">{noteTitle({ title, diary: note.diary })}</span>
           </div>
         </div>
         {readOnly ? (
@@ -703,9 +708,9 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
               { title: '내보내기', items: [
                 { label: '인쇄', icon: <Printer />, onSelect: print },
                 { label: 'PDF로 내보내기', icon: <FileDown />, onSelect: () => { void flush(); toast("인쇄 창의 '대상'에서 'PDF로 저장'을 고르세요."); printNote(title, editor?.view.dom ?? null, printMeta()); } },
-                { label: 'Markdown으로 내보내기', icon: <FileDown />, onSelect: () => { flush(); download(`${(title || '제목 없음').replace(/[\\/:*?"<>|]/g, '_')}.md`, toMarkdown(title, editor?.getJSON() ?? note.content)); } },
-                { label: 'ENEX로 내보내기', icon: <FileDown />, onSelect: async () => { await flush(); await safe(() => exportNotesToEnex([note.guid], title || '제목 없음')); } },
-                { label: 'HTML로 내보내기', icon: <FileDown />, onSelect: async () => { await flush(); const { exportNotesHtml } = await import('./exportHtml'); await safe(() => exportNotesHtml(title || '제목 없음', [{ ...note, title, content: editor?.getJSON() ?? note.content }])); } },
+                { label: 'Markdown으로 내보내기', icon: <FileDown />, onSelect: () => { flush(); download(`${(noteTitle({ title, diary: note.diary })).replace(/[\\/:*?"<>|]/g, '_')}.md`, toMarkdown(title, editor?.getJSON() ?? note.content)); } },
+                { label: 'ENEX로 내보내기', icon: <FileDown />, onSelect: async () => { await flush(); await safe(() => exportNotesToEnex([note.guid], noteTitle({ title, diary: note.diary }))); } },
+                { label: 'HTML로 내보내기', icon: <FileDown />, onSelect: async () => { await flush(); const { exportNotesHtml } = await import('./exportHtml'); await safe(() => exportNotesHtml(noteTitle({ title, diary: note.diary }), [{ ...note, title, content: editor?.getJSON() ?? note.content }])); } },
               ] },
             ]}
           />
@@ -817,19 +822,15 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
               </a>
             )}
           </div>
-          <textarea
+          <TitleArea
             value={title}
             readOnly={!canEdit}
-            rows={1}
             placeholder={isDiary(note) ? '제목 (선택)' : '제목'}
             autoFocus={focusTitle}
-            aria-label="노트 제목"
             onChange={(e) => {
               const v = e.target.value.replace(/\n/g, '');
               setTitle(v);
               schedule('title', v);
-              e.target.style.height = 'auto';
-              e.target.style.height = `${e.target.scrollHeight}px`;
             }}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
@@ -839,7 +840,6 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
                 editor.commands.setTextSelection(1);
               }
             }}
-            className="mb-2 w-full resize-none bg-transparent py-2 text-[30px] font-semibold leading-10 text-ink outline-none placeholder:text-ink-3"
           />
           {isDiary(note) && <DiaryBar note={note} readOnly={!canEdit} />}
           <NoteTasks noteGuid={note.guid} readOnly={readOnly} focusKey={taskFocus} editor={editor} />

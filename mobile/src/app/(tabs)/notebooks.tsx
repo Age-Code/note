@@ -75,7 +75,7 @@ export default function NotebooksTab() {
           r.kind === 'nb' ? row(r.nb, false) : (
             <View key={`s:${r.name}`}>
               <Pressable onPress={() => toggle(r.name)} accessibilityRole="button" accessibilityState={{ expanded: open.includes(r.name) }} accessibilityLabel={`${r.name} 스택`}
-                style={({ pressed }) => [st.row, { borderBottomColor: t.line, backgroundColor: pressed ? t.surface : t.panel }]}>
+                style={({ pressed }) => [st.row, { paddingLeft: 17, borderBottomColor: t.line, backgroundColor: pressed ? t.surface : t.panel }]}>
                 <Layers size={19} color={t.ink} />
                 <Text style={[st.name, { color: t.ink }]} numberOfLines={1}>{r.name}</Text>
                 <Text style={[st.count, { color: t.ink3 }]}>{r.items.length}</Text>

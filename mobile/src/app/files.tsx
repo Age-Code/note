@@ -1,4 +1,5 @@
 /** 첨부 모아 보기: 모든 노트의 이미지·PDF·문서·소리. 종류로 거르고, 누르면 그 노트를 연다. */
+import { noteTitle } from '@core/diary';
 import { useMemo, useState } from 'react';
 import { FlatList, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { File as FileIcon, FileText, Image as ImageIcon, Music, Paperclip } from 'lucide-react-native';
@@ -32,7 +33,7 @@ export default function FilesScreen() {
       for (const r of n.resources ?? []) {
         if (seen.has(r.hash)) continue;
         seen.add(r.hash);
-        out.push({ r, guid: n.guid, title: n.title || '제목 없음', updated: n.updated });
+        out.push({ r, guid: n.guid, title: noteTitle(n), updated: n.updated });
       }
     }
     return out;
