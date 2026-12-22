@@ -61,9 +61,13 @@ export async function fileNode(uri: string, name: string, mime?: string): Promis
   return toNode(await bytesOf(uri, name), name, mime);
 }
 
-export async function pickImages(camera = false): Promise<InsertNode[]> {
+/**
+ * keepLocation: 일기처럼 촬영 위치가 필요할 때. 안드로이드의 시스템 사진 선택기(기본)는 앱에 넘기는 사진에서 GPS를 지우므로,
+ * 지우지 않는 파일 선택 화면(ACTION_GET_CONTENT)으로 고른다. 저장하는 사진은 다시 압축한 것이라 위치가 남지 않고, 위치는 일기 칸에만 들어간다.
+ */
+export async function pickImages(camera = false, keepLocation = false): Promise<InsertNode[]> {
   // exif: 일기에 쓰는 촬영 시각·GPS (다시 압축한 사진 바이트에는 EXIF가 없어 고르기 결과로 받는다)
-  const opts: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.85, base64: true, allowsMultipleSelection: !camera, exif: true };
+  const opts: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.85, base64: true, allowsMultipleSelection: !camera, exif: true, legacy: keepLocation && Platform.OS === 'android' };
   if (camera) {
     const perm = await ImagePicker.requestCameraPermissionsAsync();
     if (!perm.granted) throw new Error('카메라 권한이 없습니다. 설정에서 허용하세요.');

@@ -6,7 +6,7 @@ export const kv = {
     const out: { t: string; k: string; v: unknown }[] = [];
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i)!;
-      if (!key.startsWith(P)) continue;
+      if (!key.startsWith(P) || key.startsWith(`${P}blob|`)) continue; // 첨부 내용은 blobs.web.ts
       const rest = key.slice(P.length);
       const j = rest.indexOf('|');
       out.push({ t: rest.slice(0, j), k: rest.slice(j + 1), v: JSON.parse(localStorage.getItem(key)!) });

@@ -1,16 +1,20 @@
 /**
- * 작업·일정·노트 리마인더 알림을 휴대폰에 미리 예약한다 (expo-notifications 로컬 알림, Expo Go에서도 됨).
+ * 작업·일정·노트 리마인더·몇 년 전 오늘(일기) 알림을 휴대폰에 미리 예약한다 (expo-notifications 로컬 알림, Expo Go에서도 됨).
  * 데이터가 바뀌면 예약을 모두 지우고 앞으로 7일 안의 알림을 다시 건다(iOS는 앱당 64개까지라 50개로 자름).
  * 알림을 누르면 그 작업·일정·노트를 연다.
  */
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 import { router } from 'expo-router';
-import { alertsBetween } from '@core/tasks';
-import { all, onWrite, subscribe } from './store';
+import { alertsBetween, memoryAlerts } from '@core/tasks';
+import { appSettings } from '@core/settings';
+import { all, getPref, onWrite, subscribe } from './store';
 
 const HORIZON = 7 * 86_400_000;
 const MAX = 50;
+// 몇 년 전 오늘(일기)은 앱을 한동안 안 열어도 오도록 더 멀리, 대신 몇 개만
+const MEMORY_HORIZON = 60 * 86_400_000;
+const MAX_MEMORIES = 10;
 const CHANNEL = 'reminders';
 let started = false;
 let timer: ReturnType<typeof setTimeout> | null = null;
@@ -30,6 +34,7 @@ export async function askPermission(): Promise<boolean> {
 async function reschedule() {
   const now = Date.now();
   const list = alertsBetween({ tasks: all('task'), events: all('event'), notes: all('note') }, now + 5_000, now + HORIZON).slice(0, MAX);
+  if (appSettings(getPref('settings')).diary?.memories) list.push(...memoryAlerts(all('note'), now + 5_000, now + MEMORY_HORIZON).slice(0, MAX_MEMORIES));
   const sig = list.map((a) => `${a.key}|${a.title}|${a.body}`).join('\n');
   if (sig === lastSig) return;
   if (list.length && !(await Notifications.getPermissionsAsync()).granted) return;

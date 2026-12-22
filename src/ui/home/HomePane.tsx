@@ -30,6 +30,7 @@ import { usePlanner } from '../planner/Planner';
 import { taskCounts } from '../NoteList';
 import { TemplatePicker } from '../templates/TemplatePicker';
 import { Inspiration } from './Inspiration';
+import { HomeMemories } from '../diary/Memories';
 import { Menu } from '../Menu';
 import { CLIPPER_ZIP_URL } from '../ClipperSection';
 
@@ -110,6 +111,7 @@ export function HomePane({ actions }: { actions: HomeActions }) {
           {!edit && <button onClick={() => { setEditing(layout); setScratchSnap(((scratchPref?.value as { color?: string } | undefined)?.color) ?? 'yellow'); }} title="홈 꾸미기" aria-label="홈 꾸미기" className="flex h-[38px] w-[38px] items-center justify-center rounded-full border border-line bg-panel text-ink hover:bg-surface"><Pencil size={17} /></button>}
         </header>
 
+        {!edit && <HomeMemories onOpen={actions.openNote} />}
         {!edit && <Inspiration onUse={actions.useTemplate} />}
 
         {layout.widgets.length === 0 && !edit && (
