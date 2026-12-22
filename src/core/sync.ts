@@ -131,7 +131,9 @@ export async function runSync(store: SyncStore, server: SyncServer, maxEntries =
           }
           // 노트 외에는 서버본이 이긴다(이름 변경 등 가벼운 변경).
         }
-        await store.putClean(kind, entity);
+        const kept = kind === 'note' && local?.dirty ? keepAutofill(local as Note, entity as Note) : null;
+        if (kept) await store.addLocal('note', kept);
+        else await store.putClean(kind, entity);
         report.received++;
       }
       for (const e of chunk.expunged) await store.remove(e.kind, e.guid);
@@ -170,7 +172,9 @@ export async function runSync(store: SyncStore, server: SyncServer, maxEntries =
         }
         report.conflicts++;
       }
-      await store.putClean(kind, res.server);
+      const kept = kind === 'note' ? keepAutofill(entity as Note, res.server as Note) : null;
+      if (kept) await store.addLocal('note', kept); // 다음 동기화 때 올라간다
+      else await store.putClean(kind, res.server);
       lastUsn = Math.max(lastUsn, res.server.usn);
     }
   }
@@ -245,6 +249,19 @@ export function sameToReader(a: Note, b: Note): boolean {
     diary: n.diary && { ...n.diary, photos: undefined, seen: undefined, placeName: place ? n.diary.placeName : undefined, weather: n.diary.weather?.source === 'open-meteo' ? undefined : n.diary.weather },
   });
   return stableJson(seen(a)) === stableJson(seen(b));
+}
+/** 읽는 사람에게 같은 일기인데 서버본에 없는 칸(장소 이름·날씨·사진 정보)이 이 기기에만 있으면 보탠 판. 보탤 것이 없으면 null */
+function keepAutofill(local: Note, server: Note): Note | null {
+  const l = local.diary;
+  const s = server.diary;
+  if (!l || !s || !sameToReader(local, server)) return null;
+  const diary = { ...s };
+  if (!s.placeName && l.placeName) diary.placeName = l.placeName;
+  if (s.weather === undefined && l.weather) diary.weather = l.weather;
+  if (l.photos) diary.photos = { ...l.photos, ...s.photos };
+  if (l.seen) diary.seen = [...new Set([...(s.seen ?? []), ...l.seen])];
+  if (stableJson(diary) === stableJson(s)) return null;
+  return { ...server, diary, attributes: { ...server.attributes, placeName: diary.placeName }, dirty: true };
 }
 function stableJson(v: unknown): string {
   return JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([p], [q]) => (p < q ? -1 : p > q ? 1 : 0))) : x));

@@ -390,6 +390,8 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
     setSlash(null);
   };
 
+  // 편집기가 지금 보여 주는 저장본. 진짜로 고치면 null. 편집기가 모양만 다듬은 것과 저장본의 차이로 본문을 다시 넣으면 커서가 튄다
+  const shown = useRef<string | null>(JSON.stringify(note.content));
   const editor = useEditor({
     extensions: [...noteExtensions(({ editor: ed }) => (ed.isEmpty ? '내용을 입력하거나, 파일을 끌어 놓거나, 템플릿으로 시작하세요' : SLASH_HINT), { source: myFiles, onError: (m) => toast(m), ai: true }, rich), FindInNote],
     content: safeDoc(note.content) as object,
@@ -412,7 +414,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
         return false;
       },
     },
-    onUpdate: ({ editor: ed, transaction }) => { if (isRealEdit(transaction)) schedule('content', ed.getJSON()); },
+    onUpdate: ({ editor: ed, transaction }) => { if (isRealEdit(transaction)) { shown.current = null; schedule('content', ed.getJSON()); } },
     onTransaction: ({ editor: ed }) => {
       const q = settingsRef.current.editor.slash === false ? null : slashQuery(ed);
       if (!q) { if (slashRef.current.slash) setSlash(null); return; }
@@ -479,8 +481,10 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
   useEffect(() => {
     if (note.dirty || Object.keys(pending.current).length) return;
     if (note.title !== title) setTitle(note.title);
-    if (editor && JSON.stringify(editor.getJSON()) !== JSON.stringify(note.content)) {
-      editor.commands.setContent(safeDoc(note.content) as object, { emitUpdate: false });
+    const saved = JSON.stringify(note.content);
+    if (editor && shown.current !== saved) {
+      if (JSON.stringify(editor.getJSON()) !== saved) editor.commands.setContent(safeDoc(note.content) as object, { emitUpdate: false });
+      shown.current = saved;
     }
   }, [note.usn, note.dirty, note.title, note.content, editor]);
   const hostRef = useRef<HTMLDivElement>(null);

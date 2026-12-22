@@ -182,6 +182,15 @@ describe('USN 동기화', () => {
     await runSync(a, server);
     expect((await runSync(b, server)).conflicts).toBe(0);
     expect(b.all('note')).toHaveLength(1);
+    expect(((await b.get('note', 'n1')) as Note).diary!.placeName).toBe('포항');
+    // 한 기기에만 있는 칸은 잃지 않고 보탠다 (손으로 적은 장소일 수도 있다)
+    a.edit('note', 'n1', { diary: { ...auto, placeName: undefined, seen: ['x', 'y'] } });
+    b.edit('note', 'n1', { diary: { ...auto, placeName: '우리 집' } });
+    await runSync(a, server);
+    expect((await runSync(b, server)).conflicts).toBe(0);
+    await runSync(b, server);
+    await runSync(a, server);
+    expect(((await a.get('note', 'n1')) as Note).diary).toMatchObject({ placeName: '우리 집', seen: ['x', 'y'] });
     // 서로 다르게 직접 적은 것은 지금처럼 사본으로 남긴다
     a.edit('note', 'n1', { diary: { ...auto, placeName: '포항 앞바다' } });
     b.edit('note', 'n1', { diary: { ...auto, placeName: '영일대' } });
