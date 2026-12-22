@@ -22,12 +22,16 @@ export function DiaryBar({ note, readOnly }: { note: DiaryNote; readOnly: boolea
   const [placeOpen, setPlaceOpen] = useState(false);
   const [editTime, setEditTime] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [filling, setFilling] = useState(false);
 
-  // 자동 채우기: 좌표가 있는데 장소 이름·날씨가 없으면
+  // 자동 채우기: 좌표가 있는데 장소 이름·날씨가 없으면 (날씨를 일부러 지웠으면(null) 두고 둔다)
   useEffect(() => {
-    if (readOnly || !hasCoords(d) || (d.placeName && d.weather)) return;
-    void fillMissing(note);
-  }, [readOnly, d.lat, d.lng, d.occurredAt, !!d.placeName, !!d.weather]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (readOnly || !hasCoords(d) || (d.placeName && d.weather !== undefined)) return;
+    let alive = true;
+    setFilling(true);
+    void fillMissing(note).finally(() => { if (alive) setFilling(false); });
+    return () => { alive = false; };
+  }, [readOnly, d.lat, d.lng, d.occurredAt, !!d.placeName, d.weather === undefined]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 사진 촬영 정보 → 제안
   const [suggest, setSuggest] = useState<{ occurredAt?: number; lat?: number; lng?: number; hashes: string[]; metas: Record<string, PhotoMeta> } | null>(null);
@@ -84,7 +88,7 @@ export function DiaryBar({ note, readOnly }: { note: DiaryNote; readOnly: boolea
       <div className="flex flex-wrap items-center gap-1.5">
         {editTime && !readOnly ? (
           <input type="datetime-local" autoFocus defaultValue={toLocalInput(d.occurredAt)} aria-label="날짜와 시각"
-            onBlur={(e) => { const t = fromLocalInput(e.target.value); if (t) setTime(t); setEditTime(false); }}
+            onBlur={(e) => { const t = fromLocalInput(e.target.value); if (t != null && e.target.value !== toLocalInput(d.occurredAt)) setTime(t); setEditTime(false); }}
             onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') setEditTime(false); }}
             className="h-7 rounded-full border border-accent bg-transparent px-2.5 text-[12.5px] text-ink outline-none" />
         ) : (
@@ -101,7 +105,7 @@ export function DiaryBar({ note, readOnly }: { note: DiaryNote; readOnly: boolea
             void set(patch);
           }} />}
         </div>
-        <WeatherChip d={d} readOnly={readOnly} busy={busy} onRefresh={refreshWeather} onText={(text) => set({ weather: text ? { code: d.weather?.code ?? 3, tempC: d.weather?.tempC ?? null, ...d.weather, text, source: d.weather?.source ?? 'manual' } : null })} label={weather ? weatherLine(d.weather) : null} />
+        <WeatherChip d={d} readOnly={readOnly} busy={busy} filling={filling} onRefresh={refreshWeather} onText={(text) => set({ weather: text ? { code: d.weather?.code ?? 3, tempC: d.weather?.tempC ?? null, ...d.weather, text, source: d.weather?.source ?? 'manual' } : null })} label={weather ? weatherLine(d.weather) : null} />
         <People d={d} readOnly={readOnly} onSet={(people) => set({ people })} />
         <div className="flex items-center" role="group" aria-label="기분">
           {MOODS.map((m, i) => (
@@ -124,14 +128,14 @@ export function DiaryBar({ note, readOnly }: { note: DiaryNote; readOnly: boolea
   );
 }
 
-function WeatherChip({ d, readOnly, busy, label, onRefresh, onText }: { d: DiaryInfo; readOnly: boolean; busy: boolean; label: string | null; onRefresh(): void; onText(t: string): void }) {
+function WeatherChip({ d, readOnly, busy, filling, label, onRefresh, onText }: { d: DiaryInfo; readOnly: boolean; busy: boolean; filling: boolean; label: string | null; onRefresh(): void; onText(t: string): void }) {
   const { prompt } = useDialogs();
   if (!label && readOnly) return null;
   return (
     <span className="flex items-center">
       <button className={chip} disabled={readOnly} title={d.weather?.source === 'open-meteo' ? 'Open-Meteo 기록 · 눌러서 설명 고치기' : '날씨 설명 고치기'}
         onClick={async () => { const t = await prompt({ title: '날씨', label: '날씨 설명 (비우면 지움)', initial: d.weather ? weatherLabel(d.weather).text : '' }); if (t != null) onText(t.trim()); }}>
-        {label ?? (hasCoords(d) ? (canLookup() ? '날씨 찾는 중…' : '날씨 (연결되면 찾음)') : '날씨')}
+        {label ?? (hasCoords(d) && d.weather === undefined ? (filling || busy ? '날씨 찾는 중…' : canLookup() ? '날씨' : '날씨 (연결되면 찾음)') : '날씨')}
       </button>
       {!readOnly && hasCoords(d) && (
         <button onClick={onRefresh} disabled={busy} aria-label="날씨 다시 찾기" title="그날·그곳 날씨 다시 찾기" className="ml-0.5 flex h-7 w-7 items-center justify-center rounded-full text-ink-3 hover:bg-surface hover:text-ink">

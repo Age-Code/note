@@ -1,4 +1,5 @@
 /** 작업 화면 (새로 만들기: guid=new). 고친 내용은 '저장'을 눌러야 들어간다. */
+import { noteTitle } from '@core/diary';
 import { useState } from 'react';
 import { ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -153,7 +154,7 @@ export default function TaskScreen() {
         </FormRow>
         {note ? (
           <FormRow label="노트">
-            <Chip label={note.title || '제목 없음'} onPress={() => router.push({ pathname: '/note/[guid]', params: { guid: note.guid } })} />
+            <Chip label={noteTitle(note)} onPress={() => router.push({ pathname: '/note/[guid]', params: { guid: note.guid } })} />
             <Chip label="노트에서 빼기" onPress={() => set({ noteGuid: null })} />
           </FormRow>
         ) : null}

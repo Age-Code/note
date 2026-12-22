@@ -2,9 +2,10 @@
  * 첨부 모아 보기 — 모든 노트에 든 이미지·PDF·문서·소리를 한 화면에. 종류·이름으로 거르고, 누르면 그 노트를 연다.
  * 첨부 목록은 노트마다 저장해 둔 resources(본문에서 뽑은 것)를 쓴다. 그림 미리보기는 이 기기(없으면 서버)에서 읽는다.
  */
+import { noteTitle } from '../core/diary';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowDownWideNarrow, ArrowUpNarrowWide, Download, File as FileIcon, FilePlus2, FileText, Image as ImageIcon, Music, Search } from 'lucide-react';
+import { ChevronLeft, ArrowDownWideNarrow, ArrowUpNarrowWide, Download, File as FileIcon, FilePlus2, FileText, Image as ImageIcon, Music, Search } from 'lucide-react';
 import { Menu } from './Menu';
 import { EmptyNotesArt } from './EmptyArt';
 import { db } from '../db/db';
@@ -48,7 +49,7 @@ export function FilesPane({ onOpenNote, onAddFile }: { onOpenNote(guid: string):
         const key = `${n.guid}|${r.hash}`;
         if (seen.has(key)) continue;
         seen.add(key);
-        out.push({ r, noteGuid: n.guid, noteTitle: n.title || '제목 없음', updated: n.updated });
+        out.push({ r, noteGuid: n.guid, noteTitle: noteTitle(n), updated: n.updated });
       }
     }
     return out;
@@ -67,11 +68,13 @@ export function FilesPane({ onOpenNote, onAddFile }: { onOpenNote(guid: string):
     return all.filter((i) => (kind === 'all' || KINDS.find((k) => k.id === kind)!.has.includes(kindOf(i.r.mime))) && (!s || (i.r.fileName || '').toLowerCase().includes(s) || i.noteTitle.toLowerCase().includes(s))).sort(cmp);
   }, [all, kind, q, sort]);
 
+  // 좁은 화면은 목록과 미리보기를 하나씩: 파일을 누르면 미리보기, '파일'을 누르면 목록
+  const [detail, setDetail] = useState(false);
   const current = sel && shown.includes(sel) ? sel : shown[0] ?? null;
   return (
     <div className="flex min-w-0 flex-1">
       {/* Evernote 파일 화면: 왼쪽 목록 칸(제목·종류·찾기·목록) + 오른쪽 미리보기 */}
-      <section aria-label="파일 목록" className="ml-2 flex w-[348px] shrink-0 flex-col max-md:w-full">
+      <section aria-label="파일 목록" className={`ml-2 flex w-[348px] shrink-0 flex-col max-md:mx-2 max-md:w-auto max-md:min-w-0 max-md:shrink max-md:grow ${detail ? 'max-md:hidden' : ''}`}>
         <header className="pb-2 pt-5">
           <div className="flex items-baseline gap-2 px-1">
             <h1 className="text-[22px] font-semibold leading-7 text-ink">파일</h1>
@@ -109,10 +112,11 @@ export function FilesPane({ onOpenNote, onAddFile }: { onOpenNote(guid: string):
               <p className="mt-4 text-[15px] font-semibold text-ink">{all.length ? '맞는 파일이 없습니다' : '중요한 파일을 한곳에서 보세요'}</p>
               <p className="mt-1 text-[13px] leading-5 text-ink-2">{all.length ? '다른 낱말로 찾아 보세요.' : '노트에 사진·PDF·파일을 넣으면 여기에 모입니다.'}</p>
             </div>
-          ) : shown.map((i) => <FileRow key={`${i.noteGuid}|${i.r.hash}`} item={i} selected={current === i} showNote={sort.showNote} showSize={sort.showSize} onSelect={() => setSel(i)} onOpen={() => onOpenNote(i.noteGuid)} />)}
+          ) : shown.map((i) => <FileRow key={`${i.noteGuid}|${i.r.hash}`} item={i} selected={current === i} showNote={sort.showNote} showSize={sort.showSize} onSelect={() => { setSel(i); setDetail(true); }} onOpen={() => onOpenNote(i.noteGuid)} />)}
         </div>
       </section>
-      <div className="my-1.5 ml-2 mr-1.5 flex min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-line/70 bg-editor shadow-pop max-md:hidden">
+      <div className={`my-1.5 ml-2 mr-1.5 flex min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-line/70 bg-editor shadow-pop ${detail ? '' : 'max-md:hidden'}`}>
+        <button onClick={() => setDetail(false)} className="flex h-10 shrink-0 items-center gap-1 border-b border-line px-3 text-left text-[13.5px] text-ink-2 md:hidden"><ChevronLeft size={16} /> 파일</button>
         {current ? <FilePreview item={current} onOpenNote={() => onOpenNote(current.noteGuid)} />
           : <div className="flex flex-1 flex-col items-center justify-center text-center"><p className="text-[15px] font-semibold text-ink">미리보기 없음</p><p className="mt-1 text-[13px] text-ink-2">{all.length ? '다른 낱말로 찾아 보세요.' : '파일을 고르면 여기에 크게 보입니다.'}</p></div>}
       </div>

@@ -420,11 +420,12 @@ describe.skipIf(!enabled)('자체 서버 (FastAPI + SQLite)', () => {
     store.edit('note', guid, { title: v.title, content: v.content });
     await runSync(store, owner.sync);
     expect((await hist.list(owner.id, guid)).map((x) => x.title)).toEqual(['고친 제목', '기록 노트']);
-    // 공유받은 사람도 볼 수 있다
+    // 공유받은 사람은 공유받은 뒤의 기록만 본다 (공유 전에 무엇이 적혀 있었는지는 주인만)
     const bob = await newUser();
     await expect(new HistoryApi(bob.http).list(owner.id, guid)).rejects.toMatchObject({ status: 403 });
     await owner.api.invite(owner.id, guid, bob.email, 'read');
-    expect(await new HistoryApi(bob.http).list(owner.id, guid)).toHaveLength(2);
+    expect(await new HistoryApi(bob.http).list(owner.id, guid)).toEqual([]);
+    expect(await hist.list(owner.id, guid)).toHaveLength(2);
   });
 
   it('실시간 알림: 내 계정 USN, 공유받은 노트 USN, 권한이 없으면 끝남', async () => {

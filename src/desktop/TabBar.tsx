@@ -3,6 +3,7 @@
  * 클릭으로 바꾸고, 끌어서 순서를 바꾸고, 가운데 클릭이나 X로 닫고, 우클릭 메뉴로 복제·고정·새 창.
  * Evernote 데스크톱 탭 줄처럼: 왼쪽 ← → (뒤로·앞으로) · 알약 모양 탭(지금 탭만 어두운 바탕) · + (새 탭: 빠른 열기).
  */
+import { noteTitle } from '../core/diary';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Boxes, BookOpen, CalendarDays, CheckCircle2, FileText, Hash, House, Layers, LayoutTemplate, Paperclip, Pin, Plus, Search, Trash2, Users, X , NotebookPen } from 'lucide-react';
@@ -50,7 +51,7 @@ export function useTabTitle(tab: Tab): string {
     useLiveQuery(async () => {
       if (tab.selected) {
         const n = await db.notes.get(tab.selected);
-        if (n) return n.title || '제목 없음';
+        if (n) return noteTitle(n);
       }
       const v = tab.view;
       switch (v.type) {

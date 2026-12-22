@@ -1,6 +1,7 @@
 /**
  * 작업 화면 (Evernote Tasks: 탭 내 작업·노트북·노트·오늘 / 새 작업 · 필터 · 정렬 · 작업 찾기 / 표: 제목·마감일·노트·담당자).
  */
+import { noteTitle as titleOf } from '../../core/diary';
 import { stripMd } from '../../core/mdText';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -90,7 +91,7 @@ export function TasksPane({ assigned, spaces }: { assigned?: AssignedHook; space
       const keys = [...by.keys()].sort((x, y) => (x === '' ? 1 : y === '' ? -1 : labelOf(x).localeCompare(labelOf(y), 'ko')));
       for (const k of keys) out.push({ key: k || 'none', label: k ? labelOf(k) : emptyLabel, tasks: by.get(k)! });
     };
-    if (tab === 'notes') groupBy((t) => t.noteGuid ?? '', (k) => noteMap.get(k)?.title || '제목 없음', '노트 없는 작업');
+    if (tab === 'notes') groupBy((t) => t.noteGuid ?? '', (k) => titleOf(noteMap.get(k) ?? { title: '' }), '노트 없는 작업');
     else if (tab === 'spaces') groupBy((t) => (t.noteGuid ? spaceOf.get(noteMap.get(t.noteGuid)?.notebookGuid ?? '') ?? '' : ''), (k) => k, '스페이스 없음');
     else if (tab === 'notebooks') groupBy((t) => (t.noteGuid ? noteMap.get(t.noteGuid)?.notebookGuid ?? '' : ''), (k) => nbMap.get(k)?.name ?? '노트북 없음', '노트 없는 작업');
     else out.push({ key: 'all', label: '', tasks: list });

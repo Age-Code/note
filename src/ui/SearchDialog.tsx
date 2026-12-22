@@ -3,6 +3,7 @@
  * 비었을 땐 지난 7일 동안 본·고친 노트, 입력하면 바로 'AI 비서에게 묻기' · '이 제목으로 새 노트' · 가장 맞는 노트.
  * Enter = 검색 결과 화면, ↑↓ = 고르기.
  */
+import { noteTitle } from '../core/diary';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -84,7 +85,7 @@ export function SearchDialog({ initial = '', actions, onClose, shared, newTab }:
       const out: Row[] = newTab ? [{ key: 'new', icon: <FileText size={15} />, title: '새 노트 만들기', hint: <CornerDownLeft size={14} />, run: () => close(() => actions.newNote('')) }] : [];
       if (!newTab) out.push(...recentSearches().map((r) => ({ key: `r:${r}`, icon: <Search size={15} />, title: r, group: '최근 검색', run: () => close(() => { rememberSearch(r); actions.search(r); }) })));
       for (const n of data.notes.filter((n) => n.updated >= week).sort((a, b) => b.updated - a.updated).slice(0, 8))
-        out.push({ key: n.guid, note: n.guid, icon: <FileText size={15} />, title: n.title || '제목 없음', sub: nbName(n.notebookGuid), group: n.updated >= today.getTime() ? '오늘' : '지난 7일', run: () => close(() => actions.openNote(n.guid)) });
+        out.push({ key: n.guid, note: n.guid, icon: <FileText size={15} />, title: noteTitle(n), sub: nbName(n.notebookGuid), group: n.updated >= today.getTime() ? '오늘' : '지난 7일', run: () => close(() => actions.openNote(n.guid)) });
       // Evernote처럼 최근에 쓴 노트북도 (지난 7일 칸 아래)
       for (const nb of data.notebooks.filter((b) => b.updated >= week).sort((a, b) => b.updated - a.updated).slice(0, 3))
         out.push({ key: `nb:${nb.guid}`, icon: <BookOpen size={15} />, title: nb.name, group: '지난 7일', run: () => close(() => actions.setView({ type: 'notebook', guid: nb.guid })) });
@@ -117,7 +118,7 @@ export function SearchDialog({ initial = '', actions, onClose, shared, newTab }:
       out.push({ key: `tag:${t.guid}`, icon: <Hash size={15} />, title: t.name, group: '가장 맞는 것', run: () => close(() => actions.setView({ type: 'tag', guid: t.guid })) });
     for (const nb of data.notebooks.filter((n) => n.name.toLocaleLowerCase().includes(low)).slice(0, 3))
       out.push({ key: `nb:${nb.guid}`, icon: <BookOpen size={15} />, title: nb.name, group: '가장 맞는 것', run: () => close(() => actions.setView({ type: 'notebook', guid: nb.guid })) });
-    for (const n of hits) out.push({ key: n.guid, note: n.guid, icon: <FileText size={15} />, title: n.title || '제목 없음', sub: nbName(n.notebookGuid), group: '가장 맞는 것', run: () => close(() => actions.openNote(n.guid)) });
+    for (const n of hits) out.push({ key: n.guid, note: n.guid, icon: <FileText size={15} />, title: noteTitle(n), sub: nbName(n.notebookGuid), group: '가장 맞는 것', run: () => close(() => actions.openNote(n.guid)) });
     return out;
   }, [data, term, actions, newTab, ai.texts, ai.version]);
 
@@ -171,7 +172,7 @@ export function SearchDialog({ initial = '', actions, onClose, shared, newTab }:
                   className={`flex h-10 w-full items-center gap-2 rounded px-2 text-left ${i === idx ? 'bg-surface' : ''}`}>
                   <span className="shrink-0 text-ink-2 [&_svg]:h-4 [&_svg]:w-4">{r.icon}</span>
                   <span className="min-w-0 truncate text-[14px] text-ink-menu">{r.title}</span>
-                  {r.sub && <span className="flex shrink-0 items-center gap-1 truncate text-[13px] text-ink-3"><BookOpen size={13} />{r.sub}</span>}
+                  {r.sub && <span className="flex max-w-[45%] shrink-0 items-center gap-1 text-[13px] text-ink-3"><BookOpen size={13} className="shrink-0" /><span className="truncate">{r.sub}</span></span>}
                   {r.hint && <span className="ml-auto shrink-0 text-ink-2">{r.hint}</span>}
                 </button>
               </div>
@@ -179,13 +180,13 @@ export function SearchDialog({ initial = '', actions, onClose, shared, newTab }:
             {!term && rows.length === 0 && <div className="px-3 py-6 text-[13px] text-ink-3">최근 7일 동안 고친 노트가 없어요.</div>}
           </div>
           {term && smartRef.current.length > 0 && (
-            <aside className="w-[260px] shrink-0 overflow-y-auto py-2 pr-3" aria-label="스마트 결과">
+            <aside className="w-[260px] shrink-0 max-md:hidden overflow-y-auto py-2 pr-3" aria-label="스마트 결과">
               <div className="flex items-center gap-1.5 px-1 pb-2 pt-1 text-[13px] font-semibold text-ink"><Sparkles size={14} className="text-ink-2" /> 스마트 결과</div>
               <div className="flex flex-col gap-1.5">
                 {smartRef.current.map((n) => (
                   <button key={n.guid} onClick={() => close(() => actions.openNote(n.guid))} className="rounded-lg border border-line/70 bg-app px-2.5 py-2 text-left hover:border-line hover:bg-surface/60">
                     <div className="flex items-center gap-1 truncate text-[11px] text-ink-3"><BookOpen size={11} />{nbName(n.notebookGuid)}</div>
-                    <div className="mt-0.5 truncate text-[13px] font-semibold text-ink">{n.title || '제목 없음'}</div>
+                    <div className="mt-0.5 truncate text-[13px] font-semibold text-ink">{noteTitle(n)}</div>
                     {n.contentText && <div className="sn-ko mt-0.5 line-clamp-2 text-[12px] leading-[17px] text-ink-2">{n.contentText.slice(0, 120)}</div>}
                   </button>
                 ))}
@@ -193,7 +194,7 @@ export function SearchDialog({ initial = '', actions, onClose, shared, newTab }:
             </aside>
           )}
         </div>
-        <div className="flex h-[41px] shrink-0 items-center gap-4 border-t border-line px-4 text-[11px] text-ink-3">
+        <div className="flex h-[41px] shrink-0 items-center gap-4 max-md:hidden border-t border-line px-4 text-[11px] text-ink-3">
           <span>↑↓ 선택</span><span>↵ 열기{newTab ? ' (새 탭)' : ''}</span><span>{keyLabel('⌘L', 'Ctrl+L')} 링크 복사</span><span>{keyLabel('⌘↵', 'Ctrl+↵')} 새 창에서 열기</span><span className="ml-auto">Esc 닫기</span>
         </div>
       </div>

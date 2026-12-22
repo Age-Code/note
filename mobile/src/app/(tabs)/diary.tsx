@@ -3,7 +3,7 @@
  * 오른쪽 아래 버튼 = 새 일기(지금 시각, '일기' 노트북). 화면을 열면 좌표만 있는 일기의 장소 이름·날씨를 서버에 물어 채운다.
  */
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { router } from 'expo-router';
 import * as DocumentPicker from 'expo-document-picker';
 import { FileArchive, MapPin, MoreHorizontal, NotebookPen, Search, Users, X } from 'lucide-react-native';
@@ -51,6 +51,9 @@ export function newDiary() {
 
 const monthKey = (t: number) => { const d = new Date(t); return `${d.getFullYear()}년 ${d.getMonth() + 1}월`; };
 
+/** 한 번에 그리는 일기 수. 수백 개의 줄과 사진을 한꺼번에 그리지 않고 아래로 내려갈 때 이어서 그린다 */
+const STEP = 40;
+
 export default function DiaryScreen() {
   const v = useVersion();
   const t = useTheme();
@@ -70,15 +73,22 @@ export default function DiaryScreen() {
       .some((x) => typeof x === 'string' && x.toLowerCase().includes(s)));
   }, [all, q]);
   const memories = useMemo(() => (q ? [] : throwbacks(all)), [all, q]);
+  const [limit, setLimit] = useState(STEP);
+  useEffect(() => setLimit(STEP), [q, mode]);
   const groups = useMemo(() => {
     const out: { month: string; list: DiaryNote[] }[] = [];
-    for (const n of shown) {
+    for (const n of shown.slice(0, limit)) {
       const m = monthKey(n.diary.occurredAt);
       if (out[out.length - 1]?.month === m) out[out.length - 1].list.push(n);
       else out.push({ month: m, list: [n] });
     }
     return out;
-  }, [shown]);
+  }, [shown, limit]);
+  const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    hide.onScroll(e);
+    const { contentOffset, layoutMeasurement, contentSize } = e.nativeEvent;
+    if (limit < shown.length && contentSize.height - contentOffset.y - layoutMeasurement.height < 1200) setLimit((l) => l + STEP);
+  };
 
   const header = (
     <>
@@ -117,7 +127,7 @@ export default function DiaryScreen() {
           </View>
         </View>
       ) : (
-        <ScrollView contentContainerStyle={{ paddingBottom: pad }} keyboardShouldPersistTaps="handled" {...hide}>
+        <ScrollView contentContainerStyle={{ paddingBottom: pad }} keyboardShouldPersistTaps="handled" {...hide} onScroll={onScroll}>
           {header}
           {mode === 'calendar' ? (
             <>

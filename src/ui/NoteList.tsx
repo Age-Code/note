@@ -1,4 +1,5 @@
-import { autoTitle } from '../core/diary';
+import { useGrowing } from './useGrowing';
+import { noteTitle } from '../core/diary';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { tagChipStyle } from './tagStyle';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -119,7 +120,7 @@ export function useVisibleNotes(view: View, sort: SortKey) {
     const cmp: Record<SortKey, (a: Note, b: Note) => number> = {
       updated: (a, b) => b.updated - a.updated,
       created: (a, b) => b.created - a.created,
-      title: (a, b) => (a.title || '제목 없음').localeCompare(b.title || '제목 없음'),
+      title: (a, b) => (noteTitle(a)).localeCompare(noteTitle(b)),
     };
     if (view.type === 'trash') list.sort((a, b) => (b.deleted ?? 0) - (a.deleted ?? 0));
     else {
@@ -181,6 +182,19 @@ export function NoteList({ view, selected, onSelect, onOpenInNewTab, sort, setSo
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [notes, pinnedCount, group, sort, data]);
 
+  // 노트 수천 개를 한꺼번에 그리지 않는다 (고른 노트와 그 아래 몇 개는 꼭 그린다: '다음 노트로'가 쓴다)
+  const selectedAt = useMemo(() => (selected ? notes.findIndex((n) => n.guid === selected) + 30 : 0), [notes, selected]);
+  const grow = useGrowing(notes.length, 150, `${viewKey}|${sort}|${mode}`, selectedAt);
+  const drawn = useMemo(() => {
+    let room = grow.limit;
+    return groups.flatMap((g) => {
+      if (room <= 0) return [];
+      const items = g.items.slice(0, room);
+      room -= items.length;
+      return [{ ...g, items, count: g.items.length }];
+    });
+  }, [groups, grow.limit]);
+
   const highlightWords = view.type === 'search' ? parseQuery(view.query).terms.filter((t) => t.kind === 'word' && !t.negate).map((t) => t.value.replace(/\*$/, '')) : [];
 
   return (
@@ -205,7 +219,7 @@ export function NoteList({ view, selected, onSelect, onOpenInNewTab, sort, setSo
             clearMulti();
             onSelect(next);
             const one = ids.length === 1 ? notes.find((x) => x.guid === ids[0]) : null;
-            toast(one ? `'${one.title || '제목 없음'}'을(를) 휴지통으로 옮겼습니다` : `노트 ${ids.length}개를 휴지통으로 옮겼습니다`, {
+            toast(one ? `'${noteTitle(one)}'을(를) 휴지통으로 옮겼습니다` : `노트 ${ids.length}개를 휴지통으로 옮겼습니다`, {
               label: '실행 취소', run: () => { void (async () => { for (const g of ids) await repo.restoreNote(g); onSelect(ids[0]); })(); },
             });
           })();
@@ -272,8 +286,8 @@ export function NoteList({ view, selected, onSelect, onOpenInNewTab, sort, setSo
                 const late = n.attributes.reminderTime != null && n.attributes.reminderTime < Date.now();
                 return (
                   <div key={n.guid} className={`flex items-center gap-2 rounded-md px-2 py-1 ${selected === n.guid ? 'bg-surface' : 'hover:bg-surface/60'}`}>
-                    <input type="checkbox" aria-label={`'${n.title || '제목 없음'}' 리마인더 완료`} onChange={() => safe(() => repo.setNoteReminderDone(n.guid, true))} className="h-3.5 w-3.5 shrink-0" />
-                    <button onClick={() => onSelect(n.guid)} className="min-w-0 flex-1 truncate text-left text-[13px] text-ink">{n.title || '제목 없음'}</button>
+                    <input type="checkbox" aria-label={`'${noteTitle(n)}' 리마인더 완료`} onChange={() => safe(() => repo.setNoteReminderDone(n.guid, true))} className="h-3.5 w-3.5 shrink-0" />
+                    <button onClick={() => onSelect(n.guid)} className="min-w-0 flex-1 truncate text-left text-[13px] text-ink">{noteTitle(n)}</button>
                     {n.attributes.reminderTime != null && <span className={`shrink-0 text-[11px] ${late ? 'text-danger' : 'text-ink-3'}`}>{reminderText(n)}</span>}
                   </div>
                 );
@@ -306,11 +320,11 @@ export function NoteList({ view, selected, onSelect, onOpenInNewTab, sort, setSo
             <span>제목</span><span>{sort === 'created' ? '만든 날짜' : '수정한 날짜'}</span><span>{sort === 'created' ? '수정한 날짜' : '만든 날짜'}</span><span>노트북</span><span>태그</span>
           </div>
         )}
-        {groups.map((g) => (
+        {drawn.map((g) => (
           <Fragment key={g.key}>
             {g.label && (
               <div className={`col-span-2 px-1 text-[12px] font-semibold text-ink-2 ${listMode === 'snippets' || listMode === 'cards' ? 'pt-1' : 'pb-1 pt-3'}`}>
-                {g.key === 'pinned' && <PinMark />} {g.label}{g.key !== 'pinned' && group !== 'none' && <span className="ml-1 font-normal text-ink-3">{g.items.length}</span>}
+                {g.key === 'pinned' && <PinMark />} {g.label}{g.key !== 'pinned' && group !== 'none' && <span className="ml-1 font-normal text-ink-3">{g.count}</span>}
               </div>
             )}
             {g.items.map((n) => {
@@ -339,6 +353,7 @@ export function NoteList({ view, selected, onSelect, onOpenInNewTab, sort, setSo
             })}
           </Fragment>
         ))}
+        {grow.hasMore && <button ref={grow.ref} onClick={grow.more} className="col-span-2 mx-auto my-3 block h-8 shrink-0 rounded-full border border-line px-4 text-[13px] text-ink hover:bg-surface">더 보기 ({grow.left})</button>}
       </div>
     </section>
   );
@@ -553,4 +568,4 @@ function SortViewPanel({ anchor, onClose, sort, setSort, mode, setMode, narrow, 
 }
 
 /** 목록에 보일 제목: 제목 없는 일기는 '날짜 장소' */
-const shownTitle = (n: Note) => n.title || (n.diary ? autoTitle(n.diary) : '제목 없음');
+const shownTitle = noteTitle;

@@ -4,6 +4,7 @@
  * 그룹 머리 '이름 (개수) ⌄'(접기), 작업 줄(보라 빈 원 + 이름 / 회색 마감), 보라 FAB.
  * 캘린더는 따로 '캘린더' 섹션(calendar.tsx).
  */
+import { noteTitle } from '@core/diary';
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, SectionList, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Book, ChevronDown, ChevronUp, FileText, ListChecks, ListFilter, MoreHorizontal, SquareCheck } from 'lucide-react-native';
@@ -52,7 +53,7 @@ export default function TasksTab() {
       const note = x.noteGuid ? get('note', x.noteGuid) : undefined;
       if (group === 'mine') add('mine', '내 작업', x);
       else if (group === 'notebook') { const nb = note ? get('notebook', note.notebookGuid) : undefined; add(nb?.guid ?? '-', nb?.name ?? '노트 없는 작업', x, 'nb'); }
-      else if (group === 'note') add(note?.guid ?? '-', note ? note.title || '제목 없음' : '노트 없는 작업', x, 'note');
+      else if (group === 'note') add(note?.guid ?? '-', note ? noteTitle(note) : '노트 없는 작업', x, 'note');
       else if (group === 'assignee') add(x.assignee?.email ?? '-', x.assignee ? assigneeLabel(x.assignee) : '할당되지 않음', x);
       else { const b = dueBucket(x); add(b, BUCKET_LABEL[b], x); }
     }

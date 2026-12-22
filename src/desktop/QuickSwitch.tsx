@@ -2,6 +2,7 @@
  * 빠른 전환 (Evernote 데스크톱 편집 › 전환… Ctrl+Q): 입력 한 줄만 뜨고, 치는 대로 노트·노트북·태그 이름이 아래에 나온다.
  * 고르면 그 노트를 열거나 그 노트북·태그 목록으로 간다. 검색 창(Ctrl+K)과 달리 이름만 빠르게 찾는다.
  */
+import { noteTitle } from '../core/diary';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -39,8 +40,8 @@ export function QuickSwitch({ onClose, openNote, setView }: { onClose(): void; o
     const nbName = new Map(data.notebooks.map((n) => [n.guid, n.name]));
     const pick = <T,>(list: T[], name: (t: T) => string, updated: (t: T) => number) =>
       list.map((t) => ({ t, s: switchScore(name(t), term) })).filter((x) => x.s >= 0).sort((a, b) => a.s - b.s || updated(b.t) - updated(a.t)).map((x) => x.t);
-    const notes = pick(data.notes, (n) => n.title || '제목 없음', (n) => n.updated).slice(0, 8)
-      .map((n): Row => ({ key: n.guid, icon: <FileText size={15} />, title: n.title || '제목 없음', sub: nbName.get(n.notebookGuid), run: done(() => openNote(n.guid)) }));
+    const notes = pick(data.notes, (n) => noteTitle(n), (n) => n.updated).slice(0, 8)
+      .map((n): Row => ({ key: n.guid, icon: <FileText size={15} />, title: noteTitle(n), sub: nbName.get(n.notebookGuid), run: done(() => openNote(n.guid)) }));
     const nbs = pick(data.notebooks, (n) => n.name, () => 0).slice(0, 4)
       .map((n): Row => ({ key: `nb:${n.guid}`, icon: <BookOpen size={15} />, title: n.name, sub: '노트북', run: done(() => setView({ type: 'notebook', guid: n.guid })) }));
     const tags = pick(data.tags, (t) => t.name, () => 0).slice(0, 4)

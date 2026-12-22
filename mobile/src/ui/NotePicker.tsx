@@ -2,6 +2,7 @@
  * 노트 하나 고르기 (실물 보충 기록 318 '고정된 노트 위젯 → 노트 선택'):
  * 취소 · 선택(고르기 전엔 흐림), 큰 제목 '노트 선택', 강조 테두리 검색칸, 노트북별로 접히는 목록.
  */
+import { noteTitle } from '@core/diary';
 import { useMemo, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Book, Check, ChevronDown, ChevronRight, FileText } from 'lucide-react-native';
@@ -47,7 +48,7 @@ export function NotePicker({ visible, onClose, onPick }: { visible: boolean; onC
                   <Pressable key={n.guid} onPress={() => setSel(n.guid)} accessibilityRole="radio" accessibilityState={{ selected: sel === n.guid }}
                     style={[st.note, sel === n.guid && { backgroundColor: t.pill }]}>
                     <FileText size={18} color={sel === n.guid ? t.accent : t.ink2} />
-                    <Text style={{ flex: 1, color: sel === n.guid ? t.accent : t.ink, fontSize: 15 }} numberOfLines={1}>{n.title || '제목 없음'}</Text>
+                    <Text style={{ flex: 1, color: sel === n.guid ? t.accent : t.ink, fontSize: 15 }} numberOfLines={1}>{noteTitle(n)}</Text>
                     {sel === n.guid ? <Check size={18} color={t.accent} /> : null}
                   </Pressable>
                 )) : null}

@@ -4,6 +4,7 @@
  * 가져올 때는 아래 허용 목록에 있는 요소만 노드로 옮기므로 script·iframe·on* 속성 같은 것은 자연히 버려진다.
  * 브라우저의 DOMParser를 쓴다(테스트는 jsdom).
  */
+import { noteTitle } from './diary';
 import { safeColor, safeFont, safeSize } from './color';
 import { ATTACHMENT_NODE, IMAGE_NODE, cleanFileName, guessMime, isImageMime, md5Bytes } from './files';
 import type { NoteAttributes } from './types';
@@ -711,7 +712,7 @@ export function buildEnex(notes: ExportNote[], now = Date.now()): string {
     put('place-name', a.placeName);
     parts.push(
       '<note>',
-      `<title>${esc(xmlSafe(n.title || '제목 없음'))}</title>`,
+      `<title>${esc(xmlSafe(noteTitle(n)))}</title>`,
       `<created>${formatEnexDate(n.created)}</created>`,
       `<updated>${formatEnexDate(n.updated)}</updated>`,
       ...n.tags.map((t) => `<tag>${esc(xmlSafe(t))}</tag>`),

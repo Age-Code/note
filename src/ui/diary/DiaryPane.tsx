@@ -8,6 +8,7 @@ import { Share2, CalendarDays, ChevronLeft, ChevronRight, Images, List, Map as M
 import { db } from '../../db/db';
 import { createDiary, importJourneyFile } from '../../db/diary';
 import { autoTitle, dayKey, formatDiaryDate, imageHashes, isDiary, throwbacks, weatherLine, type DiaryNote } from '../../core/diary';
+import { useGrowing } from '../useGrowing';
 import { useThumb } from './thumbs';
 import { sweepMissing } from './autofill';
 import { Menu } from '../Menu';
@@ -27,7 +28,7 @@ const MODES: { id: Mode; label: string; icon: ReactNode }[] = [
 const MODE_KEY = 'sn.diary.mode';
 const titleOf = (n: DiaryNote) => n.title || autoTitle(n.diary) || '일기';
 
-export function DiaryPane({ narrow, renderEditor }: { narrow: boolean; renderEditor(guid: string, onClosed: () => void): ReactNode }) {
+export function DiaryPane({ narrow, syncNow, renderEditor }: { narrow: boolean; syncNow?: () => Promise<unknown>; renderEditor(guid: string, onClosed: () => void): ReactNode }) {
   const all = useLiveQuery(async () => (await db.notes.filter((n) => n.active && isDiary(n)).toArray()) as DiaryNote[], []);
   const list = useMemo(() => [...(all ?? [])].sort((a, b) => b.diary.occurredAt - a.diary.occurredAt), [all]);
   const [mode, setModeRaw] = useState<Mode>(() => (localStorage.getItem(MODE_KEY) as Mode) || 'timeline');
@@ -153,7 +154,7 @@ export function DiaryPane({ narrow, renderEditor }: { narrow: boolean; renderEdi
           )}
         </div>
       </section>
-      {sharing && <Suspense fallback={null}><DiaryShareDialog all={list} initial={q.trim() ? shown : []} onClose={() => setSharing(false)} /></Suspense>}
+      {sharing && <Suspense fallback={null}><DiaryShareDialog all={list} initial={q.trim() ? shown : []} syncNow={syncNow} onClose={() => setSharing(false)} /></Suspense>}
       {sel && !narrow && (
         <div className="my-1.5 ml-2 mr-1.5 flex min-w-0 flex-1 overflow-hidden rounded-lg border border-line/70 bg-editor shadow-pop">{renderEditor(sel, close)}</div>
       )}
@@ -188,10 +189,12 @@ function Cover({ note, className, size = 160 }: { note: DiaryNote; className?: s
 const monthLabel = (t: number) => { const d = new Date(t); return `${d.getFullYear()}년 ${d.getMonth() + 1}월`; };
 
 function Timeline({ list, selected, onSelect }: { list: DiaryNote[]; selected: string | null; onSelect(g: string): void }) {
+  // 일기 수백 개의 줄과 사진을 한꺼번에 그리지 않고, 아래로 내려갈 때 이어서 그린다
+  const grow = useGrowing(list.length, 60);
   if (!list.length) return <p className="p-4 text-[13px] text-ink-3">맞는 일기가 없습니다.</p>;
   const out: ReactNode[] = [];
   let month = '';
-  for (const n of list) {
+  for (const n of list.slice(0, grow.limit)) {
     const m = monthLabel(n.diary.occurredAt);
     if (m !== month) { month = m; out.push(<h2 key={`m-${m}`} className="sticky top-0 z-[1] bg-panel/95 px-1 pb-1 pt-3 text-[12.5px] font-semibold text-ink-2">{m}</h2>); }
     const d = new Date(n.diary.occurredAt);
@@ -218,7 +221,12 @@ function Timeline({ list, selected, onSelect }: { list: DiaryNote[]; selected: s
       </button>,
     );
   }
-  return <>{out}</>;
+  return (
+    <>
+      {out}
+      {grow.hasMore && <button ref={grow.ref} onClick={grow.more} className="mx-auto mt-3 block h-8 rounded-full border border-line px-4 text-[13px] text-ink hover:bg-surface">더 보기 ({grow.left})</button>}
+    </>
+  );
 }
 
 function MonthGrid({ list, selected, onSelect }: { list: DiaryNote[]; selected: string | null; onSelect(g: string): void }) {

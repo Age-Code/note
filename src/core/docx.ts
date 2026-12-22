@@ -29,6 +29,9 @@ function runsOf(n: PM | undefined): Run[] {
   return out;
 }
 
+/** 글 줄 사이에 섞인 그림 (목록 항목·인용·표 칸 안의 사진도 빠뜨리지 않게) */
+const imagesIn = (n: PM | undefined): PM[] => (!n ? [] : n.type === IMAGE_NODE ? [n] : (n.content ?? []).flatMap(imagesIn));
+
 const plain = (n: PM): string => (n.type === 'text' ? n.text ?? '' : (n.content ?? []).map(plain).join(''));
 
 /** 노트 문서 → 블록 (그림은 hash만, 내용은 부르는 쪽이 채운다) */
@@ -47,7 +50,12 @@ export function docBlocks(doc: unknown): DocxBlock[] {
         out.push({ kind: (n.attrs?.level ?? 1) <= 1 ? 'h1' : (n.attrs?.level === 2 ? 'h2' : 'h3'), runs: runsOf(n) });
         return;
       case 'blockquote': case 'callout':
-        for (const c of n.content ?? []) out.push({ kind: 'quote', runs: runsOf(c.type === 'paragraph' ? c : { content: [c] }) });
+        for (const c of n.content ?? []) {
+          const runs = runsOf(c.type === 'paragraph' ? c : { content: [c] });
+          const imgs = imagesIn(c);
+          if (runs.length || !imgs.length) out.push({ kind: 'quote', runs });
+          imgs.forEach((i) => block(i));
+        }
         return;
       case 'codeBlock':
         out.push({ kind: 'code', runs: [{ text: plain(n) }] });
@@ -58,15 +66,24 @@ export function docBlocks(doc: unknown): DocxBlock[] {
           const mark = n.type === 'orderedList' ? `${i++}.` : n.type === 'taskList' ? (item.attrs?.checked ? '☑' : '☐') : '•';
           const [first, ...rest] = item.content ?? [];
           out.push({ kind: 'item', level, mark, runs: first ? runsOf(first) : [] });
+          imagesIn(first).forEach((i) => block(i));
           for (const r of rest) {
             if (r.type === 'bulletList' || r.type === 'orderedList' || r.type === 'taskList') block(r, level + 1);
-            else out.push({ kind: 'item', level: level + 1, mark: '', runs: runsOf(r) });
+            else {
+              const runs = runsOf(r);
+              const imgs = imagesIn(r);
+              if (runs.length || !imgs.length) out.push({ kind: 'item', level: level + 1, mark: '', runs });
+              imgs.forEach((i) => block(i));
+            }
           }
         }
         return;
       }
       case 'table':
-        for (const row of n.content ?? []) out.push({ kind: 'p', runs: [{ text: (row.content ?? []).map((cell) => plain(cell).trim()).join(' | ') }] });
+        for (const row of n.content ?? []) {
+          out.push({ kind: 'p', runs: [{ text: (row.content ?? []).map((cell) => plain(cell).trim()).join(' | ') }] });
+          imagesIn(row).forEach((i) => block(i));
+        }
         return;
       case 'horizontalRule':
         out.push({ kind: 'rule' });
@@ -80,6 +97,7 @@ export function docBlocks(doc: unknown): DocxBlock[] {
       default: {
         const t = plain(n).trim();
         if (t) out.push({ kind: 'p', runs: [{ text: t }] });
+        imagesIn(n).forEach((i) => block(i));
       }
     }
   };
@@ -92,10 +110,13 @@ export function docBlocks(doc: unknown): DocxBlock[] {
 const xml = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
   // XML에 넣을 수 없는 제어 문자는 뺀다
   // eslint-disable-next-line no-control-regex
-  .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '');
+  .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '')
+  // 짝이 없는 서로게이트(잘린 이모지)도 XML에 넣을 수 없다
+  .replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '');
 
-function runXml(r: Run, extra = ''): string {
-  const pr = `${r.bold ? '<w:b/>' : ''}${r.italic ? '<w:i/>' : ''}${r.underline ? '<w:u w:val="single"/>' : ''}${r.strike ? '<w:strike/>' : ''}${extra}`;
+function runXml(r: Run): string {
+  // 순서는 OOXML이 정한 대로 (b, i, strike, u). 어기면 Word가 '읽을 수 없는 내용'이라며 복구를 묻는다
+  const pr = `${r.bold ? '<w:b/>' : ''}${r.italic ? '<w:i/>' : ''}${r.strike ? '<w:strike/>' : ''}${r.underline ? '<w:u w:val="single"/>' : ''}`;
   return r.text.split('\n').map((t, i) => `<w:r>${pr ? `<w:rPr>${pr}</w:rPr>` : ''}${i ? '<w:br/>' : ''}<w:t xml:space="preserve">${xml(t)}</w:t></w:r>`).join('');
 }
 
@@ -142,7 +163,7 @@ export function buildDocx(title: string, blocks: DocxBlock[]): Uint8Array {
     + style('Heading2', 'heading 2', '<w:keepNext/><w:spacing w:before="240" w:after="60"/><w:outlineLvl w:val="1"/>', '<w:b/><w:sz w:val="26"/>')
     + style('Heading3', 'heading 3', '<w:keepNext/><w:spacing w:before="200" w:after="40"/><w:outlineLvl w:val="2"/>', '<w:b/><w:sz w:val="23"/>')
     + style('Meta', 'Meta', '<w:spacing w:after="160"/>', '<w:color w:val="777777"/><w:sz w:val="18"/>')
-    + style('Quote', 'Quote', '<w:ind w:left="400"/><w:pBdr><w:left w:val="single" w:sz="12" w:space="8" w:color="DDDDDD"/></w:pBdr>', '<w:color w:val="555555"/>')
+    + style('Quote', 'Quote', '<w:pBdr><w:left w:val="single" w:sz="12" w:space="8" w:color="DDDDDD"/></w:pBdr><w:ind w:left="400"/>', '<w:color w:val="555555"/>')
     + style('Code', 'Code', '<w:shd w:val="clear" w:color="auto" w:fill="F3F3F3"/>', '<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/><w:sz w:val="19"/>')
     + '</w:styles>';
   const rels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>

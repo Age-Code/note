@@ -32,6 +32,8 @@ export interface JourneySink {
   /** 이름으로 태그 찾기 (없으면 만들기) */
   tag(name: string): Promise<Guid> | Guid;
   createNote(notebookGuid: Guid, init: Partial<Note>): Promise<unknown> | unknown;
+  /** 여러 개를 한 번에 저장 (화면이 하나마다 다시 그리지 않게) */
+  batch?(fn: () => Promise<void>): Promise<void>;
 }
 
 export class JourneyError extends Error {}
@@ -39,7 +41,8 @@ export class JourneyError extends Error {}
 /** ZIP을 흘려 읽으며, 고른 파일만 통째로 받는다 (사진은 한 장씩만 메모리에) */
 async function scanZip(chunks: Chunks, want: (name: string) => boolean, onFile: (name: string, data: Uint8Array) => Promise<void>): Promise<string[]> {
   const names: string[] = [];
-  const pending: Promise<void>[] = [];
+  // 다 받아서 저장 중인 것만 센다. 아직 덜 받은 파일을 기다리면, 그 파일은 다음 조각을 넣어야 끝나므로 영원히 멈춘다
+  const saving = new Set<Promise<void>>();
   let failure: unknown = null;
   // ZIP 읽기는 가져올 때만 받는다
   const { Unzip, UnzipInflate } = await import('fflate');
@@ -48,17 +51,18 @@ async function scanZip(chunks: Chunks, want: (name: string) => boolean, onFile: 
     if (f.name.endsWith('/') || !want(f.name)) return;
     const parts: Uint8Array[] = [];
     let size = 0;
-    let done!: () => void;
-    pending.push(new Promise<void>((r) => (done = r)));
     f.ondata = (err, chunk, final) => {
-      if (err) { failure = err; done(); return; }
+      if (err) { failure = err; return; }
       size += chunk.length;
       if (size <= LIMITS.RESOURCE_SIZE_MAX + 1024 * 1024) parts.push(chunk);
       if (!final) return;
       const all = new Uint8Array(parts.reduce((s, p) => s + p.length, 0));
       let at = 0;
       for (const p of parts) { all.set(p, at); at += p.length; }
-      onFile(f.name, size > all.length ? new Uint8Array() : all).then(done, (e) => { failure = e; done(); });
+      const job: Promise<void> = onFile(f.name, size > all.length ? new Uint8Array() : all)
+        .catch((e) => { failure ??= e; })
+        .finally(() => saving.delete(job));
+      saving.add(job);
     };
     f.start();
   });
@@ -68,10 +72,11 @@ async function scanZip(chunks: Chunks, want: (name: string) => boolean, onFile: 
     if (prev) uz.push(prev, false);
     prev = c;
     // 너무 많이 쌓이지 않게 저장이 따라오길 기다린다
-    if (pending.length > 4) { await Promise.all(pending); pending.length = 0; }
+    if (saving.size > 4) await Promise.all(saving);
+    if (failure) break;
   }
-  uz.push(prev ?? new Uint8Array(), true);
-  await Promise.all(pending);
+  if (!failure) uz.push(prev ?? new Uint8Array(), true);
+  await Promise.all(saving);
   if (failure) throw failure instanceof Error ? failure : new Error('ZIP 파일을 읽지 못했습니다.');
   return names;
 }
@@ -103,7 +108,8 @@ export async function importJourney(chunks: Chunks, sink: JourneySink, onProgres
   if (!entries.length) throw new JourneyError('Journey 항목을 찾지 못했습니다. Journey 앱의 "ZIP으로 내보내기" 파일인지 확인하세요.');
 
   const existing = await sink.existingKeys();
-  const todo = entries.filter((e) => !existing.has(e.key));
+  const seenKeys = new Set(existing); // ZIP 안에 같은 항목이 두 번 들어 있어도 한 번만
+  const todo = entries.filter((e) => !seenKeys.has(e.key) && seenKeys.add(e.key));
   const out: JourneyImportResult = { entries: 0, photos: 0, skippedDuplicates: entries.length - todo.length, missingPhotos: 0, skippedFiles: 0 };
   if (!todo.length) return out;
 
@@ -137,8 +143,7 @@ export async function importJourney(chunks: Chunks, sink: JourneySink, onProgres
     if (!tagGuid.has(key)) tagGuid.set(key, await sink.tag(n));
     return tagGuid.get(key)!;
   };
-  for (const [i, e] of todo.entries()) {
-    if (i % 25 === 0) onProgress?.(`일기 ${i + 1}/${todo.length} 만드는 중…`);
+  const one = async (e: JourneyEntry) => {
     const photoNodes: PMNode[] = [];
     const photos: Record<string, PhotoMeta> = {};
     for (const p of e.photos) {
@@ -159,7 +164,13 @@ export async function importJourney(chunks: Chunks, sink: JourneySink, onProgres
     }
     const body = e.doc.content ?? [];
     const content: PMNode = { type: 'doc', content: [...body, ...photoNodes, { type: 'paragraph' }] };
-    const tagGuids = [...new Set((await Promise.all(e.tags.map(tagFor))).filter((g): g is Guid => !!g))].slice(0, LIMITS.NOTE_TAGS_MAX);
+    // 태그는 하나씩: 같은 이름이 대소문자만 달리 두 번 있으면 동시에 만들다 겹친다
+    const tagGuids: Guid[] = [];
+    for (const t of e.tags) {
+      const g = await tagFor(t);
+      if (g && !tagGuids.includes(g)) tagGuids.push(g);
+    }
+    tagGuids.splice(LIMITS.NOTE_TAGS_MAX);
     await sink.createNote(nb, {
       title: e.title,
       content,
@@ -170,6 +181,12 @@ export async function importJourney(chunks: Chunks, sink: JourneySink, onProgres
       updated: e.updated,
     });
     out.entries++;
+  };
+  for (let i = 0; i < todo.length; i += 25) {
+    onProgress?.(`일기 ${i + 1}/${todo.length} 만드는 중…`);
+    const part = async () => { for (const e of todo.slice(i, i + 25)) await one(e); };
+    if (sink.batch) await sink.batch(part);
+    else await part();
   }
   return out;
 }

@@ -76,6 +76,11 @@ export interface SyncStore {
   setKindsVersion?(v: number): Promise<void>;
   /** 받기를 마친 뒤, 올리기 전에 로컬을 정리할 기회 (예: 기본 노트북이 둘이 된 경우 합치기) */
   afterReceive?(): Promise<void>;
+  /**
+   * 받은 묶음 하나를 한 번에 쓴다 (트랜잭션 하나). 한 개씩 쓰면 그때마다 화면이 노트 전체를 다시 읽어,
+   * 노트가 많은 계정을 새 기기에서 받을 때 시간이 노트 수의 제곱으로 늘어난다. fn 안에서는 서버에 요청하지 않는다.
+   */
+  batch?(fn: () => Promise<void>): Promise<void>;
 }
 
 export interface SyncReport {
@@ -114,21 +119,27 @@ export async function runSync(store: SyncStore, server: SyncServer, maxEntries =
   // 1) 받기
   while (afterUSN < state.updateCount) {
     const chunk = await server.getSyncChunk(afterUSN, maxEntries);
-    for (const { kind, entity } of chunk.items) {
-      const local = await store.get(kind, entity.guid);
-      // 전체 동기화에서 이미 아는 판을 다시 받은 경우: 아직 안 올린 로컬 수정을 덮지 않는다
-      if (local && local.dirty && local.usn === entity.usn) continue;
-      if (local && local.dirty && local.usn !== entity.usn) {
-        if (kind === 'note') {
-          await store.addLocal('note', conflictCopy(local as Note, state.currentTime));
-          report.conflicts++;
+    const apply = async () => {
+      for (const { kind, entity } of chunk.items) {
+        const local = await store.get(kind, entity.guid);
+        // 전체 동기화에서 이미 아는 판을 다시 받은 경우: 아직 안 올린 로컬 수정을 덮지 않는다
+        if (local && local.dirty && local.usn === entity.usn) continue;
+        if (local && local.dirty && local.usn !== entity.usn) {
+          if (kind === 'note' && !sameToReader(local as Note, entity as Note)) {
+            await store.addLocal('note', conflictCopy(local as Note, state.currentTime));
+            report.conflicts++;
+          }
+          // 노트 외에는 서버본이 이긴다(이름 변경 등 가벼운 변경).
         }
-        // 노트 외에는 서버본이 이긴다(이름 변경 등 가벼운 변경).
+        const kept = kind === 'note' && local?.dirty ? keepAutofill(local as Note, entity as Note) : null;
+        if (kept) await store.addLocal('note', kept);
+        else await store.putClean(kind, entity);
+        report.received++;
       }
-      await store.putClean(kind, entity);
-      report.received++;
-    }
-    for (const e of chunk.expunged) await store.remove(e.kind, e.guid);
+      for (const e of chunk.expunged) await store.remove(e.kind, e.guid);
+    };
+    if (store.batch) await store.batch(apply);
+    else await apply();
     if (chunk.chunkHighUSN <= afterUSN) break; // 안전장치
     afterUSN = chunk.chunkHighUSN;
   }
@@ -151,7 +162,7 @@ export async function runSync(store: SyncStore, server: SyncServer, maxEntries =
       lastUsn = Math.max(lastUsn, res.usn);
       report.sent++;
     } else {
-      if (kind === 'note') {
+      if (kind === 'note' && !sameToReader(entity as Note, res.server as Note)) {
         const copy = conflictCopy(entity as Note, Date.now());
         await store.addLocal('note', copy);
         const up = await server.upload('note', { ...copy, dirty: false }, 0);
@@ -161,7 +172,9 @@ export async function runSync(store: SyncStore, server: SyncServer, maxEntries =
         }
         report.conflicts++;
       }
-      await store.putClean(kind, res.server);
+      const kept = kind === 'note' ? keepAutofill(entity as Note, res.server as Note) : null;
+      if (kept) await store.addLocal('note', kept); // 다음 동기화 때 올라간다
+      else await store.putClean(kind, res.server);
       lastUsn = Math.max(lastUsn, res.server.usn);
     }
   }
@@ -223,6 +236,32 @@ export class MemorySyncServer implements SyncServer {
 export function sameContent(a: AnyEntity, b: AnyEntity): boolean {
   const strip = ({ usn: _u, dirty: _d, ...rest }: AnyEntity) => rest;
   return stableJson(strip(a)) === stableJson(strip(b));
+}
+/**
+ * 읽는 사람에게 같은 노트인가. 두 기기가 같은 일기를 함께 열면 둘 다 사진 촬영 정보·장소 이름·날씨를 저절로 채워 올리는데,
+ * 이런 저절로 채운 칸만 다르면 충돌 사본을 만들지 않는다 (서버본을 쓴다).
+ */
+export function sameToReader(a: Note, b: Note): boolean {
+  const place = !!a.diary?.placeName && !!b.diary?.placeName; // 한쪽만 채운 것은 같다고 본다. 서로 다르게 적었으면 다르다
+  const seen = (n: Note) => ({
+    title: n.title, content: n.content, notebook: n.notebookGuid, tags: [...n.tagGuids].sort(), active: n.active,
+    attributes: { ...n.attributes, placeName: undefined, latitude: undefined, longitude: undefined },
+    diary: n.diary && { ...n.diary, photos: undefined, seen: undefined, placeName: place ? n.diary.placeName : undefined, weather: n.diary.weather?.source === 'open-meteo' ? undefined : n.diary.weather },
+  });
+  return stableJson(seen(a)) === stableJson(seen(b));
+}
+/** 읽는 사람에게 같은 일기인데 서버본에 없는 칸(장소 이름·날씨·사진 정보)이 이 기기에만 있으면 보탠 판. 보탤 것이 없으면 null */
+function keepAutofill(local: Note, server: Note): Note | null {
+  const l = local.diary;
+  const s = server.diary;
+  if (!l || !s || !sameToReader(local, server)) return null;
+  const diary = { ...s };
+  if (!s.placeName && l.placeName) diary.placeName = l.placeName;
+  if (s.weather === undefined && l.weather) diary.weather = l.weather;
+  if (l.photos) diary.photos = { ...l.photos, ...s.photos };
+  if (l.seen) diary.seen = [...new Set([...(s.seen ?? []), ...l.seen])];
+  if (stableJson(diary) === stableJson(s)) return null;
+  return { ...server, diary, attributes: { ...server.attributes, placeName: diary.placeName }, dirty: true };
 }
 function stableJson(v: unknown): string {
   return JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([p], [q]) => (p < q ? -1 : p > q ? 1 : 0))) : x));

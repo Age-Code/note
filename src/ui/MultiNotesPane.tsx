@@ -2,6 +2,7 @@
  * 노트 여러 개를 골랐을 때 편집기 자리에 보이는 칸 (Evernote: Ctrl/⌘·Shift+클릭으로 여러 노트를 고르면
  * 노트 묶음 그림과 'N개 선택됨', 그리고 한꺼번에 할 동작 — 합치기·이동·태그·바로가기·내보내기·휴지통).
  */
+import { noteTitle } from '../core/diary';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { ArrowDown, ArrowUp, Combine, FileDown, FolderInput, Star, Tag as TagIcon, Trash2, X } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -50,7 +51,7 @@ export function MultiNotesPane({ guids, onOpen }: { guids: string[]; onOpen(guid
           return (
             <div key={x.guid} className="absolute inset-x-0 top-0 h-[132px] rounded-xl bg-editor p-4 shadow-pop ring-1 ring-line"
               style={{ transform: `translate(${k * 10}px, ${k * 9}px) rotate(${k * 2.5}deg)`, opacity: 1 - k * 0.18 }}>
-              <div className="truncate text-[13px] font-semibold text-ink">{x.title || '제목 없음'}</div>
+              <div className="truncate text-[13px] font-semibold text-ink">{noteTitle(x)}</div>
               <div className="sn-ko mt-1.5 line-clamp-3 text-[12px] leading-[18px] text-ink-2">{x.contentText.slice(0, 160)}</div>
             </div>
           );
@@ -130,7 +131,7 @@ function MergeDialog({ notes, onClose, onDone }: { notes: Note[]; onClose(): voi
           {order.map((g, i) => (
             <li key={g} className="flex h-10 items-center gap-2 border-b border-line/60 px-3 last:border-0">
               <span className="w-5 text-[12px] text-ink-3">{i + 1}</span>
-              <span className="min-w-0 flex-1 truncate text-[14px] text-ink">{byId.get(g)?.title || '제목 없음'}</span>
+              <span className="min-w-0 flex-1 truncate text-[14px] text-ink">{noteTitle(byId.get(g) ?? { title: '' })}</span>
               <button aria-label={`${i + 1}번 위로`} disabled={i === 0} onClick={() => moveBy(i, -1)} className="rounded p-1 text-ink-2 hover:bg-surface disabled:opacity-30"><ArrowUp size={14} /></button>
               <button aria-label={`${i + 1}번 아래로`} disabled={i === order.length - 1} onClick={() => moveBy(i, 1)} className="rounded p-1 text-ink-2 hover:bg-surface disabled:opacity-30"><ArrowDown size={14} /></button>
             </li>

@@ -149,4 +149,52 @@ describe('USN 동기화', () => {
     await runSync(c, server);
     expect(((await c.get('note', 'n1')) as Note).title).toBe('고침');
   });
+
+  it('받은 묶음은 한 번에 쓴다 (묶음 안에서 서버에 묻지 않는다)', async () => {
+    const server = new MemorySyncServer();
+    const a = new MemorySyncStore();
+    await a.addLocal('notebook', nb('nb1'));
+    for (let i = 0; i < 24; i++) await a.addLocal('note', note(`n${i}`, `노트 ${i}`));
+    await runSync(a, server);
+    const b = new MemorySyncStore() as MemorySyncStore & { batch(fn: () => Promise<void>): Promise<void> };
+    let inside = false;
+    let batches = 0;
+    b.batch = async (fn) => { inside = true; batches++; await fn(); inside = false; };
+    const chunk = server.getSyncChunk.bind(server);
+    server.getSyncChunk = (...x) => { expect(inside).toBe(false); return chunk(...x); };
+    const r = await runSync(b, server, 10);
+    expect(r.received).toBe(25);
+    expect(batches).toBe(3);
+    expect(b.all('note')).toHaveLength(24);
+  });
+
+  it('저절로 채운 칸(사진 정보·장소·날씨)만 다른 일기는 충돌 사본을 만들지 않는다', async () => {
+    const server = new MemorySyncServer();
+    const a = new MemorySyncStore();
+    const b = new MemorySyncStore();
+    await a.addLocal('notebook', nb('nb1'));
+    await a.addLocal('note', { ...note('n1', '여행'), diary: { occurredAt: 1000, lat: 36, lng: 129 } });
+    await runSync(a, server);
+    await runSync(b, server);
+    const auto = { occurredAt: 1000, lat: 36, lng: 129, placeName: '포항', seen: ['x'] };
+    a.edit('note', 'n1', { diary: { ...auto, weather: { code: 0, tempC: 3, source: 'open-meteo' } } });
+    b.edit('note', 'n1', { diary: { ...auto, placeName: undefined } });
+    await runSync(a, server);
+    expect((await runSync(b, server)).conflicts).toBe(0);
+    expect(b.all('note')).toHaveLength(1);
+    expect(((await b.get('note', 'n1')) as Note).diary!.placeName).toBe('포항');
+    // 한 기기에만 있는 칸은 잃지 않고 보탠다 (손으로 적은 장소일 수도 있다)
+    a.edit('note', 'n1', { diary: { ...auto, placeName: undefined, seen: ['x', 'y'] } });
+    b.edit('note', 'n1', { diary: { ...auto, placeName: '우리 집' } });
+    await runSync(a, server);
+    expect((await runSync(b, server)).conflicts).toBe(0);
+    await runSync(b, server);
+    await runSync(a, server);
+    expect(((await a.get('note', 'n1')) as Note).diary).toMatchObject({ placeName: '우리 집', seen: ['x', 'y'] });
+    // 서로 다르게 직접 적은 것은 지금처럼 사본으로 남긴다
+    a.edit('note', 'n1', { diary: { ...auto, placeName: '포항 앞바다' } });
+    b.edit('note', 'n1', { diary: { ...auto, placeName: '영일대' } });
+    await runSync(a, server);
+    expect((await runSync(b, server)).conflicts).toBe(1);
+  });
 });

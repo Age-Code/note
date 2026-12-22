@@ -6,7 +6,7 @@ import { safeDoc } from '../../core/safeDoc';
 import { useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { EditorContent, useEditor, type Editor as TEditor } from '@tiptap/react';
-import { Bold, CheckSquare, FilePlus2, Heading, Italic, LayoutTemplate, List, ListOrdered, Paperclip, Quote, Redo2, Table as TableIcon, Undo2 } from 'lucide-react';
+import { ChevronLeft, Bold, CheckSquare, FilePlus2, Heading, Italic, LayoutTemplate, List, ListOrdered, Paperclip, Quote, Redo2, Table as TableIcon, Undo2 } from 'lucide-react';
 import { db } from '../../db/db';
 import { repo } from '../../db/repo';
 import type { NoteTemplate } from '../../core/types';
@@ -22,6 +22,8 @@ import { TemplatePreview, useTemplateItems } from './TemplatePicker';
 export function TemplatesPane({ onUse }: { onUse(id: string): void }) {
   const items = useTemplateItems();
   const [sel, setSel] = useState<string | null>(() => localStorage.getItem('sn.templates.sel'));
+  // 좁은 화면은 목록과 내용을 하나씩만 보인다
+  const [detail, setDetail] = useState(false);
   const safe = useSafe();
   const picked = items.find((i) => i.id === sel) ?? items[0];
   useEffect(() => { if (picked) localStorage.setItem('sn.templates.sel', picked.id); }, [picked?.id]);
@@ -30,13 +32,13 @@ export function TemplatesPane({ onUse }: { onUse(id: string): void }) {
 
   const create = async () => {
     const t = await safe(() => repo.createTemplate());
-    if (t) setSel(t.guid);
+    if (t) { setSel(t.guid); setDetail(true); }
   };
 
   return (
     <>
       {/* Evernote 템플릿 화면: 노트 목록처럼 바탕 위 목록 칸(제목·개수 · 아이콘 줄) + 오른쪽 편집기 판 */}
-      <section className="ml-2 flex w-[348px] shrink-0 flex-col max-md:w-[240px]">
+      <section className={`ml-2 flex w-[348px] shrink-0 flex-col max-md:ml-0 max-md:w-full ${detail ? 'max-md:hidden' : ''}`}>
         <div className="flex items-baseline gap-2 px-4 pt-4">
           <h1 className="text-[22px] font-semibold leading-7 text-ink">템플릿</h1>
           <span className="text-[13px] text-ink-3">{items.length}</span>
@@ -50,7 +52,7 @@ export function TemplatesPane({ onUse }: { onUse(id: string): void }) {
             <div key={g}>
               <div className="px-2 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-wide text-ink-3">{g}</div>
               {items.filter((i) => i.group === g).map((i) => (
-                <button key={i.id} onClick={() => setSel(i.id)} className={`block w-full rounded-lg px-3 py-2 text-left ${picked?.id === i.id ? 'bg-surface' : 'hover:bg-surface/60'}`}>
+                <button key={i.id} onClick={() => { setSel(i.id); setDetail(true); }} className={`block w-full rounded-lg px-3 py-2 text-left ${picked?.id === i.id ? 'bg-surface' : 'hover:bg-surface/60'}`}>
                   <div className="truncate text-[14px] font-medium text-ink">{i.name}</div>
                   <div className="truncate text-[12px] text-ink-3">{i.description || '내용 없음'}</div>
                 </button>
@@ -64,7 +66,8 @@ export function TemplatesPane({ onUse }: { onUse(id: string): void }) {
           )}
         </div>
       </section>
-      <div className="my-1.5 ml-2 mr-1.5 flex min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-line/70 bg-editor shadow-pop">
+      <div className={`my-1.5 ml-2 mr-1.5 flex min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-line/70 bg-editor shadow-pop ${detail ? '' : 'max-md:hidden'}`}>
+        <button onClick={() => setDetail(false)} className="flex h-10 shrink-0 items-center gap-1 border-b border-line px-3 text-left text-[13.5px] text-ink-2 md:hidden"><ChevronLeft size={16} /> 템플릿</button>
         {!picked ? null : isBuiltin(picked.id) ? (
           <>
             <header className="flex h-[62px] shrink-0 items-center gap-2 px-4">
@@ -73,14 +76,14 @@ export function TemplatesPane({ onUse }: { onUse(id: string): void }) {
             </header>
             {/* Evernote 템플릿 띠: 노란 바탕 · 안내 · [템플릿 사용] */}
             <div className="flex h-12 shrink-0 items-center gap-2 bg-[#775700] px-3 text-[14px] font-semibold text-[#ffe499]">
-              <span className="min-w-0 flex-1 truncate">‘{picked.name}’ 기본 템플릿을 보는 중</span>
+              <span className="min-w-0 flex-1 truncate"><span className="max-md:hidden">‘{picked.name}’ 기본 템플릿을 보는 중</span></span>
               <button onClick={async () => { const t = await safe(() => repo.copyBuiltinTemplate(picked.id)); if (t) setSel(t.guid); }} className="h-[30px] shrink-0 rounded-lg border border-[#bb8600] px-3 text-[12px] font-semibold text-[#ffe499] hover:bg-black/10">복사해서 고치기</button>
               <button onClick={() => onUse(picked.id)} className="h-[30px] shrink-0 rounded-lg border border-[#bb8600] px-3 text-[12px] font-semibold text-[#ffe499] hover:bg-black/10">이 템플릿 사용</button>
             </div>
             <TemplatePreview key={picked.id} title={picked.title} content={picked.content} />
           </>
         ) : (
-          <TemplateEditorLoader key={picked.id} guid={picked.id} onUse={onUse} onDeleted={() => setSel(null)} />
+          <TemplateEditorLoader key={picked.id} guid={picked.id} onUse={onUse} onDeleted={() => { setSel(null); setDetail(false); }} />
         )}
       </div>
     </>

@@ -2,6 +2,7 @@
  * 작업·일정 창을 어디서든 열 수 있게 하는 컨텍스트 (작업 화면, 캘린더, 노트, 알림 클릭).
  * 작업·일정 편집은 모달 하나로 한다: 고친 내용은 '저장'을 눌러야 들어간다(빈 작업이 남지 않도록).
  */
+import { noteTitle as titleOf } from '../../core/diary';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { parseAssignee } from '../../core/assign';
 import { personLabel } from '../../core/comments';
@@ -233,7 +234,7 @@ function NotePicker({ value, onChange, overlay }: { value: string | null; onChan
   return (
     <select aria-label="노트" className={overlay ? 'absolute inset-0 cursor-pointer opacity-0' : `${inputCls} min-w-0 max-w-[260px] flex-1`} value={value ?? ''} onChange={(e) => onChange(e.target.value || null)}>
       <option value="">노트 없음</option>
-      {notes.slice(0, 500).map((n) => <option key={n.guid} value={n.guid}>{n.title || '제목 없음'}</option>)}
+      {notes.slice(0, 500).map((n) => <option key={n.guid} value={n.guid}>{titleOf(n)}</option>)}
     </select>
   );
 }
@@ -285,7 +286,7 @@ function TaskForm({ initial, isNew, onClose, openNote, assign }: { initial: Task
   };
   const today = startOfDay(Date.now());
 
-  const noteTitle = useLiveQuery(async () => (t.noteGuid ? (await db.notes.get(t.noteGuid))?.title || '제목 없음' : null), [t.noteGuid]);
+  const noteTitle = useLiveQuery(async () => (t.noteGuid ? titleOf((await db.notes.get(t.noteGuid)) ?? { title: '' }) : null), [t.noteGuid]);
 
   return (
     <Shell

@@ -4,6 +4,8 @@
  * 고치는 중이 아니면, 서버가 바뀌었다고 알려 올 때(실시간) 또는 1분마다 서버본을 다시 읽는다.
  */
 import { safeDoc } from '../core/safeDoc';
+import { isRealEdit } from '../core/realEdit';
+import { TitleArea } from './TitleArea';
 import { keyLabel } from '../desktop/platform';
 import { useEditor, EditorContent } from '@tiptap/react';
 import { BubbleMenu } from '@tiptap/react/menus';
@@ -67,6 +69,8 @@ export function RemoteNoteEditor({
   const cmLive = useRef(cm.onLive);
   cmLive.current = cm.onLive;
 
+  // 편집기가 지금 보여 주는 저장본. 진짜로 고치면 null. 편집기가 모양만 다듬은 것과 저장본의 차이로 본문을 다시 넣으면 커서가 튄다
+  const shown = useRef<string | null>(JSON.stringify(note.content));
   const editor = useEditor({
     extensions: noteExtensions(editable ? '내용을 입력하세요. @ 로 사람 언급' : '', { source, onError: onFileError }, where ? {
       // 공유받은 노트: 같은 노트를 볼 수 있는 사람을 @로 언급 (노트 링크는 주인의 노트라 열 수 없어 칩만 보인다)
@@ -79,7 +83,7 @@ export function RemoteNoteEditor({
     editable,
     shouldRerenderOnTransaction: true,
     editorProps: { attributes: { class: 'sn-prose', 'aria-label': '노트 본문' } },
-    onUpdate: ({ editor: ed }) => schedule({ content: ed.getJSON() }),
+    onUpdate: ({ editor: ed, transaction }) => { if (isRealEdit(transaction)) { shown.current = null; schedule({ content: ed.getJSON() }); } },
   });
 
   // 같은 노트를 연 사람들의 커서 이름표 (로그인해서 공유받은 노트만)
@@ -102,7 +106,11 @@ export function RemoteNoteEditor({
     usn.current = n.usn;
     setNote(n);
     setTitle(n.title);
-    if (editor && JSON.stringify(editor.getJSON()) !== JSON.stringify(n.content)) editor.commands.setContent(safeDoc(n.content) as object, { emitUpdate: false });
+    const saved = JSON.stringify(n.content);
+    if (editor && shown.current !== saved) {
+      if (JSON.stringify(editor.getJSON()) !== saved) editor.commands.setContent(safeDoc(n.content) as object, { emitUpdate: false });
+      shown.current = saved;
+    }
   };
 
   const flush = async () => {
@@ -125,6 +133,7 @@ export function RemoteNoteEditor({
           label: '내 변경 다시 적용',
           run: () => {
             if (change.title !== undefined) setTitle(change.title);
+            shown.current = null;
             if (change.content !== undefined) edRef.current?.commands.setContent(safeDoc(change.content) as object, { emitUpdate: false });
             schedule(change);
           },
@@ -221,12 +230,10 @@ export function RemoteNoteEditor({
             <span className="min-w-0 flex-1">{relTime(note.updated)} 수정{note.lastEditedBy ? ` · ${note.lastEditedBy}` : ''}</span>
             <PeerAvatars peers={peers} />
           </div>
-          <textarea
+          <TitleArea
             value={title}
             readOnly={!editable}
-            rows={1}
             placeholder={diary ? autoTitle(diary) : '제목'}
-            aria-label="노트 제목"
             onChange={(e) => {
               const v = e.target.value.replace(/\n/g, '');
               setTitle(v);
@@ -239,7 +246,6 @@ export function RemoteNoteEditor({
                 editor?.commands.setTextSelection(1);
               }
             }}
-            className="mb-2 w-full resize-none bg-transparent py-2 text-[30px] font-semibold leading-10 text-ink outline-none placeholder:text-ink-3"
           />
           {diary && <DiaryLine d={diary} className="-mt-1 mb-4" />}
           <EditorContent editor={editor} />
@@ -298,6 +304,7 @@ export function RemoteNoteEditor({
           onClose={() => setShowHistory(false)}
           onRestore={(v) => {
             setTitle(v.title);
+            shown.current = null;
             edRef.current?.commands.setContent(safeDoc(v.content ?? { type: 'doc', content: [] }) as object, { emitUpdate: false });
             schedule({ title: v.title, content: v.content });
           }}

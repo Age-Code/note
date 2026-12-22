@@ -4,6 +4,7 @@
  * 위젯 종류·순서는 사용자 지정 화면(/widgets-edit)에서 고른다. 기본 = 노트 · 스크래치 패드 · 최근 캡처한 항목.
  * 맨 아래 '위젯 사용자 지정' 링크.
  */
+import { noteTitle } from '@core/diary';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
@@ -136,9 +137,9 @@ function NoteCard({ note }: { note: Note }) {
   const thumb = thumbOf(note);
   const text = note.contentText.replace(/\s+/g, ' ').trim();
   return (
-    <Pressable onPress={() => openNote(note.guid)} accessibilityRole="button" accessibilityLabel={note.title || '제목 없음'}
+    <Pressable onPress={() => openNote(note.guid)} accessibilityRole="button" accessibilityLabel={noteTitle(note)}
       style={({ pressed }) => [st.card, { backgroundColor: pressed ? t.surface : t.tile }]}>
-      <Text style={{ color: t.ink, fontWeight: '700', fontSize: 15 }} numberOfLines={2}>{note.title || '제목 없음'}</Text>
+      <Text style={{ color: t.ink, fontWeight: '700', fontSize: 15 }} numberOfLines={2}>{noteTitle(note)}</Text>
       {thumb ? <Image source={{ uri: thumb }} style={st.thumb} /> : <Text style={{ color: t.ink2, fontSize: 13, marginTop: 6, flex: 1, lineHeight: 19 }} numberOfLines={5}>{text}</Text>}
       <Text style={{ color: t.ink3, fontSize: 12, marginTop: 6 }}>{relDate(note.updated)}</Text>
     </Pressable>
@@ -212,7 +213,7 @@ function PinnedWidget({ w, onPick }: { w: Widget; onPick(): void }) {
   if (!n?.active) return <WEmpty icon={<Pin size={34} color={t.ink2} />} text="자주 사용하는 노트를 고정해 간편하게 이용하세요." action="고정할 노트 선택" onAction={onPick} />;
   return (
     <Pressable onPress={() => openNote(n.guid)} accessibilityRole="button" style={({ pressed }) => [st.pinned, { backgroundColor: pressed ? t.surface : t.tile }]}>
-      <Text style={{ color: t.ink, fontWeight: '700', fontSize: 17 }} numberOfLines={2}>{n.title || '제목 없음'}</Text>
+      <Text style={{ color: t.ink, fontWeight: '700', fontSize: 17 }} numberOfLines={2}>{noteTitle(n)}</Text>
       <Text style={{ color: t.ink2, fontSize: 14, marginTop: 8, lineHeight: 20 }} numberOfLines={6}>{n.contentText.trim()}</Text>
       <Text style={{ color: t.ink3, fontSize: 12, marginTop: 8 }}>{relDate(n.updated)}</Text>
     </Pressable>

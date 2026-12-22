@@ -1,5 +1,5 @@
 /** 화면들이 같이 쓰는 조각: 머리줄, 아이콘 버튼, 노트 목록, 떠 있는 새 노트 버튼, 빈 화면, 로고 */
-import { autoTitle } from '@core/diary';
+import { noteTitle } from '@core/diary';
 import { tagColorHex } from '@core/tagColors';
 import { useEffect, useState, type ReactNode } from 'react';
 import { FlatList, Image, Pressable, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent, type ViewStyle } from 'react-native';
@@ -133,7 +133,7 @@ export const getListView = () => getSetting<ListView>('listView') ?? 'large';
 export const getListShow = (): ListShow => ({ images: true, body: true, tags: true, ...(getSetting<Partial<ListShow>>('listShow') ?? {}) });
 
 /** 목록에 보일 제목: 제목 없는 일기는 날짜·장소 */
-export const shownTitle = (n: Note) => n.title || (n.diary && typeof n.diary.occurredAt === 'number' ? autoTitle(n.diary) : '') || '제목 없음';
+export const shownTitle: (n: Note) => string = noteTitle;
 
 export function thumbOf(note: Note): string | null {
   const img = (note.resources ?? []).find((r) => r.mime.startsWith('image/'));

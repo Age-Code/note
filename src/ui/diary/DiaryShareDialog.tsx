@@ -10,9 +10,12 @@ import { useDialogs } from '../dialogs';
 import { entryTitle, exportDiaryDocx, printDiary, rangeLabel } from './exportDiary';
 
 export const diaryLinkUrl = (token: string) => `${shareOrigin()}/?diary=${encodeURIComponent(token)}`;
+const MAX_LINK = 1000; // 링크 하나에 담는 일기 수 (서버 diarylinks.MAX_ENTRIES)
+/** 다음 날 0시. 24시간을 더하면 서머타임이 바뀌는 날(여행지 시간대)에 한 시간이 빠지거나 겹친다 */
+const nextDay = (s: string) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d + 1).getTime(); };
 const fromDay = (s: string) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d).getTime(); };
 
-export function DiaryShareDialog({ all, initial, onClose }: { all: DiaryNote[]; initial: DiaryNote[]; onClose(): void }) {
+export function DiaryShareDialog({ all, initial, syncNow, onClose }: { all: DiaryNote[]; initial: DiaryNote[]; syncNow?: () => Promise<unknown>; onClose(): void }) {
   const { toast, confirm } = useDialogs();
   const sorted = useMemo(() => [...all].sort((a, b) => a.diary.occurredAt - b.diary.occurredAt), [all]);
   const init = initial.length ? [...initial].sort((a, b) => a.diary.occurredAt - b.diary.occurredAt) : sorted;
@@ -21,7 +24,7 @@ export function DiaryShareDialog({ all, initial, onClose }: { all: DiaryNote[]; 
   const [off, setOff] = useState<Set<string>>(() => new Set(initial.length && initial.length < all.length ? all.filter((n) => !initial.includes(n)).map((n) => n.guid) : []));
   const inRange = useMemo(() => {
     const a = fromDay(from);
-    const b = fromDay(to) + 86400_000;
+    const b = nextDay(to);
     return sorted.filter((n) => n.diary.occurredAt >= a && n.diary.occurredAt < b);
   }, [sorted, from, to]);
   const picked = inRange.filter((n) => !off.has(n.guid));
@@ -105,6 +108,8 @@ export function DiaryShareDialog({ all, initial, onClose }: { all: DiaryNote[]; 
                 </div>
                 <label className="mt-2 flex items-center gap-2 text-[13px] text-ink-2"><input type="checkbox" checked={hideLoc} onChange={(e) => setHideLoc(e.target.checked)} /> 지도 위치(좌표) 숨기기 — 장소 이름만 보임</label>
                 <button disabled={!!busy} onClick={() => void run('link', async () => {
+                  if (picked.length > MAX_LINK) throw new Error(`링크 하나에 일기 ${MAX_LINK.toLocaleString('ko-KR')}개까지 담을 수 있습니다. 기간을 나눠 주세요.`);
+                  await syncNow?.(); // 방금 쓴 일기도 서버에 있어야 링크에 담긴다
                   const r = await diaryLinkApi.create({ title: shownTitle, guids: picked.map((n) => n.guid), password: password || undefined, hideLocation: hideLoc, expiresDays: expires });
                   setMade(r.token);
                   await navigator.clipboard?.writeText(diaryLinkUrl(r.token)).catch(() => undefined);

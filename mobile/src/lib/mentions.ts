@@ -1,4 +1,5 @@
 /** 편집기의 [[ 노트 링크 · @멘션 — 노트는 이 기기에서 찾고, 사람은 서버(노트를 볼 수 있는 사람)에서 받는다 */
+import { noteTitle } from '@core/diary';
 import { MentionApi, personLabel } from '@core/comments';
 import type { FoundItem } from '../editor/protocol';
 import { sheet, toast } from '../ui/dialogs';
@@ -15,7 +16,7 @@ function findNotes(query: string, except: string): FoundItem[] {
     .filter((n) => n.guid !== except && (!q || (n.title || '').toLowerCase().includes(q)))
     .sort((a, b) => Number((b.title || '').toLowerCase().startsWith(q)) - Number((a.title || '').toLowerCase().startsWith(q)) || b.updated - a.updated)
     .slice(0, 8)
-    .map((n) => ({ guid: n.guid, title: n.title || '제목 없음', hint: get('notebook', n.notebookGuid)?.name }));
+    .map((n) => ({ guid: n.guid, title: noteTitle(n), hint: get('notebook', n.notebookGuid)?.name }));
 }
 
 async function findPeople(owner: string | null, guid: string, query: string): Promise<FoundItem[]> {

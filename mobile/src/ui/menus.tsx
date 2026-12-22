@@ -1,4 +1,5 @@
 /** 길게 누르거나 ··· 를 눌렀을 때 뜨는 메뉴 */
+import { noteTitle } from '@core/diary';
 import type { Note, Notebook, Tag } from '@core/types';
 import { TAG_COLORS } from '@core/tagColors';
 import { all, createNotebook, createTag, deleteNotebook, duplicateNote, moveNote, setNotePinned, trashNote, deleteTag, isShortcut, renameNotebook, renameTag, setTagColor, setDefaultNotebook, setNotebookStack, toggleShortcut } from '../lib/store';
@@ -76,6 +77,6 @@ export async function noteRowMenu(note: Note) {
       ...(online() ? [{ label: '공유', onPress: () => void openShare('note', note.guid, note.title) }] : []),
       { label: '휴지통으로 옮기기', danger: true, onPress: () => { safe(() => trashNote(note.guid)); toast('휴지통으로 옮겼습니다'); } },
     ],
-    note.title || '제목 없음',
+    noteTitle(note),
   );
 }

@@ -37,7 +37,7 @@ import { requestSnapshot } from '../../editor/bridge';
 import type { Snapshot } from '../../editor/protocol';
 import { AiEditSheet } from '../../ui/AiEdit';
 import { DiaryBar, diaryPlaceholder } from '../../ui/DiaryBar';
-import { isDiary } from '@core/diary';
+import { isDiary, noteTitle } from '@core/diary';
 
 export default function NoteScreen() {
   const { guid, fresh } = useLocalSearchParams<{ guid: string; fresh?: string }>();
@@ -216,7 +216,7 @@ export default function NoteScreen() {
     );
 
   const fail = (e: unknown) => toast(e instanceof Error ? e.message : String(e));
-  const share = () => (online() ? void openShare('note', note.guid, titleRef.current) : void Share.share({ title: note.title || '제목 없음', message: toMarkdown(note.title, note.content) }));
+  const share = () => (online() ? void openShare('note', note.guid, titleRef.current) : void Share.share({ title: noteTitle(note), message: toMarkdown(note.title, note.content) }));
   const needUpload = (fn: () => void) => async () => {
     const why = await ensureUploaded('note', note.guid);
     if (why) return toast(why);
@@ -280,7 +280,7 @@ export default function NoteScreen() {
             : []),
           { label: '노트 인쇄', icon: ic((c) => <Printer size={20} color={c} />), onPress: () => void printNote((m) => editor.current?.post(m), titleRef.current, nb?.name ?? '').catch(fail) },
           { label: 'PDF로 내보내기', icon: ic((c) => <FileDown size={20} color={c} />), onPress: () => void exportPdf((m) => editor.current?.post(m), titleRef.current, nb?.name ?? '').catch(fail) },
-          { label: 'Markdown으로 보내기', icon: ic((c) => <FileCode size={20} color={c} />), onPress: () => void Share.share({ title: note.title || '제목 없음', message: toMarkdown(note.title, note.content) }) },
+          { label: 'Markdown으로 보내기', icon: ic((c) => <FileCode size={20} color={c} />), onPress: () => void Share.share({ title: noteTitle(note), message: toMarkdown(note.title, note.content) }) },
           { label: '템플릿으로 저장', icon: ic((c) => <LayoutTemplate size={20} color={c} />), onPress: () => void saveTemplate() },
         ],
       ];

@@ -12,11 +12,14 @@ const slot = () => new Promise<void>((r) => { if (running < 2) { running++; r();
 const release = () => { running--; queue.shift()?.(); };
 
 async function make(hash: string, size: number): Promise<string | null> {
-  const f = await myFiles.read(hash);
-  if (!f) return null;
-  const blob = new Blob([f.data], { type: f.mime });
+  // 읽기부터 차례를 기다린다: 원본(수 MB)을 수백 장 한꺼번에 메모리에 올리지 않게
   await slot();
+  let mime: string | undefined;
   try {
+    const f = await myFiles.read(hash);
+    if (!f) return null;
+    mime = f.mime;
+    const blob = new Blob([f.data], { type: f.mime });
     const bmp = await createImageBitmap(blob);
     const scale = Math.min(1, size / Math.min(bmp.width, bmp.height));
     const w = Math.max(1, Math.round(bmp.width * scale));
@@ -27,10 +30,10 @@ async function make(hash: string, size: number): Promise<string | null> {
     c.getContext('2d')!.drawImage(bmp, 0, 0, w, h);
     bmp.close();
     const out = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/jpeg', 0.82));
-    return out ? URL.createObjectURL(out) : await myFiles.url(hash, f.mime);
+    return out ? URL.createObjectURL(out) : await myFiles.url(hash, mime);
   } catch {
-    // 줄이지 못하는 형식이면 원본 그대로
-    return myFiles.url(hash, f.mime);
+    // 줄이지 못하는 형식이면 원본 그대로 (읽지도 못했으면 없음)
+    return mime ? myFiles.url(hash, mime) : null;
   } finally {
     release();
   }
@@ -42,6 +45,8 @@ export function thumbUrl(hash: string, size = 320): Promise<string | null> {
   if (!p) {
     p = make(hash, size).catch(() => null);
     cache.set(key, p);
+    // 아직 못 받은 사진(오프라인 등)은 기억하지 않는다 → 다음에 그릴 때 다시 받아 본다
+    void p.then((u) => { if (!u) cache.delete(key); });
   }
   return p;
 }

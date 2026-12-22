@@ -1,4 +1,5 @@
 /** 일정 화면 (새로 만들기: guid=new). 날짜는 연-월-일, 시각은 시:분으로 적는다. */
+import { noteTitle } from '@core/diary';
 import { useState } from 'react';
 import { ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -106,7 +107,7 @@ export default function EventScreen() {
         </FormRow>
         <FormRow label="노트">
           {note ? (
-            <Chip label={note.title || '제목 없음'} onPress={() => router.push({ pathname: '/note/[guid]', params: { guid: note.guid } })} />
+            <Chip label={noteTitle(note)} onPress={() => router.push({ pathname: '/note/[guid]', params: { guid: note.guid } })} />
           ) : (
             <Chip
               label="회의 노트 만들기"

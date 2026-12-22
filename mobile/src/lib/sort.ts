@@ -1,3 +1,4 @@
+import { noteTitle } from '@core/diary';
 import type { Note } from '@core/types';
 import { getSetting, setSetting } from './store';
 
@@ -20,7 +21,7 @@ export function setSort(k: SortKey) {
 export function sortNotes(notes: Note[], key: SortKey = getSort(), dir: SortDir = key === getSort() ? getSortDir() : defaultDir(key)): Note[] {
   const out = [...notes];
   const sign = dir === 'asc' ? 1 : -1;
-  if (key === 'title') out.sort((a, b) => sign * (a.title || '제목 없음').localeCompare(b.title || '제목 없음', 'ko'));
+  if (key === 'title') out.sort((a, b) => sign * (noteTitle(a)).localeCompare(noteTitle(b), 'ko'));
   else if (key === 'reminder') {
     const r = (n: Note) => n.attributes.reminderTime ?? n.attributes.reminderOrder ?? null;
     out.sort((a, b) => { const x = r(a), y = r(b); if (x == null) return y == null ? b.updated - a.updated : 1; if (y == null) return -1; return sign * (x - y); });
