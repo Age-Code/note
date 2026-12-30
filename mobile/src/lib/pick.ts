@@ -61,7 +61,56 @@ export async function fileNode(uri: string, name: string, mime?: string): Promis
   return toNode(await bytesOf(uri, name), name, mime);
 }
 
-export async function pickImages(camera = false): Promise<InsertNode[]> {
+/** 일기에 넣을 원본 사진의 크기 한도. 원본은 촬영 정보를 읽을 때만 쓰고, 저장하는 것은 다시 압축한 사진이다 */
+const MAX_ORIGINAL = 100 * 1024 * 1024;
+
+/**
+ * 안드로이드 일기: 촬영 위치가 남아 있는 원본으로 사진을 고른다.
+ * 시스템 사진 선택기는 앱에 넘기는 사진에서 GPS를 지우고, 사진만 고르는 ACTION_GET_CONTENT(image-picker의 legacy)도
+ * 안드로이드 14에서는 그 선택기로 넘어간다. 그래서 문서 선택 화면(ACTION_OPEN_DOCUMENT)을 쓴다.
+ * 저장하는 사진은 다시 압축해 위치가 남지 않고, 위치는 일기 칸에만 들어간다.
+ */
+async function pickOriginalImages(): Promise<InsertNode[]> {
+  const r = await DocumentPicker.getDocumentAsync({ type: 'image/*', multiple: true, copyToCacheDirectory: true });
+  if (r.canceled) return [];
+  const { File } = await import('expo-file-system');
+  const { ImageManipulator, SaveFormat } = await import('expo-image-manipulator');
+  const out: InsertNode[] = [];
+  for (const a of r.assets) {
+    const src = new File(a.uri);
+    try {
+      if ((src.size ?? 0) > MAX_ORIGINAL) throw new Error(`${a.name}: 사진이 너무 큽니다.`);
+      const mime = guessMime(a.name, a.mimeType ?? '');
+      if (mime === 'image/gif') { // 움직임을 지키려고 그대로 (GIF에는 촬영 정보가 없다)
+        out.push(toNode(await bytesOf(a.uri, a.name), a.name, mime));
+        continue;
+      }
+      const original = await src.bytes();
+      const png = mime === 'image/png';
+      const ctx = ImageManipulator.manipulate(a.uri);
+      const img = await ctx.renderAsync().catch(() => { throw new Error(`${a.name}: 읽을 수 없는 사진입니다.`); });
+      try {
+        const saved = await img.saveAsync(png ? { format: SaveFormat.PNG } : { format: SaveFormat.JPEG, compress: 0.85 });
+        const small = new File(saved.uri);
+        const name = png ? a.name : a.name.replace(/\.[^.]*$/, '') + '.jpg';
+        const node = toNode(await small.bytes(), name, png ? 'image/png' : 'image/jpeg', { width: saved.width, height: saved.height });
+        small.delete();
+        if ('hash' in node.attrs) rememberPicked(node.attrs.hash, null, original);
+        out.push(node);
+      } finally {
+        img.release();
+        ctx.release();
+      }
+    } finally {
+      if (src.exists) src.delete();
+    }
+  }
+  return out;
+}
+
+/** keepLocation: 일기처럼 촬영 위치가 필요할 때 (안드로이드만 다르게 고른다) */
+export async function pickImages(camera = false, keepLocation = false): Promise<InsertNode[]> {
+  if (keepLocation && !camera && Platform.OS === 'android') return pickOriginalImages();
   // exif: 일기에 쓰는 촬영 시각·GPS (다시 압축한 사진 바이트에는 EXIF가 없어 고르기 결과로 받는다)
   const opts: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.85, base64: true, allowsMultipleSelection: !camera, exif: true };
   if (camera) {

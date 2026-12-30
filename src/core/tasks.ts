@@ -4,7 +4,7 @@
  * - 일정: 시작·끝(또는 종일), 반복, 알림
  * - 노트 리마인더: NoteAttributes.reminderOrder(목록에 올린 순서) · reminderTime(알림 시각) · reminderDoneTime(완료)
  */
-import { noteTitle } from './diary';
+import { dayKey, isDiary, noteTitle, throwbacks } from './diary';
 import type { CalEvent, Guid, Note, Priority, Repeat, Task, Timestamp } from './types';
 import { newGuid } from './id';
 import { ValidationError } from './validate';
@@ -337,6 +337,26 @@ export function alertsBetween(
       out.push({ key: `note:${n.guid}:${a.reminderTime}`, at: a.reminderTime, title: noteTitle(n), body: '노트 리마인더', target: { kind: 'note', guid: n.guid } });
   }
   return out.sort((a, b) => a.at - b.at);
+}
+
+/**
+ * '몇 년 전 오늘' 알림: [from, to] 사이의 아침 9시마다, 지난해들의 같은 날 쓴 일기가 있으면 하루에 하나.
+ * 여럿이면 가장 가까운 해의 일기를 앞세우고 나머지는 수만 적는다.
+ */
+export function memoryAlerts(notes: Note[], from: Timestamp, to: Timestamp): Alert[] {
+  const list = notes.filter((n) => n.active).filter(isDiary);
+  const out: Alert[] = [];
+  if (!list.length || !(to >= from)) return out;
+  const d = new Date(from);
+  for (let i = 0; ; i++) {
+    const at = new Date(d.getFullYear(), d.getMonth(), d.getDate() + i, ALL_DAY_ALERT_HOUR).getTime();
+    if (!(at <= to)) return out;
+    if (at < from) continue;
+    const hits = throwbacks(list, at);
+    if (!hits.length) continue;
+    const { years, note } = hits[0];
+    out.push({ key: `memory:${dayKey(at)}`, at, title: `${years}년 전 오늘`, body: `${noteTitle(note)}${hits.length > 1 ? ` 외 ${hits.length - 1}개` : ''}`, target: { kind: 'note', guid: note.guid } });
+  }
 }
 
 // ── 노트 리마인더 ──────────────────────────────────────

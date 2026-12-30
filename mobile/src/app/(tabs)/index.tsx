@@ -4,11 +4,13 @@
  * / 작은 회색 타일 가로 줄(90×100) / 스크래치 패드(연노랑 메모지, 웹과 같은 pref 'scratch').
  * 최근 노트·작업·바로가기는 실물처럼 '내 위젯' 화면에 있다.
  */
-import { type ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { BookPlus, CalendarPlus, LayoutTemplate, Paperclip, Plus, ScanLine, Search, Sun } from 'lucide-react-native';
-import { openDailyNote } from '../../lib/store';
+import { listDiaries } from '../../lib/diary';
+import { openDailyNote, useVersion } from '../../lib/store';
+import { Memories } from '../../ui/Memories';
 import { useTheme } from '../../lib/theme';
 import { newNote, openNote, startScan } from '../../ui/kit';
 import { Scratch } from '../../ui/Scratch';
@@ -21,6 +23,8 @@ import { useHideOnScroll } from '../../ui/nav';
 export default function HomeTab() {
   const t = useTheme();
   const hide = useHideOnScroll();
+  const v = useVersion();
+  const diaries = useMemo(() => listDiaries(), [v]); // 오늘의 추억이 있는 날만 보인다
   const daily = () => {
     const r = safe(() => openDailyNote());
     if (!r) return;
@@ -41,6 +45,8 @@ export default function HomeTab() {
           <Text style={[st.searchText, { color: t.ink3 }]} numberOfLines={1}>노트, 작업 또는 문서를 찾아보세요</Text>
           <Search size={21} color={t.ink2} />
         </Pressable>
+
+        <Memories list={diaries} style={{ marginTop: 22 }} />
 
         {/* 큰 타일: 새 노트 · 새 작업 */}
         <View style={st.bigRow}>

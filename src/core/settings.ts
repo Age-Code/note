@@ -43,6 +43,8 @@ export interface AppSettings {
   notes?: { font: string | null; size: number; highlight: 'both' | 'pastel' | 'bright'; /** 노트 기본 글자색 (null = 테마 색) */ color?: string | null; /** 제목 단계별 글꼴·크기·색 */ heads?: Partial<Record<'h1' | 'h2' | 'h3' | 'h4', { font?: string | null; size?: number; color?: string | null }>> };
   /** 작업: 마감일을 정하면 자동으로 달 알림(마감 몇 분 전, 최대 5개) */
   tasks?: { autoReminders: boolean; reminders: number[] };
+  /** 일기: '몇 년 전 오늘' 알림 (아침 9시, 그런 일기가 있는 날만) */
+  diary?: { memories: boolean };
   /** 바꾼 앱 단축키 (''는 끔) */
   keys?: Partial<Record<ShortcutId, string>>;
   /** 새 소식에서 마지막으로 본 판 */
@@ -96,6 +98,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   editor: { inlineCalc: true, hashTags: true, emoji: true, floatToc: false, fullWidth: false, slash: true, mention: true, strikeDone: true, hideBubble: false },
   notes: { font: null, size: 16, highlight: 'both' },
   tasks: { autoReminders: false, reminders: [0] },
+  diary: { memories: false },
 };
 
 export function appSettings(v: unknown): AppSettings {
@@ -106,6 +109,7 @@ export function appSettings(v: unknown): AppSettings {
     editor: { ...DEFAULT_SETTINGS.editor, ...(o.editor ?? {}) },
     notes: { ...DEFAULT_SETTINGS.notes!, ...(o.notes ?? {}) },
     tasks: { ...DEFAULT_SETTINGS.tasks!, ...(o.tasks ?? {}) },
+    diary: { ...DEFAULT_SETTINGS.diary!, ...(o.diary ?? {}) },
   };
 }
 

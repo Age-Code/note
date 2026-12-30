@@ -1,12 +1,14 @@
 /**
- * 알림 울리기: 작업 알림, 일정 알림, 노트 리마인더.
+ * 알림 울리기: 작업 알림, 일정 알림, 노트 리마인더, 몇 년 전 오늘(일기, 켰을 때).
  * 앱이 열려 있는 동안 30초마다 확인한다. 데스크톱은 운영체제 알림(tauri-plugin-notification),
  * 웹은 브라우저 알림(허용했을 때)과 앱 안 토스트. 휴대폰은 mobile/에서 미리 예약한다.
  * 앱을 닫아 둔 사이에 지난 알림은 10분 안의 것만 늦게라도 알린다(한꺼번에 쏟아지지 않게).
  */
 import { useEffect, useRef } from 'react';
 import { db } from '../../db/db';
-import { alertsBetween, type Alert } from '../../core/tasks';
+import { alertsBetween, memoryAlerts, startOfDay, type Alert } from '../../core/tasks';
+import { appSettings } from '../../core/settings';
+import { PREF_GUIDS } from '../../core/templates';
 import { isDesktop } from '../../desktop/platform';
 
 const CHECK_MS = 30_000;
@@ -54,7 +56,10 @@ export async function dueAlerts(now: number, last: number, fired: Set<string>): 
   const from = Math.max(last, now - LATE_MS);
   if (from > now) return [];
   const [tasks, events, notes] = await Promise.all([db.tasks.toArray(), db.events.toArray(), db.notes.toArray()]);
-  return alertsBetween({ tasks, events, notes }, from, now).filter((a) => !fired.has(a.key));
+  const list = alertsBetween({ tasks, events, notes }, from, now);
+  // 몇 년 전 오늘은 급하지 않아, 아침 9시에 앱이 닫혀 있었어도 그날 처음 열 때 알린다
+  if (appSettings((await db.prefs.get(PREF_GUIDS.settings))?.value).diary?.memories) list.push(...memoryAlerts(notes, Math.max(last, startOfDay(now)), now));
+  return list.filter((a) => !fired.has(a.key));
 }
 
 /**

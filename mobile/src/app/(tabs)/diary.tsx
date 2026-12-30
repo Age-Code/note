@@ -6,21 +6,24 @@ import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { router } from 'expo-router';
 import * as DocumentPicker from 'expo-document-picker';
-import { FileArchive, MapPin, MoreHorizontal, NotebookPen, Search, Users, X } from 'lucide-react-native';
-import { autoTitle, dayKey, formatDiaryDate, throwbacks, weatherLine, type DiaryNote } from '@core/diary';
-import { createDiary, getSetting, setSetting, useVersion } from '../../lib/store';
+import { Bell, BellOff, FileArchive, MapPin, MoreHorizontal, NotebookPen, Search, Share2, Users, X } from 'lucide-react-native';
+import { autoTitle, dayKey, diaryMatches, formatDiaryDate, weatherLine, type DiaryNote } from '@core/diary';
+import { createDiary, get, getSetting, setSetting, useVersion } from '../../lib/store';
 import { importJourneyUri, listDiaries, sweepMissing } from '../../lib/diary';
+import { remindersChanged } from '../../lib/notify';
 import { useTheme } from '../../lib/theme';
 import { EmptyState, Fab, IconBtn, openNote, thumbOf } from '../../ui/kit';
 import { CountLine, TabHeader } from '../../ui/TopBar';
 import { useHideOnScroll, useListPad } from '../../ui/nav';
 import { sheet, toast } from '../../ui/dialogs';
+import { DiaryPhotos } from '../../ui/DiaryPhotos';
+import { Memories, memoryAlertsOn, toggleMemoryAlerts } from '../../ui/Memories';
 import { DiaryMonth } from '../../ui/DiaryMonth';
 import { DiaryMapView } from '../../ui/DiaryMapView';
 import { mapPins } from '../../ui/diaryMap';
 
-type Mode = 'timeline' | 'calendar' | 'map';
-const MODES: [Mode, string][] = [['timeline', '타임라인'], ['calendar', '달력'], ['map', '지도']];
+type Mode = 'timeline' | 'calendar' | 'map' | 'photos';
+const MODES: [Mode, string][] = [['timeline', '타임라인'], ['calendar', '달력'], ['map', '지도'], ['photos', '사진']];
 
 /** Journey ZIP 고르기 → 가져오기 */
 async function importJourneyFlow(setBusy: (m: string | null) => void) {
@@ -65,14 +68,13 @@ export default function DiaryScreen() {
   const [busy, setBusy] = useState<string | null>(null);
   const [day, setDay] = useState(() => dayKey(Date.now()));
   const all = useMemo(() => listDiaries(), [v]);
+  // 다른 기기에서 켠 추억 알림: 이 휴대폰에서도 허용했는지 한 번 묻고 예약한다
+  useEffect(() => { if (all.length && memoryAlertsOn()) void remindersChanged(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { void sweepMissing(all); }, [all.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const shown = useMemo(() => {
-    const s = q.trim().toLowerCase();
-    if (!s) return all;
-    return all.filter((n) => [n.title, n.contentText, n.diary.placeName, ...(Array.isArray(n.diary.people) ? n.diary.people : []), dayKey(n.diary.occurredAt)]
-      .some((x) => typeof x === 'string' && x.toLowerCase().includes(s)));
+    if (!q.trim()) return all;
+    return all.filter((n) => diaryMatches(n, q, (g) => get('tag', g)?.name));
   }, [all, q]);
-  const memories = useMemo(() => (q ? [] : throwbacks(all)), [all, q]);
   const [limit, setLimit] = useState(STEP);
   useEffect(() => setLimit(STEP), [q, mode]);
   const groups = useMemo(() => {
@@ -95,7 +97,7 @@ export default function DiaryScreen() {
       <Text style={[st.big, { color: t.ink }]}>일기</Text>
       <View style={[st.search, { backgroundColor: t.surface }]}>
         <Search size={17} color={t.ink3} />
-        <TextInput value={q} onChangeText={setQ} placeholder="일기 찾기 (글·장소·사람·날짜)" placeholderTextColor={t.ink3} accessibilityLabel="일기 찾기"
+        <TextInput value={q} onChangeText={setQ} placeholder="일기 찾기 (글·장소·사람·태그·날짜)" placeholderTextColor={t.ink3} accessibilityLabel="일기 찾기"
           style={{ flex: 1, color: t.ink, fontSize: 15, paddingVertical: 8 }} returnKeyType="search" />
         {q ? <Pressable onPress={() => setQ('')} accessibilityLabel="찾기 지우기" hitSlop={8}><X size={17} color={t.ink3} /></Pressable> : null}
       </View>
@@ -111,6 +113,8 @@ export default function DiaryScreen() {
     </>
   );
   const menu = () => void sheet([
+    ...(all.length ? [{ label: '공유·내보내기 (링크·Word·PDF)…', icon: <Share2 size={19} color={t.ink} />, onPress: () => router.push({ pathname: '/diary-share', params: q.trim() ? { q } : {} }) }] : []),
+    { label: memoryAlertsOn() ? '몇 년 전 오늘 알림 끄기' : '몇 년 전 오늘 알림 받기', icon: memoryAlertsOn() ? <BellOff size={19} color={t.ink} /> : <Bell size={19} color={t.ink} />, onPress: () => void toggleMemoryAlerts() },
     { label: 'Journey에서 가져오기 (ZIP)…', icon: <FileArchive size={19} color={t.ink} />, onPress: () => void importJourneyFlow(setBusy) },
   ], '일기');
   const dayList = shown.filter((n) => dayKey(n.diary.occurredAt) === day);
@@ -126,6 +130,8 @@ export default function DiaryScreen() {
             <DiaryMapView data={mapPins(shown)} onOpen={openNote} dark={t.scheme === 'dark'} />
           </View>
         </View>
+      ) : mode === 'photos' && all.length ? (
+        <DiaryPhotos list={shown} header={header} pad={pad} scroll={hide} />
       ) : (
         <ScrollView contentContainerStyle={{ paddingBottom: pad }} keyboardShouldPersistTaps="handled" {...hide} onScroll={onScroll}>
           {header}
@@ -137,24 +143,7 @@ export default function DiaryScreen() {
             </>
           ) : (
             <>
-              {memories.length ? (
-                <View style={{ marginTop: 14 }}>
-                  <Text style={[st.section, { color: t.ink2 }]}>오늘의 추억</Text>
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10, paddingHorizontal: 17 }}>
-                    {memories.map(({ years, note }) => {
-                      const img = thumbOf(note);
-                      return (
-                        <Pressable key={note.guid} onPress={() => openNote(note.guid)} accessibilityRole="button" accessibilityLabel={`${years}년 전 오늘, ${diaryTitle(note)}`}
-                          style={[st.memory, { backgroundColor: t.surface }]}>
-                          {img ? <Image source={{ uri: img }} style={st.memoryImg} /> : null}
-                          <Text style={{ color: t.accent, fontSize: 12, fontWeight: '600' }}>{years}년 전 오늘</Text>
-                          <Text style={{ color: t.ink, fontSize: 14 }} numberOfLines={1}>{diaryTitle(note)}</Text>
-                        </Pressable>
-                      );
-                    })}
-                  </ScrollView>
-                </View>
-              ) : null}
+              {q ? null : <Memories list={all} style={{ marginTop: 14 }} />}
               {all.length ? <CountLine>{q ? `찾은 일기 ${shown.length}개` : `일기 ${all.length}개`}</CountLine> : null}
               {groups.map((g) => (
                 <View key={g.month}>
@@ -202,9 +191,6 @@ function Row({ n }: { n: DiaryNote }) {
 const st = StyleSheet.create({
   big: { fontSize: 28, fontWeight: '700', paddingHorizontal: 17, paddingTop: 6 },
   search: { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 17, marginTop: 12, borderRadius: 10, paddingHorizontal: 11 },
-  section: { fontSize: 13, fontWeight: '600', paddingHorizontal: 17, marginBottom: 8 },
-  memory: { width: 150, borderRadius: 12, padding: 10, gap: 3 },
-  memoryImg: { width: 130, height: 80, borderRadius: 8, marginBottom: 4 },
   month: { fontSize: 13, fontWeight: '600', paddingHorizontal: 17, paddingTop: 18, paddingBottom: 6 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 17, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth },
   meta: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 2 },

@@ -1,6 +1,6 @@
 /**
  * 키보드 바로 위 서식 툴바 (명세 ⑤ 3-3·7-6: 가로로 밀어 넘기는 줄).
- * 자주 쓰는 것(체크리스트·목록·굵게…)을 앞에, 첨부는 뒤에, 맨 끝은 키보드 내리기.
+ * 넣기(+)와 사진, 자주 쓰는 것(체크리스트·목록·굵게…)을 앞에, 맨 끝은 키보드 내리기.
  */
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import {
@@ -35,7 +35,8 @@ export function Toolbar({ active, onAction, ai }: { active: ActiveState | null; 
     <View style={s.bar}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always" contentContainerStyle={s.row}>
         {ai ? btn('ai', (c) => <Sparkles size={20} color={c === t.ink2 ? t.primary : c} />, 'AI 편집') : null}
-        {btn('more', (c) => <Plus size={21} color={c} />, '더 넣기 (노트 링크·언급·토글·콜아웃·목차·수식)')}
+        {btn('more', (c) => <Plus size={21} color={c} />, '더 넣기 (사진·파일·노트 링크·언급·토글·콜아웃·목차·수식)')}
+        {btn('image', (c) => <ImageIcon size={20} color={c} />, '사진 넣기')}
         {btn('taskList', (c) => <ListChecks size={21} color={c} />, '체크리스트', a?.taskList)}
         {btn('bulletList', (c) => <List size={21} color={c} />, '글머리 목록', a?.bulletList)}
         {btn('orderedList', (c) => <ListOrdered size={21} color={c} />, '번호 목록', a?.orderedList)}
@@ -46,7 +47,6 @@ export function Toolbar({ active, onAction, ai }: { active: ActiveState | null; 
         {btn('h1', (c) => <Heading1 size={21} color={c} />, '큰 제목', a?.h1)}
         {btn('h2', (c) => <Heading2 size={21} color={c} />, '중간 제목', a?.h2)}
         {btn('link', (c) => <Link size={20} color={c} />, '링크', a?.link)}
-        {btn('image', (c) => <ImageIcon size={20} color={c} />, '사진 넣기')}
         {btn('camera', (c) => <Camera size={20} color={c} />, '사진 찍어 넣기')}
         {btn('file', (c) => <Paperclip size={20} color={c} />, '파일 넣기')}
         {btn('blockquote', (c) => <Quote size={20} color={c} />, '인용', a?.blockquote)}

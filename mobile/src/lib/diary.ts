@@ -5,6 +5,7 @@
 import { hasCoords, imageHashes, type DiaryInfo, type DiaryNote, type PhotoMeta } from '@core/diary';
 import { metaFromPickerExif, readPhotoMeta } from '@core/exif';
 import { freshPhotoMeta, rememberPhotoMeta } from '@core/photoFresh';
+import { DiaryLinkApi } from '@core/diaryLinks';
 import { http } from './server';
 import { online } from './share';
 import { Platform } from 'react-native';
@@ -17,6 +18,8 @@ export const diaryApi = {
   place: async (lat: number, lng: number) => (await http('GET', `/api/diary/place?lat=${lat}&lng=${lng}`)) as { name: string; full: string },
   geocode: async (q: string) => ((await http('GET', `/api/diary/geocode?q=${encodeURIComponent(q)}`)) as { results: { name: string; full: string; lat: number; lng: number }[] }).results,
 };
+
+export const diaryLinkApi = new DiaryLinkApi(http);
 
 export const listDiaries = (): DiaryNote[] =>
   activeNotes().filter((n): n is DiaryNote => !!n.diary && typeof n.diary.occurredAt === 'number').sort((a, b) => b.diary.occurredAt - a.diary.occurredAt);
