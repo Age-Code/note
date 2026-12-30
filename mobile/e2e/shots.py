@@ -352,7 +352,7 @@ def s_diary_photo():
     shot('20-더넣기-사진맨위')
     tap('사진', timeout=10)
     shot('21-사진고르기')
-    tap('gps.jpg', timeout=20)
+    tap('gps.jpg.*', timeout=20)  # 문서 선택 화면은 'gps.jpg, 2.72 kB, …'로 읽어 준다
     n = wait_for('사진에서 찾음.*', timeout=30)
     text = n.get('text') or n.get('content-desc') or ''
     log(f'{"확인" if "촬영 위치" in text else "실패"} 일기 사진 위치: {text}')
@@ -400,22 +400,25 @@ def s_memory():
     adb('root')
     adb('wait-for-device')
     sh('settings put global auto_time 0')
-    sh(f'date {day:%m%d}0859{day.year}.40')
-    for _ in range(12):
-        time.sleep(10)
-        if '1년 전 오늘' in sh('dumpsys notification --noredact'):
-            break
-    if '1년 전 오늘' not in sh('dumpsys notification --noredact'):
-        # 정확한 알람 권한을 쓰지 않아 안드로이드가 최대 1시간쯤 늦출 수 있다. 예약이 있는지 남기고 그 시간을 넘겨 본다
-        alarms = [x.strip() for x in sh(f'dumpsys alarm | grep -A6 {PKG}').splitlines() if 'when' in x.lower() or 'window' in x.lower() or 'origWhen' in x]
-        log(f'9시 2분까지 알림 없음. 예약: {alarms[:4]}')
-        sh(f'date {day:%m%d}1015{day.year}.00')
-        for _ in range(9):
+    shown = lambda: '1년 전 오늘' in sh('dumpsys notification --noredact')  # noqa: E731
+    for where in ('앱을 연 채', '홈으로 나간 채'):
+        sh(f'date {day:%m%d}0858{day.year}.00')
+        launch(clear=False)  # 강제 종료가 앞 알림을 지우고, 앱이 켜지며 9시 알림을 다시 예약한다
+        time.sleep(5)
+        if where == '홈으로 나간 채':
+            sh('input keyevent 3')
+        early = shown()
+        sh('logcat -c')
+        sh(f'date {day:%m%d}0859{day.year}.50')
+        for _ in range(6):
             time.sleep(10)
-            if '1년 전 오늘' in sh('dumpsys notification --noredact'):
+            if shown():
                 break
-    ok = '1년 전 오늘' in sh('dumpsys notification --noredact')
-    log(f'{"확인" if ok else "실패"} 추억 알림 ({sh("date").strip()})')
+        ok = not early and shown()
+        log(f'{"확인" if ok else "실패"} 추억 알림, {where} ({sh("date").strip()})')
+        if not ok:
+            log(sh(f'dumpsys alarm | grep -A6 {PKG} | head -30'))
+            log(sh("logcat -d | grep -iE 'expo-notif|NotificationService|AndroidRuntime|ReactNativeJS|" + PKG + "' | tail -60"))
     sh('cmd statusbar expand-notifications')
     shot('24-추억-알림')
     sh('cmd statusbar collapse')
