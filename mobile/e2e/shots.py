@@ -23,6 +23,8 @@ log_lines: list[str] = []
 
 def log(msg: str) -> None:
     print(msg, flush=True)
+    if msg.startswith('실패'):
+        print(f'::warning title=에뮬레이터 확인::{msg}', flush=True)  # 검사는 초록이어도 눈에 띄게
     log_lines.append(msg)
 
 
@@ -337,7 +339,7 @@ GPS_PHOTO = Path(__file__).with_name('gps.jpg')  # 촬영 시각과 GPS(포항)�
 
 
 def s_diary_photo():
-    """일기에 넣은 사진의 GPS가 앱까지 오는지 (시스템 사진 선택기는 GPS를 지운다)"""
+    """일기에 넣은 사진의 GPS가 앱까지 오는지 (시스템 사진 선택기는 GPS를 지우므로 문서 선택 화면이 떠야 한다)"""
     adb('push', str(GPS_PHOTO), '/sdcard/Pictures/gps.jpg', check=True)
     sh('content call --uri content://media/ --method scan_volume --arg external_primary >/dev/null')
     launch(clear=False)
@@ -403,6 +405,15 @@ def s_memory():
         time.sleep(10)
         if '1년 전 오늘' in sh('dumpsys notification --noredact'):
             break
+    if '1년 전 오늘' not in sh('dumpsys notification --noredact'):
+        # 정확한 알람 권한을 쓰지 않아 안드로이드가 최대 1시간쯤 늦출 수 있다. 예약이 있는지 남기고 그 시간을 넘겨 본다
+        alarms = [x.strip() for x in sh(f'dumpsys alarm | grep -A6 {PKG}').splitlines() if 'when' in x.lower() or 'window' in x.lower() or 'origWhen' in x]
+        log(f'9시 2분까지 알림 없음. 예약: {alarms[:4]}')
+        sh(f'date {day:%m%d}1015{day.year}.00')
+        for _ in range(9):
+            time.sleep(10)
+            if '1년 전 오늘' in sh('dumpsys notification --noredact'):
+                break
     ok = '1년 전 오늘' in sh('dumpsys notification --noredact')
     log(f'{"확인" if ok else "실패"} 추억 알림 ({sh("date").strip()})')
     sh('cmd statusbar expand-notifications')
