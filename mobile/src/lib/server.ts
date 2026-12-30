@@ -7,7 +7,7 @@ import { AppState } from 'react-native';
 import { useSyncExternalStore } from 'react';
 import { ApiError, createHttp, seg } from '@core/api';
 import { HttpSyncServer } from '@core/httpServer';
-import { runSync, type SyncReport } from '@core/sync';
+import { runSync, syncWithFiles, UploadErrors, type SyncReport } from '@core/sync';
 import { FileApi, type FileScope } from '@core/fileApi';
 import { createBinHttp } from '@core/api';
 import { randomSecretWeb, startGoogleAppLogin, type GoogleAppLogin } from '@core/googleLogin';
@@ -233,18 +233,21 @@ export async function uploadFileNow(hash: string, scope: FileScope = { kind: 'mi
   if (scope.kind === 'mine') store.markFileUploaded(hash);
 }
 
-async function uploadPendingFiles() {
-  const want = store.pendingFiles();
+/** 노트에 든 파일 중 서버에 없는 것을 올린다. limit이 있으면 그 개수까지만 */
+async function uploadPendingFiles(limit = Infinity) {
+  const want = store.pendingFiles().slice(0, limit);
   if (!want.length) return;
+  const errors = new UploadErrors();
   const missing = new Set(await fileApi.missing(want.map((f) => f.hash)));
   for (const f of want) {
     if (missing.has(f.hash)) {
       const bytes = blobs.readBytes(f.hash);
       if (!bytes) continue;
-      await fileApi.put(f.hash, bytes, f.mime);
+      if (!(await errors.run(() => fileApi.put(f.hash, bytes, f.mime)))) continue;
     }
     store.markFileUploaded(f.hash);
   }
+  errors.done();
 }
 
 // ── 동기화 ──────────────────────────────────────────
@@ -277,7 +280,13 @@ class MobileSync {
   };
   private set(p: Partial<SyncStatus>) {
     this.status = { ...this.status, ...p };
-    for (const fn of this.listeners) fn();
+    for (const fn of this.listeners) {
+      try {
+        fn();
+      } catch {
+        /* 화면을 그리다 난 오류를 동기화 실패로 보지 않는다 */
+      }
+    }
   }
 
   get started() {
@@ -322,10 +331,7 @@ class MobileSync {
     this.running = (async () => {
       this.set({ phase: 'syncing' });
       try {
-        // 첨부를 먼저 올려야 노트를 받은 다른 기기가 바로 그림을 받을 수 있다
-        await uploadPendingFiles();
-        const report = await runSync(store.syncStore, syncServer);
-        await uploadPendingFiles();
+        const report = await syncWithFiles(uploadPendingFiles, () => runSync(store.syncStore, syncServer));
         store.gcFiles();
         this.failures = 0;
         this.set({ phase: 'idle', lastSync: Date.now(), error: null, lastReport: report, pending: store.pendingChanges() });

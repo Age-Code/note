@@ -308,7 +308,8 @@ export function NoteList({ notes, showNotebook, trash, header, empty, onPress, b
   const [picked, setPicked] = useState<string[] | null>(null);
   const canPick = !trash && !onPress;
   const live = new Set(notes.map((n) => n.guid));
-  useEffect(() => { setPicked((p) => (p ? p.filter((g) => live.has(g)) : p)); }, [notes]);
+  // 고르는 중이 아닐 때도 부르면 목록이 바뀔 때마다 화면을 한 번 더 그린다
+  useEffect(() => { if (picked) setPicked((p) => (p ? p.filter((g) => live.has(g)) : p)); }, [notes]);
   useEffect(() => { if (selecting && canPick) setPicked((p) => p ?? []); }, [selecting]);
   useEffect(() => { setBarHidden(picked != null); }, [picked != null]);
   const end = () => { setPicked(null); onSelectEnd?.(); };
