@@ -61,9 +61,37 @@ function changed(write = true) {
     held.write ||= write;
     return;
   }
-  version++;
-  for (const fn of listeners) fn();
+  if (soonTimer) clearTimeout(soonTimer);
+  soonTimer = null;
+  notify();
   if (write) for (const fn of writeListeners) fn();
+}
+
+function notify() {
+  version++;
+  let failed = false;
+  for (const fn of listeners) {
+    try {
+      fn();
+    } catch {
+      // 화면을 다시 그리다 난 오류(React 'Maximum update depth' 등)가 저장·동기화를 멈추게 하지 않는다. 잠시 뒤 다시 알린다
+      failed = true;
+    }
+  }
+  if (failed) changedSoon();
+}
+
+/**
+ * 동기화가 쓴 것은 모아서 알린다. 올린 노트마다 알리면 노트가 많을 때 온 화면을 수백 번 다시 그리고,
+ * 그리는 일이 밀리면 React가 'Maximum update depth' 오류를 던져 동기화가 중간에 끊겼다.
+ */
+const SOON_MS = 300;
+let soonTimer: ReturnType<typeof setTimeout> | null = null;
+function changedSoon() {
+  soonTimer ??= setTimeout(() => {
+    soonTimer = null;
+    notify();
+  }, SOON_MS);
 }
 
 export function loadStore() {
@@ -613,9 +641,13 @@ export async function batchWrites(fn: () => Promise<void>): Promise<void> {
   } finally {
     const h = held;
     held = null;
-    if (h.any) changed(h.write);
+    if (h.write) changed();
+    else if (h.any) changedSoon();
   }
 }
+
+/** 동기화가 쓴 뒤: 묶음 안이면 묶음 끝에, 아니면 모아서 알린다 */
+const syncWrote = () => (held ? changed(false) : changedSoon());
 
 export const syncStore: SyncStore = {
   afterReceive: async () => reconcileDefaults(),
@@ -629,7 +661,7 @@ export const syncStore: SyncStore = {
   async setSyncMark(usn, time) {
     setMeta('lastUsn', usn);
     setMeta('lastSync', time);
-    changed(false);
+    syncWrote();
   },
   get: async (kind, guid) => get(kind, guid),
   async dirty() {
@@ -641,22 +673,22 @@ export const syncStore: SyncStore = {
     // 칸이 빠진 노트(API·외부 도구로 만든 것)가 오면 휴대폰 화면 전체가 하얗게 멈췄다 — 웹과 같은 기본값을 채운다
     const e = kind === 'note' ? withNoteDefaults(entity as Note) : entity;
     put(kind, { ...e, dirty: false } as never);
-    changed(false);
+    syncWrote();
   },
   async markUploaded(kind, sent, usn) {
     const cur = get(kind, sent.guid);
     if (!cur) return; // 올리는 사이 지워졌으면 다시 만들지 않는다
     if (!sameContent(cur, sent)) patch(kind, sent.guid, { usn } as never);
     else put(kind, { ...sent, usn, dirty: false } as never);
-    changed(false);
+    syncWrote();
   },
   async addLocal(kind, entity) {
     put(kind, { ...entity, dirty: true } as never);
-    changed(false);
+    syncWrote();
   },
   async remove(kind, guid) {
     del(kind, guid);
-    changed(false);
+    syncWrote();
   },
   pendingExpunges: async () => [...expunges.values()],
   async clearExpunge(kind, guid) {

@@ -104,6 +104,10 @@ export function conflictCopy(local: Note, now: number): Note {
   };
 }
 
+/** 올렸다는 표시를 모으는 한도: 개수, 시간 */
+const MARK_MAX = 100;
+const MARK_MS = 2000;
+
 export async function runSync(store: SyncStore, server: SyncServer, maxEntries = 100): Promise<SyncReport> {
   const report: SyncReport = { full: false, received: 0, sent: 0, conflicts: 0 };
   const state = await server.getSyncState();
@@ -154,35 +158,96 @@ export async function runSync(store: SyncStore, server: SyncServer, maxEntries =
 
   // 3) 올리기 — 노트북·태그를 먼저 올려야 노트가 가리킬 대상이 서버에 있다.
   const order: EntityKind[] = ['notebook', 'tag', 'search', 'note', 'task', 'event', 'template', 'pref'];
+  const errors = new UploadErrors();
   const dirty = (await store.dirty()).sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
-  for (const { kind, entity } of dirty) {
-    const res = await server.upload(kind, { ...entity, dirty: false }, entity.usn);
-    if (res.ok) {
-      await store.markUploaded(kind, entity, res.usn);
-      lastUsn = Math.max(lastUsn, res.usn);
-      report.sent++;
-    } else {
-      if (kind === 'note' && !sameToReader(entity as Note, res.server as Note)) {
-        const copy = conflictCopy(entity as Note, Date.now());
-        await store.addLocal('note', copy);
-        const up = await server.upload('note', { ...copy, dirty: false }, 0);
-        if (up.ok) {
-          await store.markUploaded('note', copy, up.usn);
-          lastUsn = Math.max(lastUsn, up.usn);
-        }
-        report.conflicts++;
-      }
-      const kept = kind === 'note' ? keepAutofill(entity as Note, res.server as Note) : null;
-      if (kept) await store.addLocal('note', kept); // 다음 동기화 때 올라간다
-      else await store.putClean(kind, res.server);
-      lastUsn = Math.max(lastUsn, res.server.usn);
+  // 올렸다는 표시는 모아서 한 번에 쓴다. 노트마다 쓰면 그때마다 화면이 노트 전체를 다시 읽어, 많이 올릴 때 노트 하나에 0.3초씩 걸렸다.
+  // 표시하기 전에 꺼져도 다음 동기화에서 서버본과 같은 것을 알아보고 넘어간다(사본이 생기지 않음).
+  let marks: { kind: EntityKind; entity: AnyEntity; usn: number }[] = [];
+  let marked = Date.now();
+  const flush = async () => {
+    const list = marks;
+    marks = [];
+    if (list.length) {
+      const apply = async () => { for (const m of list) await store.markUploaded(m.kind, m.entity, m.usn); };
+      if (store.batch) await store.batch(apply);
+      else await apply();
     }
+    marked = Date.now();
+  };
+  try {
+    for (const { kind, entity } of dirty) {
+      let res!: UploadResult;
+      if (!(await errors.run(async () => { res = await server.upload(kind, { ...entity, dirty: false }, entity.usn); }))) continue;
+      if (res.ok) {
+        marks.push({ kind, entity, usn: res.usn });
+        lastUsn = Math.max(lastUsn, res.usn);
+        report.sent++;
+        if (marks.length >= MARK_MAX || Date.now() - marked >= MARK_MS) await flush();
+      } else {
+        if (kind === 'note' && !sameToReader(entity as Note, res.server as Note)) {
+          const copy = conflictCopy(entity as Note, Date.now());
+          await store.addLocal('note', copy);
+          const up = await server.upload('note', { ...copy, dirty: false }, 0);
+          if (up.ok) {
+            await store.markUploaded('note', copy, up.usn);
+            lastUsn = Math.max(lastUsn, up.usn);
+          }
+          report.conflicts++;
+        }
+        const kept = kind === 'note' ? keepAutofill(entity as Note, res.server as Note) : null;
+        if (kept) await store.addLocal('note', kept); // 다음 동기화 때 올라간다
+        else await store.putClean(kind, res.server);
+        lastUsn = Math.max(lastUsn, res.server.usn);
+      }
+    }
+  } finally {
+    await flush();
   }
 
   // 받기 이후 다른 기기가 올린 변경을 건너뛰지 않도록, 올린 USN이 연속일 때만 마크를 앞당긴다.
   const after = await server.getSyncState();
   await store.setSyncMark(after.updateCount === lastUsn ? lastUsn : afterUSN, after.currentTime);
   if (kindsOutdated) await store.setKindsVersion?.(KINDS_VERSION);
+  errors.done();
+  return report;
+}
+
+/**
+ * 하나씩 올리다 서버가 그것만 거절하면(너무 큼 413, 형식 422) 건너뛰고 나머지를 계속 올린다.
+ * 하나 때문에 뒤의 노트·첨부가 모두 이 기기에만 남지 않게. 연결 끊김·로그인 만료·용량 부족은 바로 멈춘다.
+ * 건너뛴 것은 '안 올라감'으로 남고, done()이 오류를 알린다.
+ */
+export class UploadErrors {
+  private first: unknown = null;
+  async run(fn: () => Promise<unknown>): Promise<boolean> {
+    try {
+      await fn();
+      return true;
+    } catch (e) {
+      const status = (e as { status?: unknown } | null)?.status;
+      if (status !== 413 && status !== 422) throw e;
+      this.first ??= e;
+      return false;
+    }
+  }
+  done() {
+    if (this.first) throw this.first;
+  }
+}
+
+/** 노트보다 먼저 올릴 첨부 수 */
+export const FILES_FIRST = 20;
+
+/**
+ * 첨부와 노트를 함께 동기화한다. 평소에는 첨부가 먼저 올라가 다른 기기가 그림을 바로 받는다.
+ * 첨부가 많으면(대량 가져오기) 몇 개만 먼저 올리고 노트를 올린 뒤 나머지를 올린다.
+ * 전에는 첨부를 모두 올릴 때까지 노트가 하나도 안 올라가, 중간에 창을 닫거나 첨부 하나가 실패하면 노트가 서버에 없었다.
+ */
+export async function syncWithFiles(files: (limit?: number) => Promise<unknown>, notes: () => Promise<SyncReport>): Promise<SyncReport> {
+  // 먼저 올리다 난 오류로 노트를 막지 않는다. 남은 첨부는 아래에서 다시 올리고, 그때도 안 되면 오류로 알린다
+  await files(FILES_FIRST).catch(() => undefined);
+  const report = await notes();
+  await files();
   return report;
 }
 

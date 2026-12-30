@@ -63,6 +63,21 @@ describe('첨부 파일 (이 기기)', () => {
     expect(await uploadPendingFiles(api, db)).toBe(0);
   });
 
+  it('첨부 하나를 서버가 거절해도 나머지는 올리고, 개수를 정해 올릴 수 있다', async () => {
+    const hs = await Promise.all(['a1', 'b2', 'c3'].map((x) => storeFile(bytes(x), 'image/png', 0, db)));
+    for (const h of hs) await repo.createNote(undefined, { content: imageDoc(h) });
+    const { api, puts } = fakeApi();
+    const put = api.put.bind(api);
+    const [bad] = [...hs].sort();
+    api.put = async (h, ...x) => { if (h === bad) throw Object.assign(new Error('너무 큼'), { status: 413 }); return put(h, ...x); };
+    await expect(uploadPendingFiles(api, db)).rejects.toThrow('너무 큼');
+    expect(puts).toHaveLength(2);
+    expect((await db.files.get(bad))!.uploaded).toBe(0);
+    const d = fakeApi();
+    expect(await uploadPendingFiles(d.api, db, 0)).toBe(0);
+    expect(await uploadPendingFiles(d.api, db, 1)).toBe(1);
+  });
+
   it('다른 기기의 첨부는 서버에서 받아 저장한다', async () => {
     const { api, store } = fakeApi();
     const h = md5Bytes(bytes('remote'));

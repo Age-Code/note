@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { KINDS_VERSION, MemorySyncServer, runSync } from './sync';
+import { KINDS_VERSION, MemorySyncServer, runSync, FILES_FIRST, syncWithFiles, type SyncStore } from './sync';
 import { makeEvent, makeTask } from './tasks';
 import { MemorySyncStore } from './memoryStore';
 import type { CalEvent, Note, Notebook, Task } from './types';
@@ -196,5 +196,54 @@ describe('USN 동기화', () => {
     b.edit('note', 'n1', { diary: { ...auto, placeName: '영일대' } });
     await runSync(a, server);
     expect((await runSync(b, server)).conflicts).toBe(1);
+  });
+
+  it('서버가 노트 하나를 거절해도(너무 큼) 나머지는 올리고, 오류는 알린다', async () => {
+    const server = new MemorySyncServer();
+    const a = new MemorySyncStore();
+    await a.addLocal('notebook', nb('nb1'));
+    for (const g of ['n1', 'n2', 'n3']) await a.addLocal('note', note(g, g));
+    const upload = server.upload.bind(server);
+    server.upload = async (k, e, u) => { if (e.guid === 'n1') throw Object.assign(new Error('노트가 너무 큽니다.'), { status: 413 }); return upload(k, e, u); };
+    await expect(runSync(a, server)).rejects.toThrow('너무 큽니다');
+    expect((await a.dirty()).map((x) => x.entity.guid)).toEqual(['n1']);
+    expect(server.updateCount).toBe(3);
+  });
+
+  it('첨부가 다 올라가기 전에 노트부터 올리고, 첨부 오류가 노트를 막지 않는다', async () => {
+    const order: string[] = [];
+    const report = { full: false, received: 0, sent: 0, conflicts: 0 };
+    const files = async (limit?: number) => { order.push(`files:${limit ?? '전부'}`); throw new Error('첨부 실패'); };
+    await expect(syncWithFiles(files, async () => { order.push('notes'); return report; })).rejects.toThrow('첨부 실패');
+    expect(order).toEqual([`files:${FILES_FIRST}`, 'notes', 'files:전부']);
+  });
+
+  it('올렸다는 표시는 모아 쓰고, 올리다 끊겨도 올린 것은 표시한다', async () => {
+    const server = new MemorySyncServer();
+    const a = new MemorySyncStore();
+    let batches = 0;
+    (a as SyncStore).batch = async (fn) => { batches++; await fn(); };
+    await a.addLocal('notebook', nb('nb1'));
+    for (let i = 0; i < 30; i++) await a.addLocal('note', note(`n${i}`, `노트 ${i}`));
+    const upload = server.upload.bind(server);
+    let n = 0;
+    server.upload = async (...x) => { if (++n > 11) throw new Error('끊김'); return upload(...x); };
+    await expect(runSync(a, server)).rejects.toThrow('끊김');
+    expect(batches).toBe(1);
+    expect(await a.dirty()).toHaveLength(20);
+    server.upload = upload;
+    expect((await runSync(a, server)).conflicts).toBe(0);
+    expect(await a.dirty()).toHaveLength(0);
+    expect(a.all('note')).toHaveLength(30);
+  });
+
+  it('올렸지만 표시하기 전에 꺼진 노트는 다음에 사본을 만들지 않는다', async () => {
+    const server = new MemorySyncServer();
+    const a = new MemorySyncStore();
+    await a.addLocal('note', note('n1', '노트'));
+    await server.upload('note', { ...note('n1', '노트'), dirty: false }, 0);
+    expect((await runSync(a, server)).conflicts).toBe(0);
+    expect(a.all('note')).toHaveLength(1);
+    expect(await a.dirty()).toHaveLength(0);
   });
 });

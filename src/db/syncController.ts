@@ -2,7 +2,7 @@
  * 언제 동기화할지 정한다: 로그인 직후, 로컬 변경 2초 뒤, 30초마다, 창으로 돌아왔을 때, 다시 온라인이 됐을 때.
  * 실패하면 30초부터 최대 5분까지 간격을 늘려 다시 시도한다.
  */
-import { runSync, type SyncReport, type SyncServer } from '../core/sync';
+import { runSync, syncWithFiles, type SyncReport, type SyncServer } from '../core/sync';
 import type { Table } from 'dexie';
 import { db as defaultDb, type NoteDB } from './db';
 import { dexieSyncStore, pendingChanges } from './repo';
@@ -167,11 +167,10 @@ export class SyncController {
     this.running = (async () => {
       this.set({ phase: 'syncing' });
       try {
-        // 첨부를 먼저 올려야 노트를 받은 다른 기기가 바로 그림을 받을 수 있다
-        if (this.files) await uploadPendingFiles(this.files, this.d);
-        const report = await runSync(dexieSyncStore(this.d), this.server);
-        // 받는 동안 새로 들어온 노트에 든 파일(이 기기에서 넣었던 것)도 올린다
-        if (this.files) await uploadPendingFiles(this.files, this.d);
+        const report = await syncWithFiles(
+          async (limit) => { if (this.files) await uploadPendingFiles(this.files, this.d, limit); },
+          () => runSync(dexieSyncStore(this.d), this.server),
+        );
         // 안 쓰는 첨부 정리는 모든 노트 본문을 훑는다(노트가 많으면 무거움). 한 시간 지나야 지울 수 있으니 한 시간에 한 번만
         if (Date.now() - this.lastGc >= GC_EVERY) {
           this.lastGc = Date.now();

@@ -8,6 +8,7 @@
 import { db as defaultDb, type FileRow, type NoteDB } from './db';
 import { collectResources, md5Bytes } from '../core/files';
 import type { FileApi } from '../core/fileApi';
+import { UploadErrors } from '../core/sync';
 
 export const GC_GRACE_MS = 3_600_000;
 
@@ -42,24 +43,26 @@ export async function pendingFileCount(d: NoteDB = defaultDb): Promise<number> {
   return pending.filter((h) => refs.has(h)).length;
 }
 
-/** 노트에 든 파일 중 서버에 없는 것을 올린다. 올린 개수를 돌려준다. */
-export async function uploadPendingFiles(api: FileApi, d: NoteDB = defaultDb): Promise<number> {
+/** 노트에 든 파일 중 서버에 없는 것을 (limit개까지) 올린다. 올린 개수를 돌려준다. */
+export async function uploadPendingFiles(api: FileApi, d: NoteDB = defaultDb, limit = Infinity): Promise<number> {
   const pending = await d.files.where('uploaded').equals(0).primaryKeys();
   if (!pending.length) return 0;
   const refs = await referencedHashes(d);
-  const want = pending.filter((h) => refs.has(h));
+  const want = pending.filter((h) => refs.has(h)).slice(0, limit);
   if (!want.length) return 0;
   const missing = new Set(await api.missing(want));
   let sent = 0;
+  const errors = new UploadErrors();
   for (const h of want) {
     if (missing.has(h)) {
       const row = await d.files.get(h);
       if (!row) continue;
-      await api.put(h, row.data, row.mime);
+      if (!(await errors.run(() => api.put(h, row.data, row.mime)))) continue;
       sent++;
     }
     await d.files.update(h, { uploaded: 1 });
   }
+  errors.done();
   return sent;
 }
 
