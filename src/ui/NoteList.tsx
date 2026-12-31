@@ -7,6 +7,7 @@ import { createPortal } from 'react-dom';
 import { ArrowDownWideNarrow, ArrowUpNarrowWide, Bell, Sparkles, CheckCircle2, ChevronDown, ChevronRight, SlidersHorizontal } from 'lucide-react';
 import { EmptyNotesArt } from './EmptyArt';
 import { db } from '../db/db';
+import { useAllNotes } from '../db/liveNotes';
 import { repo } from '../db/repo';
 import type { Note, Tag, Task } from '../core/types';
 import { applyFilter, pinnedFirst } from '../core/noteFilter';
@@ -71,13 +72,14 @@ export function tagWithChildren(tags: Tag[], guid: string): Set<string> {
 export function useVisibleNotes(view: View, sort: SortKey) {
   const ai = useAi();
   const { dir, filter } = useListPrefs();
-  const data = useLiveQuery(async () => ({
-    notes: await db.notes.toArray(),
+  const all = useAllNotes();
+  const rest = useLiveQuery(async () => ({
     notebooks: await db.notebooks.toArray(),
     tags: await db.tags.toArray(),
     tasks: await db.tasks.toArray(),
     eventNotes: new Set((await db.events.toArray()).map((e) => e.noteGuid).filter(Boolean) as string[]),
   }), []);
+  const data = useMemo(() => (all && rest ? { ...rest, notes: all } : undefined), [all, rest]);
   return useMemo(() => {
     if (!data) return { notes: [] as Note[], data, pinnedCount: 0 };
     const nbMap = new Map(data.notebooks.map((n) => [n.guid, n]));
