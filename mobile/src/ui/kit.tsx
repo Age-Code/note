@@ -85,8 +85,9 @@ export function Empty({ icon, title, body }: { icon?: ReactNode; title: string; 
   );
 }
 
-export function openNote(guid: string) {
-  router.push({ pathname: '/note/[guid]', params: { guid } });
+/** find: 검색어. 있으면 본문의 찾은 곳으로 간다 */
+export function openNote(guid: string, find?: string) {
+  router.push({ pathname: '/note/[guid]', params: find ? { guid, find } : { guid } });
 }
 
 /** 문서 스캔 → 만든 노트 열기 */
@@ -286,13 +287,15 @@ export function EmptyState({ title, body, action, onAction, color, icon }: { tit
   );
 }
 
-export function NoteList({ notes, showNotebook, trash, header, empty, onPress, bottomPad = 160, selecting, onSelectEnd, onScroll, scrollEventThrottle }: {
+export function NoteList({ notes, showNotebook, trash, header, empty, onPress, find, bottomPad = 160, selecting, onSelectEnd, onScroll, scrollEventThrottle }: {
   notes: Note[];
   showNotebook?: boolean;
   trash?: boolean;
   header?: ReactNode;
   empty?: ReactNode;
   onPress?(n: Note): void;
+  /** 검색 결과 목록: 노트를 열 때 넘길 검색어 */
+  find?: string;
   bottomPad?: number;
   /** ··· → 노트 선택으로 고르기 모드를 켠다 */
   selecting?: boolean;
@@ -329,7 +332,7 @@ export function NoteList({ notes, showNotebook, trash, header, empty, onPress, b
             <NoteRow note={item} view={view} show={show} showNotebook={showNotebook && view !== 'card'} trash={trash}
               checked={picked ? picked.includes(item.guid) : undefined}
               onLongPress={canPick ? () => toggle(item.guid) : undefined}
-              onPress={() => { if (swipeJustEnded()) return; if (picked) toggle(item.guid); else if (onPress) onPress(item); else openNote(item.guid); }} />
+              onPress={() => { if (swipeJustEnded()) return; if (picked) toggle(item.guid); else if (onPress) onPress(item); else openNote(item.guid, find); }} />
           );
           // 실물처럼 줄을 왼쪽으로 밀면 더보기 · 바로가기 · 삭제 (카드 보기·고르기·휴지통 목록은 빼고)
           if (!canPick || cols > 1) return row;

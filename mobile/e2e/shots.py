@@ -313,6 +313,15 @@ def s_search():
     enter()
     sh('input keyevent 111')
     shot('14-검색')
+    # 결과를 누르면 노트가 열리고 본문의 찾은 곳에 표시된다 ('목요일'은 본문에만 있음)
+    tap('지우기', timeout=10)
+    type_text('목요일')
+    enter()
+    sh('input keyevent 111')
+    tap('주간 회의 메모', timeout=10)
+    wait_for('1 / 1', timeout=15)
+    shot('14b-검색-찾은-위치')
+    back()
     back()
 
 

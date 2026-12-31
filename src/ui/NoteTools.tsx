@@ -7,12 +7,13 @@ import type { Editor } from '@tiptap/react';
 import { ChevronLeft, ChevronRight, MoreHorizontal, Tag as TagIcon, X } from 'lucide-react';
 import { tagChipStyle } from './tagStyle';
 import type { Note, Notebook, Tag } from '../core/types';
-import { clearFind, findState, replaceAll, replaceCurrent, setFindQuery, stepFind } from './findInNote';
+import { clearFind, findState, holdFind, replaceAll, replaceCurrent, setFindQuery, stepFind } from './findInNote';
 import { HIGHLIGHTS, TEXT_COLORS } from './formatKit';
 import { keyLabel } from '../desktop/platform';
 
-export function FindBar({ editor, canReplace, replace: wantReplace, onClose, toast }: { editor: Editor; canReplace: boolean; /** 바꾸기 창으로 열기 (Ctrl+H) */ replace?: boolean; onClose(): void; toast(m: string): void }) {
+export function FindBar({ editor, canReplace, replace: wantReplace, initial, onClose, toast }: { editor: Editor; canReplace: boolean; /** 바꾸기 창으로 열기 (Ctrl+H) */ replace?: boolean; /** 검색 결과에서 왔을 때: 이 글을 바로 찾고, 포커스는 가져오지 않는다 */ initial?: string; onClose(): void; toast(m: string): void }) {
   const [query, setQuery] = useState(() => {
+    if (initial) return initial;
     const { from, to, empty } = editor.state.selection;
     const sel = empty ? '' : editor.state.doc.textBetween(from, to, ' ');
     return sel.length <= 80 && !sel.includes('\n') ? sel : '';
@@ -23,8 +24,9 @@ export function FindBar({ editor, canReplace, replace: wantReplace, onClose, toa
   const inputRef = useRef<HTMLInputElement>(null);
   const s = findState(editor.state);
 
-  useEffect(() => { inputRef.current?.focus(); inputRef.current?.select(); }, []);
+  useEffect(() => { if (initial) return; inputRef.current?.focus(); inputRef.current?.select(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setFindQuery(editor, query, caseSensitive); }, [query, caseSensitive, editor]);
+  useEffect(() => (initial ? holdFind(editor) : undefined), [editor]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => clearFind(editor), [editor]);
 
   const close = () => { onClose(); editor.commands.focus(); };

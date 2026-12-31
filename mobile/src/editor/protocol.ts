@@ -40,7 +40,7 @@ export type ToEditor =
   /** 이 노트 작업들의 지금 상태 (본문 작업 줄) */
   | { type: 'tasks'; list: TaskLineState[] }
   /** 노트 안 찾기 (빈 글이면 끝) · 다음/이전 · 바꾸기 */
-  | { type: 'findQuery'; query: string; caseSensitive: boolean }
+  | { type: 'findQuery'; query: string; caseSensitive: boolean; /** 막 연 노트: 그림이 늦게 떠도 찾은 곳에 머문다 */ hold?: boolean }
   | { type: 'findStep'; dir: 1 | -1 }
   | { type: 'findReplace'; text: string; all: boolean };
 

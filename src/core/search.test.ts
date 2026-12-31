@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { matchNote, parseQuery, resolveDate, tokenize } from './search';
+import { findTarget, matchNote, parseQuery, resolveDate, tokenize } from './search';
 import type { Note } from './types';
 
 const NOW = new Date(2026, 11, 5, 12).getTime(); // 2026-12-05 (토)
@@ -93,5 +93,28 @@ describe('첨부에서 뽑은 글 (AI 글자 인식·받아쓰기)', () => {
     expect(matchNote(parseQuery('영수증'), { ...base, resources: res }, c2)).toBe(true);
     expect(matchNote(parseQuery('영수증'), { ...base, resources: res }, ctx)).toBe(false);
     expect(matchNote(parseQuery('-영수증'), { ...base, resources: res }, c2)).toBe(false);
+  });
+});
+
+describe('검색 결과에서 찾아갈 글', () => {
+  const p = (...content: object[]) => ({ type: 'paragraph', content });
+  const t = (text: string) => ({ type: 'text', text });
+  const body = { type: 'doc', content: [p(t('제주 '), t('여행 준비')), p(t('숙소는 Hotel Jeju, 우산 챙기기')), { type: 'noteTask', attrs: { title: '항공권 예매' } }] };
+  it('이어진 구절이 있으면 구절, 없으면 본문에 든 첫 낱말', () => {
+    expect(findTarget('제주 여행', body)).toBe('제주 여행');
+    expect(findTarget('여행 우산', body)).toBe('여행');
+    expect(findTarget('부산 우산', body)).toBe('우산');
+    expect(findTarget('"여행 준비"', body)).toBe('여행 준비');
+    expect(findTarget('hotel', body)).toBe('hotel');
+    expect(findTarget('hot*', body)).toBe('hot');
+  });
+  it('조건·제외 낱말은 빼고, 갈 곳이 없으면 null', () => {
+    expect(findTarget('tag:여행 우산 -제주', body)).toBe('우산');
+    expect(findTarget('NOT (제주 OR 여행) 숙소', body)).toBe('숙소');
+    expect(findTarget('tag:여행', body)).toBeNull();
+    expect(findTarget('회의', body)).toBeNull();
+    expect(findTarget('항공권', body)).toBeNull();
+    expect(findTarget('준비 숙소는', body)).toBe('준비');
+    expect(findTarget('', body)).toBeNull();
   });
 });
