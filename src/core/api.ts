@@ -68,6 +68,12 @@ export interface BinHttp {
   get(path: string): Promise<{ data: ArrayBuffer; mime: string } | null>;
 }
 
+/**
+ * 파일 하나를 올리는 데 줄 시간: 기본 2분, 큰 파일은 느린 연결(초당 30 KB)로도 끝날 만큼 더.
+ * 2분으로 고정했을 때는 느린 연결에서 큰 파일이 매번 중간에 끊겨 끝내 올라가지 않았다.
+ */
+export const uploadTimeout = (bytes: number, base = 120_000) => Math.max(base, Math.ceil(bytes / 30));
+
 export function createBinHttp(o: HttpOptions): BinHttp {
   const f = o.fetch ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
   const call = async (method: 'GET' | 'PUT', path: string, body?: ArrayBuffer | Uint8Array, mime?: string) => {
@@ -77,7 +83,7 @@ export function createBinHttp(o: HttpOptions): BinHttp {
     if (token) headers.authorization = `Bearer ${token}`;
     let res: Response;
     try {
-      res = await f(`${o.baseUrl}${path}`, { method, headers, body: body as BodyInit | undefined, signal: AbortSignal.timeout(o.timeoutMs ?? 120_000) });
+      res = await f(`${o.baseUrl}${path}`, { method, headers, body: body as BodyInit | undefined, signal: AbortSignal.timeout(body ? uploadTimeout(body.byteLength, o.timeoutMs) : o.timeoutMs ?? 120_000) });
     } catch {
       throw new ApiError('서버에 연결하지 못했습니다. 인터넷 연결을 확인하세요.', 0);
     }

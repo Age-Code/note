@@ -78,6 +78,24 @@ describe('첨부 파일 (이 기기)', () => {
     expect(await uploadPendingFiles(d.api, db, 1)).toBe(1);
   });
 
+  it('첨부 하나만 자꾸 끊겨도 뒤의 것은 올리고, 잇따라 끊기면 멈춘다', async () => {
+    const hs = await Promise.all(['a', 'b', 'c', 'd', 'e'].map((x) => storeFile(bytes(x), 'image/png', 0, db)));
+    for (const h of hs) await repo.createNote(undefined, { content: imageDoc(h) });
+    const { api, puts } = fakeApi();
+    const put = api.put.bind(api);
+    const drop = () => Object.assign(new Error('연결 끊김'), { status: 0 });
+    const [first] = [...hs].sort();
+    api.put = async (h, ...x) => { if (h === first) throw drop(); return put(h, ...x); };
+    await expect(uploadPendingFiles(api, db)).rejects.toThrow('연결 끊김');
+    expect(puts).toHaveLength(4);
+    let tries = 0;
+    await db.files.toCollection().modify({ uploaded: 0 });
+    const off = fakeApi().api;
+    off.put = async () => { tries++; throw drop(); };
+    await expect(uploadPendingFiles(off, db)).rejects.toThrow('연결 끊김');
+    expect(tries).toBe(3);
+  });
+
   it('다른 기기의 첨부는 서버에서 받아 저장한다', async () => {
     const { api, store } = fakeApi();
     const h = md5Bytes(bytes('remote'));
