@@ -159,6 +159,8 @@ export async function runSync(store: SyncStore, server: SyncServer, maxEntries =
   // 3) 올리기 — 노트북·태그를 먼저 올려야 노트가 가리킬 대상이 서버에 있다.
   const order: EntityKind[] = ['notebook', 'tag', 'search', 'note', 'task', 'event', 'template', 'pref'];
   const errors = new UploadErrors();
+  // 노트 하나만 자꾸 끊겨도 뒤의 노트를 막지 않는다. 노트북·태그는 노트가 가리키므로 끊기면 바로 멈춘다
+  const noteErrors = new UploadErrors(DROPS);
   const dirty = (await store.dirty()).sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
   // 올렸다는 표시는 모아서 한 번에 쓴다. 노트마다 쓰면 그때마다 화면이 노트 전체를 다시 읽어, 많이 올릴 때 노트 하나에 0.3초씩 걸렸다.
   // 표시하기 전에 꺼져도 다음 동기화에서 서버본과 같은 것을 알아보고 넘어간다(사본이 생기지 않음).
@@ -177,7 +179,7 @@ export async function runSync(store: SyncStore, server: SyncServer, maxEntries =
   try {
     for (const { kind, entity } of dirty) {
       let res!: UploadResult;
-      if (!(await errors.run(async () => { res = await server.upload(kind, { ...entity, dirty: false }, entity.usn); }))) continue;
+      if (!(await (kind === 'note' ? noteErrors : errors).run(async () => { res = await server.upload(kind, { ...entity, dirty: false }, entity.usn); }))) continue;
       if (res.ok) {
         marks.push({ kind, entity, usn: res.usn });
         lastUsn = Math.max(lastUsn, res.usn);
@@ -209,13 +211,14 @@ export async function runSync(store: SyncStore, server: SyncServer, maxEntries =
   await store.setSyncMark(after.updateCount === lastUsn ? lastUsn : afterUSN, after.currentTime);
   if (kindsOutdated) await store.setKindsVersion?.(KINDS_VERSION);
   errors.done();
+  noteErrors.done();
   return report;
 }
 
 /**
  * 하나씩 올리다 서버가 그것만 거절하면(너무 큼 413, 형식 422) 건너뛰고 나머지를 계속 올린다.
  * 하나 때문에 뒤의 노트·첨부가 모두 이 기기에만 남지 않게. 로그인 만료·용량 부족은 바로 멈춘다.
- * 연결 끊김(status 0)도 바로 멈추지만, 첨부는 큰 파일 하나만 끊기는 일이 있어 drops번 잇따라 끊길 때만 멈춘다.
+ * 연결 끊김(status 0)도 바로 멈추지만, 노트·첨부는 큰 것 하나만 끊기는 일이 있어 drops번 잇따라 끊길 때만 멈춘다.
  * 건너뛴 것은 '안 올라감'으로 남고, done()이 오류를 알린다.
  */
 export class UploadErrors {
@@ -239,11 +242,43 @@ export class UploadErrors {
   }
 }
 
-/** 첨부가 이만큼 잇따라 끊기면 연결이 안 되는 것으로 보고 멈춘다 */
-export const FILE_DROPS = 3;
+/** 노트·첨부가 이만큼 잇따라 끊기면 연결이 안 되는 것으로 보고 멈춘다 */
+export const DROPS = 3;
 
-/** 노트보다 먼저 올릴 첨부 수 */
+/** 노트보다 먼저 올릴 첨부 수와 시간. 느린 연결에서 첨부가 노트를 오래 막지 않게 한다 */
 export const FILES_FIRST = 20;
+const FILES_FIRST_MS = 20_000;
+
+/**
+ * 첨부를 작은 것부터 올린다. limit이 있으면(노트보다 먼저 올릴 때) 그 개수·시간까지만, 한 번 끊기면 바로 노트로 넘어간다.
+ * put은 올렸으면 true, 이 기기에 내용이 없으면 false.
+ */
+export async function uploadFiles<F extends { hash: string; size: number }>(
+  pending: F[],
+  limit: number,
+  missingOf: (hashes: string[]) => Promise<string[]>,
+  put: (f: F) => Promise<boolean>,
+  mark: (hash: string) => unknown,
+): Promise<number> {
+  const first = limit !== Infinity;
+  const want = [...pending].sort((a, b) => (a.size || Infinity) - (b.size || Infinity) || 0).slice(0, limit);
+  if (!want.length) return 0;
+  const start = Date.now();
+  const errors = new UploadErrors(first ? 1 : DROPS);
+  const missing = new Set(await missingOf(want.map((f) => f.hash)));
+  let sent = 0;
+  for (const f of want) {
+    if (first && Date.now() - start >= FILES_FIRST_MS) break;
+    if (missing.has(f.hash)) {
+      let had = false;
+      if (!(await errors.run(async () => { had = await put(f); })) || !had) continue;
+      sent++;
+    }
+    await mark(f.hash);
+  }
+  errors.done();
+  return sent;
+}
 
 /**
  * 첨부와 노트를 함께 동기화한다. 평소에는 첨부가 먼저 올라가 다른 기기가 그림을 바로 받는다.

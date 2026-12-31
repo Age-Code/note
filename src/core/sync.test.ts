@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { KINDS_VERSION, MemorySyncServer, runSync, FILES_FIRST, syncWithFiles, type SyncStore } from './sync';
+import { KINDS_VERSION, MemorySyncServer, runSync, FILES_FIRST, syncWithFiles, uploadFiles, type SyncStore } from './sync';
 import { makeEvent, makeTask } from './tasks';
 import { MemorySyncStore } from './memoryStore';
 import type { CalEvent, Note, Notebook, Task } from './types';
@@ -208,6 +208,43 @@ describe('USN 동기화', () => {
     await expect(runSync(a, server)).rejects.toThrow('너무 큽니다');
     expect((await a.dirty()).map((x) => x.entity.guid)).toEqual(['n1']);
     expect(server.updateCount).toBe(3);
+  });
+
+  it('노트 하나만 자꾸 끊겨도 뒤의 노트는 올리고, 잇따라 끊기면 멈춘다', async () => {
+    const server = new MemorySyncServer();
+    const a = new MemorySyncStore();
+    await a.addLocal('notebook', nb('nb1'));
+    for (let i = 0; i < 8; i++) await a.addLocal('note', note(`n${i}`, `노트 ${i}`));
+    const drop = () => Object.assign(new Error('연결 끊김'), { status: 0 });
+    const upload = server.upload.bind(server);
+    server.upload = async (k, e, u) => { if (e.guid === 'n0') throw drop(); return upload(k, e, u); };
+    await expect(runSync(a, server)).rejects.toThrow('연결 끊김');
+    expect((await a.dirty()).map((x) => x.entity.guid)).toEqual(['n0']);
+    let tries = 0;
+    const b = new MemorySyncStore();
+    for (let i = 0; i < 8; i++) await b.addLocal('note', note(`m${i}`, `노트 ${i}`));
+    server.upload = async () => { tries++; throw drop(); };
+    await expect(runSync(b, server)).rejects.toThrow('연결 끊김');
+    expect(tries).toBe(3);
+    // 노트북이 끊기면 그것을 가리키는 노트를 먼저 올리지 않는다
+    tries = 0;
+    await b.addLocal('notebook', nb('nb2'));
+    await expect(runSync(b, server)).rejects.toThrow('연결 끊김');
+    expect(tries).toBe(1);
+  });
+
+  it('노트보다 먼저 올리는 첨부는 작은 것부터, 한 번 끊기면 노트로 넘어간다', async () => {
+    const list = [{ hash: '큰', size: 9 }, { hash: '모름', size: 0 }, { hash: '작은', size: 1 }, { hash: '중간', size: 5 }];
+    const tried: string[] = [];
+    const marked: string[] = [];
+    const put = async (f: { hash: string }) => { tried.push(f.hash); if (f.hash === '중간') throw Object.assign(new Error('연결 끊김'), { status: 0 }); return true; };
+    const run = (limit: number) => uploadFiles(list, limit, async (h) => h, put, (h) => marked.push(h));
+    await expect(run(3)).rejects.toThrow('연결 끊김');
+    expect(tried).toEqual(['작은', '중간']);
+    tried.length = marked.length = 0;
+    await expect(run(Infinity)).rejects.toThrow('연결 끊김');
+    expect(tried).toEqual(['작은', '중간', '큰', '모름']);
+    expect(marked).toEqual(['작은', '큰', '모름']);
   });
 
   it('첨부가 다 올라가기 전에 노트부터 올리고, 첨부 오류가 노트를 막지 않는다', async () => {

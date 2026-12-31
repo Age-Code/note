@@ -7,7 +7,7 @@ import { AppState } from 'react-native';
 import { useSyncExternalStore } from 'react';
 import { ApiError, createHttp, seg } from '@core/api';
 import { HttpSyncServer } from '@core/httpServer';
-import { FILE_DROPS, runSync, syncWithFiles, UploadErrors, type SyncReport } from '@core/sync';
+import { runSync, syncWithFiles, uploadFiles, type SyncReport } from '@core/sync';
 import { FileApi, type FileScope } from '@core/fileApi';
 import { createBinHttp } from '@core/api';
 import { randomSecretWeb, startGoogleAppLogin, type GoogleAppLogin } from '@core/googleLogin';
@@ -235,19 +235,17 @@ export async function uploadFileNow(hash: string, scope: FileScope = { kind: 'mi
 
 /** 노트에 든 파일 중 서버에 없는 것을 올린다. limit이 있으면 그 개수까지만 */
 async function uploadPendingFiles(limit = Infinity) {
-  const want = store.pendingFiles().slice(0, limit);
-  if (!want.length) return;
-  const errors = new UploadErrors(FILE_DROPS);
-  const missing = new Set(await fileApi.missing(want.map((f) => f.hash)));
-  for (const f of want) {
-    if (missing.has(f.hash)) {
+  await uploadFiles(
+    store.pendingFiles(),
+    limit,
+    (hs) => fileApi.missing(hs),
+    async (f) => {
       const bytes = blobs.readBytes(f.hash);
-      if (!bytes) continue;
-      if (!(await errors.run(() => fileApi.put(f.hash, bytes, f.mime)))) continue;
-    }
-    store.markFileUploaded(f.hash);
-  }
-  errors.done();
+      if (bytes) await fileApi.put(f.hash, bytes, f.mime);
+      return !!bytes;
+    },
+    (hash) => store.markFileUploaded(hash),
+  );
 }
 
 // ── 동기화 ──────────────────────────────────────────
@@ -336,8 +334,10 @@ class MobileSync {
         this.failures = 0;
         this.set({ phase: 'idle', lastSync: Date.now(), error: null, lastReport: report, pending: store.pendingChanges() });
       } catch (e) {
-        this.failures++;
-        this.set({ phase: 'error', error: authMessage(e), pending: store.pendingChanges() });
+        const pending = store.pendingChanges();
+        // 조금이라도 올렸으면 기다리는 시간을 늘리지 않는다 (느린 연결에서 대량으로 올릴 때 5분씩 쉬지 않게)
+        this.failures = pending < this.status.pending ? 1 : this.failures + 1;
+        this.set({ phase: 'error', error: authMessage(e), pending });
       }
     })();
     await this.running;

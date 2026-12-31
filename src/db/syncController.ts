@@ -179,8 +179,10 @@ export class SyncController {
         this.failures = 0;
         this.set({ phase: 'idle', lastSync: Date.now(), error: null, lastReport: report, pending: await pendingChanges(this.d) });
       } catch (e) {
-        this.failures++;
-        this.set({ phase: 'error', error: e instanceof Error ? e.message : String(e), pending: await pendingChanges(this.d) });
+        const pending = await pendingChanges(this.d);
+        // 조금이라도 올렸으면 기다리는 시간을 늘리지 않는다 (느린 연결에서 대량으로 올릴 때 5분씩 쉬지 않게)
+        this.failures = pending < this.status.pending ? 1 : this.failures + 1;
+        this.set({ phase: 'error', error: e instanceof Error ? e.message : String(e), pending });
       }
     })();
     await this.running;
