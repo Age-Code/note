@@ -121,4 +121,9 @@ describe('ical', () => {
     expect(u.webcal).toBe('webcal://note.example.com/api/calendar/abc.ics');
     expect(u.google).toBe('https://calendar.google.com/calendar/r?cid=webcal%3A%2F%2Fnote.example.com%2Fapi%2Fcalendar%2Fabc.ics');
   });
+
+  it('일정 이름이 255자를 넘으면 잘라서 가져온다 (한 개 때문에 파일 전체가 멈추지 않게)', () => {
+    const r = parseIcs(['BEGIN:VCALENDAR', 'BEGIN:VEVENT', 'UID:long', `SUMMARY:${'가'.repeat(290)}`, 'DTSTART:20261231T010000Z', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n'));
+    expect(r.events[0].title).toHaveLength(255);
+  });
 });

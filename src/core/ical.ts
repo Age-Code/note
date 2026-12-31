@@ -5,6 +5,7 @@
  */
 import { seg, type Http } from './api';
 import type { CalEvent, Repeat } from './types';
+import { TASK_TITLE_MAX } from './tasks';
 
 export interface CalFeed {
   enabled: boolean;
@@ -226,7 +227,7 @@ function toEvent(props: Prop[]): IcsEvent | null {
   const uid = get('UID')?.value.trim() || `${start.at}-${get('SUMMARY')?.value ?? ''}`;
   return {
     uid,
-    title: unescapeText(get('SUMMARY')?.value ?? '').trim().slice(0, 300) || '제목 없는 일정',
+    title: unescapeText(get('SUMMARY')?.value ?? '').trim().slice(0, TASK_TITLE_MAX) || '제목 없는 일정',
     description: unescapeText(get('DESCRIPTION')?.value ?? '').slice(0, 5000),
     location: unescapeText(get('LOCATION')?.value ?? '').trim().slice(0, 300),
     start: start.at,

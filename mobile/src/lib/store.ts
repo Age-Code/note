@@ -705,6 +705,14 @@ export const syncStore: SyncStore = {
     del(kind, guid);
     syncWrote();
   },
+  async recheckFiles(note) {
+    for (const { hash } of note.resources ?? collectResources(note.content)) {
+      const cur = files.get(hash);
+      if (!cur?.uploaded) continue;
+      files.set(hash, { ...cur, uploaded: 0 });
+      kv.put('file', hash, { ...cur, uploaded: 0 });
+    }
+  },
   pendingExpunges: async () => [...expunges.values()],
   async clearExpunge(kind, guid) {
     expunges.delete(`${kind}:${guid}`);

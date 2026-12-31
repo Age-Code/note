@@ -61,6 +61,8 @@ function Panel({ anchor, groups, trash, info, onClose }: { anchor: HTMLElement |
   const match = (a: NoteAction) => !words || `${a.label} ${a.keywords ?? ''}`.toLowerCase().includes(words);
   const shown = groups.map((g) => ({ ...g, items: g.items.filter(match) })).filter((g) => g.items.length);
   const flat = shown.flatMap((g) => g.items).filter((a) => !a.disabled && !a.sub);
+  // 찾기로도 보이되, 실수로 지우지 않게 Enter로는 고르지 않는다(flat에 넣지 않음)
+  const showTrash = !!trash && (!words || '휴지통으로 이동 삭제 지우기 delete trash'.includes(words));
   const run = (f: () => void) => { onClose(); f(); };
   const row = 'flex h-[33px] w-full items-center gap-2.5 rounded-md px-2 text-left text-[14px] font-medium text-ink-menu hover:bg-surface disabled:opacity-40';
 
@@ -101,11 +103,11 @@ function Panel({ anchor, groups, trash, info, onClose }: { anchor: HTMLElement |
                 ))}
               </div>
             ))}
-            {!shown.length && <p className="px-2 py-3 text-[13px] text-ink-3">맞는 동작이 없습니다</p>}
-            {trash && !words && (
+            {!shown.length && !showTrash && <p className="px-2 py-3 text-[13px] text-ink-3">맞는 동작이 없습니다</p>}
+            {showTrash && (
               <>
                 <div className="-mx-2 my-1.5 border-t border-line/70" />
-                <button role="menuitem" onClick={() => run(trash)} className={`${row} text-danger`}><Trash2 size={16} /> 휴지통으로 이동</button>
+                <button role="menuitem" onClick={() => run(trash!)} className={`${row} text-danger`}><Trash2 size={16} /> 휴지통으로 이동</button>
               </>
             )}
           </div>

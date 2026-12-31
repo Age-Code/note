@@ -92,7 +92,13 @@ const httpOptions = {
   onUnauthorized: () => setSession(null),
 };
 export const http = createHttp(httpOptions);
-const syncServer = new HttpSyncServer(http);
+// 동기화 답을 기다리는 사이 로그아웃했으면 그 답을 쓰지 않는다 (지운 노트가 이 기기에 다시 생기지 않게)
+const syncServer = new HttpSyncServer(async (method, path, body) => {
+  const token = getSession()?.token;
+  const r = await http(method, path, body);
+  if (!token || getSession()?.token !== token) throw new ApiError('로그아웃되어 동기화를 멈췄습니다.', 401);
+  return r;
+});
 export const fileApi = new FileApi(http, createBinHttp(httpOptions));
 
 export function chooseLocalOnly() {

@@ -144,3 +144,14 @@ describe('검색: 작업·리마인더', () => {
     expect(m('reminderDoneTime:*', { attributes: { reminderOrder: 1, reminderDoneTime: 5 } })).toBe(true);
   });
 });
+
+describe('오래된 반복 일정', () => {
+  it('몇 년 전에 시작한 매월·매년 일정도 달력에 나온다', () => {
+    for (const freq of ['monthly', 'yearly'] as const)
+      for (let y = 2000; y <= 2026; y++) {
+        const start = new Date(y, 5, 15, 10).getTime();
+        const e = makeEvent({ start, repeat: { freq, interval: 1 } });
+        expect(occurrences(e, new Date(2026, 5, 1).getTime(), new Date(2026, 6, 1).getTime()).map((o) => o.start)).toEqual([new Date(2026, 5, 15, 10).getTime()]);
+      }
+  });
+});

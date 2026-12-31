@@ -13,6 +13,7 @@ import { assertUniqueName, normalizeNoteTitle, validateName, validateTagName, Va
 import { LIMITS } from '../core/limits';
 import { sameContent, type AnyEntity, type SyncStore } from '../core/sync';
 import { gcLocalFiles, pendingFileCount } from './files';
+import { collectResources } from '../core/files';
 import { isTagColor, type TagColor } from '../core/tagColors';
 
 export function createRepo(db: NoteDB = defaultDb) {
@@ -553,7 +554,7 @@ export function dexieSyncStore(d: NoteDB = defaultDb): SyncStore {
       await r.reconcileDefaults();
       await r.rescueOrphans();
     },
-    batch: (fn) => d.transaction('rw', [d.notes, d.notebooks, d.tags, d.searches, d.tasks, d.events, d.templates, d.prefs], fn),
+    batch: (fn) => d.transaction('rw', [d.notes, d.notebooks, d.tags, d.searches, d.tasks, d.events, d.templates, d.prefs, d.files], fn),
     async getLastUsn() { return ((await d.meta.get('lastUsn'))?.value as number) ?? 0; },
     async getLastSyncTime() { return ((await d.meta.get('lastSync'))?.value as number) ?? 0; },
     // 처음 받는 기기(lastUsn 0)는 어차피 전부 받으므로 판을 따지지 않는다
@@ -582,6 +583,10 @@ export function dexieSyncStore(d: NoteDB = defaultDb): SyncStore {
     },
     async addLocal(kind, entity) { await tableOf(d, kind).put({ ...entity, dirty: true }); },
     async remove(kind, guid) { await tableOf(d, kind).delete(guid); },
+    async recheckFiles(note) {
+      const hashes = (note.resources ?? collectResources(note.content)).map((r) => r.hash);
+      if (hashes.length) await d.files.where('hash').anyOf(hashes).modify({ uploaded: 0 });
+    },
     async pendingExpunges() { return (await d.expunges.toArray()).map(({ kind, guid }) => ({ kind, guid })); },
     async clearExpunge(kind, guid) { await d.expunges.delete(`${kind}:${guid}`); },
   };

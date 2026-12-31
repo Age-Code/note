@@ -3,6 +3,7 @@
  * 위젯: 노트 · 스크래치 패드 · 오늘 노트 · 고정 노트 · 내 작업 · 캘린더 · 바로가기 · 태그 · 노트북 · 최근 첨부 · 필터한 노트.
  * '꾸미기'에서 추가·삭제·순서·너비를 바꾸고, 배치와 스크래치 패드는 여러 기기에서 같이 쓴다(공용 설정).
  */
+import { focusDialog } from '../focusDialog';
 import { noteTitle } from '../../core/diary';
 import { tagChipStyle } from '../tagStyle';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
@@ -517,7 +518,7 @@ export function DailySettingsDialog({ onClose }: { onClose(): void }) {
   const [picking, setPicking] = useState(false);
   return (
     <div className="sn-backdrop fixed inset-0 z-40 flex items-center justify-center" onMouseDown={onClose}>
-      <div role="dialog" aria-label="데일리 노트 설정" className="w-[440px] rounded-2xl border border-line bg-app p-6 shadow-modal" onMouseDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.key === 'Escape' && !picking && onClose()}>
+      <div role="dialog" ref={focusDialog} tabIndex={-1} aria-label="데일리 노트 설정" className="outline-none w-[440px] rounded-2xl border border-line bg-app p-6 shadow-modal" onMouseDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.key === 'Escape' && !picking && onClose()}>
         <h2 className="mb-1 text-[18px] font-semibold text-ink">데일리 노트 설정</h2>
         <DailySettingsBody picking={picking} setPicking={setPicking} />
         <div className="mt-5 flex justify-end"><button onClick={onClose} className="h-9 rounded-full bg-primary px-4 text-[14px] font-semibold text-on-primary">완료</button></div>

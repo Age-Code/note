@@ -194,9 +194,9 @@ export function occurrences(e: CalEvent, from: Timestamp, to: Timestamp, max = 5
   const len = e.end - e.start;
   if (!e.repeat) return e.start < to && e.end > from ? [{ event: e, start: e.start, end: e.end }] : [];
   const out: Occurrence[] = [];
-  // 멀리 떨어진 기간은 대략 건너뛴다
+  // 멀리 떨어진 기간은 대략 건너뛴다. 가장 긴 달·해로 나눠야 지나치지 않는다 (28일로 나눌 때는 2년쯤 지난 매월 일정이 달력에서 사라졌다)
   let i = 0;
-  const approx = { daily: DAY, weekly: 7 * DAY, monthly: 28 * DAY, yearly: 365 * DAY }[e.repeat.freq] * e.repeat.interval;
+  const approx = { daily: DAY, weekly: 7 * DAY, monthly: 31 * DAY, yearly: 366 * DAY }[e.repeat.freq] * e.repeat.interval;
   if (from - e.end > approx) i = Math.max(0, Math.floor((from - e.end) / approx) - 2);
   for (let guard = 0; guard < 100_000 && out.length < max; guard++, i++) {
     const s = i === 0 ? e.start : stepRepeat(e.start, e.repeat, i);
