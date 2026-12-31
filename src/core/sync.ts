@@ -214,18 +214,22 @@ export async function runSync(store: SyncStore, server: SyncServer, maxEntries =
 
 /**
  * 하나씩 올리다 서버가 그것만 거절하면(너무 큼 413, 형식 422) 건너뛰고 나머지를 계속 올린다.
- * 하나 때문에 뒤의 노트·첨부가 모두 이 기기에만 남지 않게. 연결 끊김·로그인 만료·용량 부족은 바로 멈춘다.
+ * 하나 때문에 뒤의 노트·첨부가 모두 이 기기에만 남지 않게. 로그인 만료·용량 부족은 바로 멈춘다.
+ * 연결 끊김(status 0)도 바로 멈추지만, 첨부는 큰 파일 하나만 끊기는 일이 있어 drops번 잇따라 끊길 때만 멈춘다.
  * 건너뛴 것은 '안 올라감'으로 남고, done()이 오류를 알린다.
  */
 export class UploadErrors {
   private first: unknown = null;
+  private dropped = 0;
+  constructor(private drops = 1) {}
   async run(fn: () => Promise<unknown>): Promise<boolean> {
     try {
       await fn();
+      this.dropped = 0;
       return true;
     } catch (e) {
       const status = (e as { status?: unknown } | null)?.status;
-      if (status !== 413 && status !== 422) throw e;
+      if (status === 0 ? ++this.dropped >= this.drops : status !== 413 && status !== 422) throw e;
       this.first ??= e;
       return false;
     }
@@ -234,6 +238,9 @@ export class UploadErrors {
     if (this.first) throw this.first;
   }
 }
+
+/** 첨부가 이만큼 잇따라 끊기면 연결이 안 되는 것으로 보고 멈춘다 */
+export const FILE_DROPS = 3;
 
 /** 노트보다 먼저 올릴 첨부 수 */
 export const FILES_FIRST = 20;

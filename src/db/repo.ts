@@ -273,6 +273,21 @@ export function createRepo(db: NoteDB = defaultDb) {
    * 기본 노트북이 둘 이상이면 하나로 정리한다. 로그인 전에 만든 '내 노트북'과 서버에서 받은 기본 노트북이
    * 겹칠 때 생긴다. 서버에 먼저 있던 것(USN이 작은 것)을 남기고, 이름이 같으면 노트를 옮긴 뒤 지운다.
    */
+  /**
+   * 없는 노트북을 가리키는 노트를 기본 노트북으로 옮긴다. 한 기기에서 노트북을 지우는 사이 다른 기기가 그 노트북의 노트를 올리면
+   * 노트만 남아 노트북 화면 어디에도 안 보였다. 지우지 않고 보이게만 하고, 수정한 날짜는 그대로 둔다.
+   */
+  async function rescueOrphans() {
+    await db.transaction('rw', db.notebooks, db.notes, async () => {
+      const nbs = await db.notebooks.toArray();
+      const def = nbs.find((n) => n.isDefault);
+      if (!def) return;
+      const have = new Set(nbs.map((n) => n.guid));
+      const gone = ((await db.notes.orderBy('notebookGuid').uniqueKeys()) as Guid[]).filter((g) => !have.has(g));
+      if (gone.length) await db.notes.where('notebookGuid').anyOf(gone).modify({ notebookGuid: def.guid, dirty: true });
+    });
+  }
+
   async function reconcileDefaults() {
     await db.transaction('rw', db.notebooks, db.notes, db.expunges, async () => {
       const defs = (await db.notebooks.toArray()).filter((n) => n.isDefault);
@@ -519,7 +534,7 @@ export function createRepo(db: NoteDB = defaultDb) {
     getPref, setPref, getDailySettings, openDailyNote,
     createTask, updateTask, setTaskDone, deleteTask, createEvent, updateEvent, deleteEvent, createNoteForEvent,
     setNoteReminder, setNoteReminderDone, clearNoteReminder, setNoteProtected, setNotePinned,
-    reconcileDefaults, ensureDefaultNotebook, createNotebook, renameNotebook, setNotebookStack, setDefaultNotebook, deleteNotebook,
+    reconcileDefaults, rescueOrphans, ensureDefaultNotebook, createNotebook, renameNotebook, setNotebookStack, setDefaultNotebook, deleteNotebook,
     createNote, updateNoteContent, updateNoteTitle, updateNoteInfo, moveNote, duplicateNote, trashNote, restoreNote, expungeNote, emptyTrash,
     createTag, renameTag, setTagColor, setTagParent, deleteTag, addTagToNote, removeTagFromNote,
     saveSearch, saveSearchToShortcuts, mergeNotes, deleteSearch, getShortcuts, toggleShortcut,
@@ -534,7 +549,10 @@ export { withNoteDefaults };
 export function dexieSyncStore(d: NoteDB = defaultDb): SyncStore {
   const r = d === defaultDb ? repo : createRepo(d);
   return {
-    afterReceive: () => r.reconcileDefaults(),
+    async afterReceive() {
+      await r.reconcileDefaults();
+      await r.rescueOrphans();
+    },
     batch: (fn) => d.transaction('rw', [d.notes, d.notebooks, d.tags, d.searches, d.tasks, d.events, d.templates, d.prefs], fn),
     async getLastUsn() { return ((await d.meta.get('lastUsn'))?.value as number) ?? 0; },
     async getLastSyncTime() { return ((await d.meta.get('lastSync'))?.value as number) ?? 0; },

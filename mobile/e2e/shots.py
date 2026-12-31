@@ -173,6 +173,17 @@ def step(name: str, fn) -> None:
         if root is not None:
             (OUT / f'ui-{name}.xml').write_text(ET.tostring(root, encoding='unicode'))
         shot(f'fail-{name}')
+        why_closed(name)
+
+
+def why_closed(name: str) -> None:
+    """앱이 저절로 닫힌 실패인지 가린다. 오류 창은 꺼 두었으므로 종료 이유와 오류 기록을 남겨야 원인을 안다."""
+    try:
+        crash = sh('logcat -b crash -d -t 200').strip()
+        exits = '\n'.join(sh(f'dumpsys activity exit-info {PKG}').splitlines()[:40])
+        (OUT / f'exit-{name}.txt').write_text(f'== 앱 pid: {sh(f"pidof {PKG}").strip() or "없음(닫힘)"}\n== crash\n{crash}\n== exit-info\n{exits}\n')
+    except Exception as e:  # noqa: BLE001 — 기록을 못 남겨도 다음 단계는 계속한다
+        log(f'주의: 종료 기록을 못 남김: {e}')
 
 
 def check_toolbar(when: str) -> None:

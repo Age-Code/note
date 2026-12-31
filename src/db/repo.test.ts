@@ -199,6 +199,24 @@ describe('로그인과 기기 사이 동기화', () => {
     expect((await a.d.tasks.get(t2.guid))!.reminders).toEqual([]); // 이미 마감이 있던 작업은 건드리지 않음
   });
 
+  it('다른 기기에서 지운 노트북에 노트를 올리면 기본 노트북에서 보인다', async () => {
+    const server = new MemorySyncServer();
+    const a = device();
+    const b = device();
+    const sync = (x: typeof a) => runSync(dexieSyncStore(x.d), server);
+    const def = await a.r.ensureDefaultNotebook();
+    const nb = await a.r.createNotebook('책');
+    await sync(a);
+    await sync(b);
+    const n = await b.r.createNote(nb.guid, { title: '늦게 올린 노트', updated: 5 });
+    await a.r.deleteNotebook(nb.guid);
+    await sync(a);
+    await sync(b);
+    await sync(a);
+    for (const x of [a, b]) expect(await x.d.notes.get(n.guid)).toMatchObject({ notebookGuid: def.guid, active: true, updated: 5, dirty: false });
+    expect(await a.d.notes.count()).toBe(1);
+  });
+
   it('editPatch는 바뀐 칸만, 동기화 표시는 빼고', () => {
     const o = { guid: 'g', usn: 0, dirty: true, title: 'a', completed: null as number | null, assignee: null as { email: string } | null };
     expect(editPatch(o, { ...o, usn: 5, title: 'b', assignee: { email: 'x@y.z' } })).toEqual({ title: 'b', assignee: { email: 'x@y.z' } });

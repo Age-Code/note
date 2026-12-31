@@ -8,7 +8,7 @@
 import { db as defaultDb, type FileRow, type NoteDB } from './db';
 import { collectResources, md5Bytes } from '../core/files';
 import type { FileApi } from '../core/fileApi';
-import { UploadErrors } from '../core/sync';
+import { FILE_DROPS, UploadErrors } from '../core/sync';
 
 export const GC_GRACE_MS = 3_600_000;
 
@@ -52,7 +52,7 @@ export async function uploadPendingFiles(api: FileApi, d: NoteDB = defaultDb, li
   if (!want.length) return 0;
   const missing = new Set(await api.missing(want));
   let sent = 0;
-  const errors = new UploadErrors();
+  const errors = new UploadErrors(FILE_DROPS);
   for (const h of want) {
     if (missing.has(h)) {
       const row = await d.files.get(h);

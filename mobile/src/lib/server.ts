@@ -7,7 +7,7 @@ import { AppState } from 'react-native';
 import { useSyncExternalStore } from 'react';
 import { ApiError, createHttp, seg } from '@core/api';
 import { HttpSyncServer } from '@core/httpServer';
-import { runSync, syncWithFiles, UploadErrors, type SyncReport } from '@core/sync';
+import { FILE_DROPS, runSync, syncWithFiles, UploadErrors, type SyncReport } from '@core/sync';
 import { FileApi, type FileScope } from '@core/fileApi';
 import { createBinHttp } from '@core/api';
 import { randomSecretWeb, startGoogleAppLogin, type GoogleAppLogin } from '@core/googleLogin';
@@ -237,7 +237,7 @@ export async function uploadFileNow(hash: string, scope: FileScope = { kind: 'mi
 async function uploadPendingFiles(limit = Infinity) {
   const want = store.pendingFiles().slice(0, limit);
   if (!want.length) return;
-  const errors = new UploadErrors();
+  const errors = new UploadErrors(FILE_DROPS);
   const missing = new Set(await fileApi.missing(want.map((f) => f.hash)));
   for (const f of want) {
     if (missing.has(f.hash)) {
