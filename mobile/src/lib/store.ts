@@ -528,6 +528,18 @@ export function toggleShortcut(sc: Shortcut) {
 }
 export const isShortcut = (kind: Shortcut['kind'], id: string) => getShortcuts().some((s) => s.kind === kind && s.id === id);
 
+/** 없는 노트북을 가리키는 노트를 기본 노트북으로 (웹 repo.rescueOrphans와 같음) */
+function rescueOrphans() {
+  const def = all('notebook').find((n) => n.isDefault);
+  if (!def) return;
+  const lost = all('note').filter((n) => !get('notebook', n.notebookGuid));
+  if (!lost.length) return;
+  kv.batch(() => {
+    for (const n of lost) patch('note', n.guid, { notebookGuid: def.guid, dirty: true });
+  });
+  changed();
+}
+
 /** 기본 노트북이 둘 이상이면 하나로 (웹 repo.reconcileDefaults와 같음) */
 export function reconcileDefaults() {
   const defs = all('notebook').filter((n) => n.isDefault);
@@ -650,7 +662,10 @@ export async function batchWrites(fn: () => Promise<void>): Promise<void> {
 const syncWrote = () => (held ? changed(false) : changedSoon());
 
 export const syncStore: SyncStore = {
-  afterReceive: async () => reconcileDefaults(),
+  async afterReceive() {
+    reconcileDefaults();
+    rescueOrphans();
+  },
   batch: batchWrites,
   getLastUsn: async () => getMeta<number>('lastUsn') ?? 0,
   getLastSyncTime: async () => getMeta<number>('lastSync') ?? 0,
