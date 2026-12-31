@@ -12,6 +12,7 @@ import {
   Search,
 } from 'lucide-react';
 import { db } from '../../db/db';
+import { useActiveNotes } from '../../db/liveNotes';
 import { repo } from '../../db/repo';
 import type { CalEvent, Note, Shortcut, Task } from '../../core/types';
 import {
@@ -325,8 +326,6 @@ function WidgetBody({ widget, actions, onPatch, editing }: { widget: Widget; act
   }
 }
 
-const useActiveNotes = () => useLiveQuery(() => db.notes.filter((n) => n.active).toArray(), []) ?? [];
-
 function Empty({ children }: { children: ReactNode }) {
   return <div className="flex h-full items-center justify-center px-6 text-center text-[13px] text-ink-3">{children}</div>;
 }
@@ -480,7 +479,7 @@ function ScratchWidget({ editing }: { actions: HomeActions; editing?: boolean })
 
 // ── 오늘 노트 (데일리 노트) ──
 function DailyWidget({ actions }: { actions: HomeActions }) {
-  const notes = useLiveQuery(() => db.notes.filter((n) => n.active && n.attributes.source === 'daily.note').toArray(), []) ?? [];
+  const notes = useActiveNotes().filter((n) => n.attributes.source === 'daily.note');
   const [settings, setSettings] = useState(false);
   const today = findDaily(notes, dayStart(Date.now()));
   const recent = notes.filter((n) => n !== today).sort((a, b) => (b.attributes.subjectDate ?? 0) - (a.attributes.subjectDate ?? 0)).slice(0, 5);

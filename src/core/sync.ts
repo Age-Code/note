@@ -105,8 +105,8 @@ export function conflictCopy(local: Note, now: number): Note {
 }
 
 /** 올렸다는 표시를 모으는 한도: 개수, 시간 */
-const MARK_MAX = 100;
-const MARK_MS = 2000;
+const MARK_MAX = 500;
+const MARK_MS = 10_000;
 
 export async function runSync(store: SyncStore, server: SyncServer, maxEntries = 100): Promise<SyncReport> {
   const report: SyncReport = { full: false, received: 0, sent: 0, conflicts: 0 };
@@ -162,7 +162,8 @@ export async function runSync(store: SyncStore, server: SyncServer, maxEntries =
   // 노트 하나만 자꾸 끊겨도 뒤의 노트를 막지 않는다. 노트북·태그는 노트가 가리키므로 끊기면 바로 멈춘다
   const noteErrors = new UploadErrors(DROPS);
   const dirty = (await store.dirty()).sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
-  // 올렸다는 표시는 모아서 한 번에 쓴다. 노트마다 쓰면 그때마다 화면이 노트 전체를 다시 읽어, 많이 올릴 때 노트 하나에 0.3초씩 걸렸다.
+  // 올렸다는 표시는 모아서 한 번에 쓴다. 노트마다 쓰면 그때마다 화면이 노트 전체를 다시 읽는다.
+  // 노트가 수천 개면 그 읽기가 몇 초라, 2초마다 쓰던 때는 노트 하나 올릴 때마다 다시 읽는 셈이었다.
   // 표시하기 전에 꺼져도 다음 동기화에서 서버본과 같은 것을 알아보고 넘어간다(사본이 생기지 않음).
   let marks: { kind: EntityKind; entity: AnyEntity; usn: number }[] = [];
   let marked = Date.now();

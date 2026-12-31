@@ -1,7 +1,7 @@
 import { noteTitle } from '../core/diary';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { isDesktop, keyLabel } from '../desktop/platform';
-import { useState, type ReactNode, forwardRef } from 'react';
+import { useMemo, useState, type ReactNode, forwardRef } from 'react';
 import { canRecord } from './ai/Recorder';
 import { useAppSettings } from './settingsStore';
 import type { SidebarItem } from '../core/settings';
@@ -9,6 +9,7 @@ import type { NoteIntent } from './noteIntent';
 import { NotebookPen, Book, Boxes, BookOpen, Image as ImageIcon, Mic, PenLine, Sparkles, Sun, Tag, CalendarDays, CalendarPlus, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CirclePlus, FilePlus2, FileText, Hash, House, Layers, LayoutTemplate, ListPlus, MoreHorizontal, CircleX, CircleEllipsis, AudioLines, SlidersHorizontal, Trash2, Paperclip, Plus, Search, Star, Users, X, PanelLeftOpen } from 'lucide-react';
 import { importEnexFiles as importEnexFileList, importMessage } from '../db/enexIO';
 import { db } from '../db/db';
+import { useActiveNotes, useAllNotes } from '../db/liveNotes';
 import { repo } from '../db/repo';
 import type { Shortcut } from '../core/types';
 import { useSafe } from './dialogs';
@@ -70,15 +71,16 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
   const notebooks = useLiveQuery(() => db.notebooks.orderBy('name').toArray(), []) ?? [];
   const tags = useLiveQuery(() => db.tags.orderBy('name').toArray(), []) ?? [];
   const searches = useLiveQuery(() => db.searches.orderBy('name').toArray(), []) ?? [];
-  const counts = useLiveQuery(async () => {
-    const all = await db.notes.toArray();
+  const all = useAllNotes();
+  const counts = useMemo(() => {
+    if (!all) return undefined;
     const byNb = new Map<string, number>();
     let active = 0;
     for (const n of all) if (n.active) { active++; byNb.set(n.notebookGuid, (byNb.get(n.notebookGuid) ?? 0) + 1); }
     return { active, trash: all.length - active, byNb };
-  }, []);
+  }, [all]);
   const openTasks = useLiveQuery(() => db.tasks.filter((t) => !t.completed).count(), []) ?? 0;
-  const notes = useLiveQuery(() => db.notes.filter((n) => n.active).toArray(), []) ?? [];
+  const notes = useActiveNotes();
   const safe = useSafe();
   const { notebookMenu, tagMenu, colorDialog, newNotebook, newTag, shortcuts } = useOrgMenus({ view, setView, notebookShare });
   const [hintClosed, setHintClosed] = useState(() => localStorage.getItem(HINT_KEY) === '1');

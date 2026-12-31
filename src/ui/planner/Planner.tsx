@@ -3,12 +3,13 @@
  * 작업·일정 편집은 모달 하나로 한다: 고친 내용은 '저장'을 눌러야 들어간다(빈 작업이 남지 않도록).
  */
 import { noteTitle as titleOf } from '../../core/diary';
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { parseAssignee } from '../../core/assign';
 import { personLabel } from '../../core/comments';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Bell, CalendarDays, Check, ChevronDown, FileText, Flag, MapPin, Pencil, Repeat as RepeatIcon, Trash2, TriangleAlert, UserRound, X } from 'lucide-react';
 import { db } from '../../db/db';
+import { useActiveNotes } from '../../db/liveNotes';
 import { repo } from '../../db/repo';
 import type { CalEvent, Priority, Repeat, Task } from '../../core/types';
 import {
@@ -229,8 +230,8 @@ function AssigneeField({ value, onChange, noteGuid, assign }: { value: string; o
 
 /** 노트 고르기 (최근 고친 순) */
 function NotePicker({ value, onChange, overlay }: { value: string | null; onChange(g: string | null): void; overlay?: boolean }) {
-  const notes = useLiveQuery(() => db.notes.filter((n) => n.active).toArray(), []) ?? [];
-  notes.sort((a, b) => b.updated - a.updated);
+  const active = useActiveNotes();
+  const notes = useMemo(() => [...active].sort((a, b) => b.updated - a.updated), [active]);
   return (
     <select aria-label="노트" className={overlay ? 'absolute inset-0 cursor-pointer opacity-0' : `${inputCls} min-w-0 max-w-[260px] flex-1`} value={value ?? ''} onChange={(e) => onChange(e.target.value || null)}>
       <option value="">노트 없음</option>
