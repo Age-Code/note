@@ -6,7 +6,7 @@
  */
 import { noteTitle } from '@core/diary';
 import { useMemo, useState, type ReactNode } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { ArrowLeft, ArrowRight, Book, ChevronRight, FilePlus2, Filter, LayoutGrid, MoreHorizontal, Pin, Plus, SquarePen, Star, Tag as TagIcon } from 'lucide-react-native';
 import type { Note } from '@core/types';
@@ -15,7 +15,8 @@ import { addDays, compareTasks, occurrences, startOfDay, timeLabel } from '@core
 import { activeNotes, all, get, getShortcuts, useVersion } from '../../lib/store';
 import { useTheme } from '../../lib/theme';
 import { relDate } from '../../lib/format';
-import { IconBtn, newNote, openNote, tagChipColor, thumbOf } from '../../ui/kit';
+import { IconBtn, newNote, openNote, tagChipColor } from '../../ui/kit';
+import { Cards, cardStyle, MakeCard, NoteCard, recentNotes } from '../../ui/NoteCards';
 import { Scratch } from '../../ui/Scratch';
 import { newTaskScreen, openEvent, TaskRow } from '../../ui/planner';
 import { TabHeader } from '../../ui/TopBar';
@@ -128,42 +129,10 @@ function WEmpty({ icon, text, action, onAction }: { icon: ReactNode; text: strin
   );
 }
 
-function Cards({ children }: { children: ReactNode }) {
-  return <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 16, gap: 10 }}>{children}</ScrollView>;
-}
-
-function NoteCard({ note }: { note: Note }) {
-  const t = useTheme();
-  const thumb = thumbOf(note);
-  const text = note.contentText.replace(/\s+/g, ' ').trim();
-  return (
-    <Pressable onPress={() => openNote(note.guid)} accessibilityRole="button" accessibilityLabel={noteTitle(note)}
-      style={({ pressed }) => [st.card, { backgroundColor: pressed ? t.surface : t.tile }]}>
-      <Text style={{ color: t.ink, fontWeight: '700', fontSize: 15 }} numberOfLines={2}>{noteTitle(note)}</Text>
-      {thumb ? <Image source={{ uri: thumb }} style={st.thumb} /> : <Text style={{ color: t.ink2, fontSize: 13, marginTop: 6, flex: 1, lineHeight: 19 }} numberOfLines={5}>{text}</Text>}
-      <Text style={{ color: t.ink3, fontSize: 12, marginTop: 6 }}>{relDate(note.updated)}</Text>
-    </Pressable>
-  );
-}
-
-/** '새 노트 만들기' 같은 만들기 카드 (가운데 동그라미 + 굵은 글) */
-function MakeCard({ label, icon, onPress }: { label: string; icon: ReactNode; onPress(): void }) {
-  const t = useTheme();
-  return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={({ pressed }) => [st.card, st.make, { backgroundColor: pressed ? t.surface : t.tile }]}>
-      <View style={[st.plus, { backgroundColor: t.primary }]}>{icon}</View>
-      <Text style={{ color: t.ink, fontWeight: '700', fontSize: 15, marginTop: 12, textAlign: 'center' }}>{label}</Text>
-    </Pressable>
-  );
-}
-
 function NotesWidget() {
   const v = useVersion();
   const [tab, setTab] = useState<'recent' | 'pinned'>('recent');
-  const notes = useMemo(() => {
-    const list = activeNotes();
-    return (tab === 'pinned' ? list.filter((n) => n.attributes?.pinned) : list).sort((a, b) => b.updated - a.updated).slice(0, 10);
-  }, [v, tab]);
+  const notes = useMemo(() => recentNotes(tab === 'pinned' ? (n) => !!n.attributes?.pinned : undefined), [v, tab]);
   return (
     <>
       <Tabs items={[['recent', '최근'], ['pinned', '고정됨']]} value={tab} onChange={(k) => setTab(k)} />
@@ -245,7 +214,7 @@ function NotebooksWidget() {
       <Cards>
         {items.map(({ nb, count, last }) => (
           <Pressable key={nb.guid} onPress={() => router.push({ pathname: '/notebook/[guid]', params: { guid: nb.guid } })} accessibilityRole="button" accessibilityLabel={nb.name}
-            style={({ pressed }) => [st.card, st.nbCard, { backgroundColor: pressed ? t.surface : t.tile, borderLeftColor: t.line }]}>
+            style={({ pressed }) => [cardStyle, st.nbCard, { backgroundColor: pressed ? t.surface : t.tile, borderLeftColor: t.line }]}>
             <Book size={18} color={t.ink2} />
             <Text style={{ color: t.ink, fontWeight: '700', fontSize: 16, marginTop: 6, flex: 1 }} numberOfLines={3}>{nb.name}</Text>
             <Text style={{ color: t.ink3, fontSize: 12 }}>{count}개의 노트</Text>
@@ -346,11 +315,7 @@ const st = StyleSheet.create({
   headTitle: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 2 },
   tabs: { gap: 20, paddingHorizontal: 16, marginBottom: 12 },
   tab: { paddingBottom: 6, borderBottomWidth: 2, borderBottomColor: 'transparent' },
-  card: { width: 150, height: 196, borderRadius: 10, padding: 14 },
-  make: { alignItems: 'center', justifyContent: 'center' },
   nbCard: { borderLeftWidth: 8 },
-  plus: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
-  thumb: { flex: 1, borderRadius: 6, marginTop: 6 },
   empty: { alignItems: 'center', paddingHorizontal: 28, paddingVertical: 12 },
   blob: { width: 110, height: 110, borderRadius: 55, alignItems: 'center', justifyContent: 'center' },
   outline: { marginTop: 14, borderWidth: 1.5, borderRadius: 6, paddingHorizontal: 16, height: 36, justifyContent: 'center' },
