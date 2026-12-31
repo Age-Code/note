@@ -8,7 +8,7 @@
 import { db as defaultDb, type FileRow, type NoteDB } from './db';
 import { collectResources, md5Bytes } from '../core/files';
 import type { FileApi } from '../core/fileApi';
-import { FILE_DROPS, UploadErrors } from '../core/sync';
+import { uploadFiles } from '../core/sync';
 
 export const GC_GRACE_MS = 3_600_000;
 
@@ -24,13 +24,18 @@ export async function storeFile(data: ArrayBuffer, mime: string, uploaded: 0 | 1
 
 /** 노트(휴지통 포함)·템플릿 본문에 들어 있는 파일 해시 */
 export async function referencedHashes(d: NoteDB = defaultDb): Promise<Set<string>> {
-  const out = new Set<string>();
+  return new Set((await referencedSizes(d)).keys());
+}
+
+/** 위와 같지만 노트에 적힌 크기도 함께 (모르면 0) */
+async function referencedSizes(d: NoteDB): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
   await d.notes.each((n) => {
-    for (const r of n.resources ?? collectResources(n.content)) out.add(r.hash);
+    for (const r of n.resources ?? collectResources(n.content)) out.set(r.hash, r.size);
   });
   // 템플릿에 든 그림·파일도 남기고 올린다
   await d.templates.each((t) => {
-    for (const r of collectResources(t.content)) out.add(r.hash);
+    for (const r of collectResources(t.content)) out.set(r.hash, r.size);
   });
   return out;
 }
@@ -47,23 +52,18 @@ export async function pendingFileCount(d: NoteDB = defaultDb): Promise<number> {
 export async function uploadPendingFiles(api: FileApi, d: NoteDB = defaultDb, limit = Infinity): Promise<number> {
   const pending = await d.files.where('uploaded').equals(0).primaryKeys();
   if (!pending.length) return 0;
-  const refs = await referencedHashes(d);
-  const want = pending.filter((h) => refs.has(h)).slice(0, limit);
-  if (!want.length) return 0;
-  const missing = new Set(await api.missing(want));
-  let sent = 0;
-  const errors = new UploadErrors(FILE_DROPS);
-  for (const h of want) {
-    if (missing.has(h)) {
-      const row = await d.files.get(h);
-      if (!row) continue;
-      if (!(await errors.run(() => api.put(h, row.data, row.mime)))) continue;
-      sent++;
-    }
-    await d.files.update(h, { uploaded: 1 });
-  }
-  errors.done();
-  return sent;
+  const sizes = await referencedSizes(d);
+  return uploadFiles(
+    pending.filter((h) => sizes.has(h)).map((hash) => ({ hash, size: sizes.get(hash)! })),
+    limit,
+    (hs) => api.missing(hs),
+    async ({ hash }) => {
+      const row = await d.files.get(hash);
+      if (row) await api.put(hash, row.data, row.mime);
+      return !!row;
+    },
+    (hash) => d.files.update(hash, { uploaded: 1 }),
+  );
 }
 
 /** 이 기기에 없으면 서버(내 파일)에서 받아 저장한다. 서버에도 없으면 null */

@@ -29,13 +29,15 @@ export function createHttp(o: HttpOptions): Http {
     const headers: Record<string, string> = {};
     if (body !== undefined) headers['content-type'] = 'application/json';
     if (token) headers.authorization = `Bearer ${token}`;
+    const json = body === undefined ? undefined : JSON.stringify(body);
     let res: Response;
     try {
       res = await f(`${o.baseUrl}${path}`, {
         method,
         headers,
-        body: body === undefined ? undefined : JSON.stringify(body),
-        signal: AbortSignal.timeout(o.timeoutMs ?? 60_000),
+        body: json,
+        // 본문이 큰 노트도 파일처럼 크기만큼 더 기다린다 (한글은 글자당 3바이트)
+        signal: AbortSignal.timeout(uploadTimeout((json?.length ?? 0) * 3, o.timeoutMs ?? 60_000)),
       });
     } catch {
       throw new ApiError('서버에 연결하지 못했습니다. 인터넷 연결을 확인하세요.', 0);
