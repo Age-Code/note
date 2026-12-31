@@ -50,6 +50,8 @@ import { useAi } from './ai/AiContext';
 import { AiEditPanel } from './ai/AiEditPanel';
 import { RecorderBar, canRecord } from './ai/Recorder';
 import { onNoteIntent, takeNoteIntent, type NoteIntent } from './noteIntent';
+import { onNoteFind, takeNoteFind } from './noteFind';
+import { findTarget } from '../core/search';
 import type { AiAction } from '../core/ai';
 import { encryptSelection, insertMath, insertToggle, richExtensions, type NoteRef, type Person, type RichOptions } from './editorKit';
 import { noteLinkGuids } from '../core/content';
@@ -237,7 +239,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
   const [unlocked, setUnlocked] = useState(false);
   const locked = !!note.attributes.editProtected && !unlocked;
   const canEdit = !readOnly && !locked;
-  const [find, setFind] = useState<null | { replace: boolean; key: number }>(null);
+  const [find, setFind] = useState<null | { replace: boolean; key: number; /** 검색 결과에서 왔을 때 찾아갈 글 */ initial?: string }>(null);
   const [info, setInfo] = useState(false);
   const [pickNb, setPickNb] = useState<null | 'move' | 'copy'>(null);
   const tagInputRef = useRef<HTMLInputElement>(null);
@@ -468,6 +470,19 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
     run();
     return onNoteIntent(run);
   }, [editor, note.guid]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 검색 결과에서 열었으면 본문의 찾은 곳으로 (제목·태그로만 걸린 노트는 그냥 연다)
+  useEffect(() => {
+    if (!editor) return;
+    const run = () => {
+      const q = takeNoteFind(note.guid);
+      if (q == null) return;
+      const text = findTarget(q, note.content);
+      setFind(text ? { replace: false, key: Date.now(), initial: text } : null);
+    };
+    run();
+    return onNoteFind(run);
+  }, [editor, note.guid, note.content]);
 
   // ⌘F / Ctrl+F 노트 안 찾기 · ⌥⌘F / Ctrl+H 바꾸기
   const onFindKeys = (e: React.KeyboardEvent) => {
@@ -732,7 +747,7 @@ function EditorInner({ note, focusTitle, onClosed, share, desktop }: { note: Not
             : <button onClick={() => setUnlocked(false)} className="h-7 shrink-0 rounded-full border border-line px-3 text-[12px] font-medium text-ink hover:bg-app">다시 잠그기</button>}
         </div>
       )}
-      {find && editor && <FindBar key={find.key} editor={editor} canReplace={canEdit} replace={find.replace} onClose={() => setFind(null)} toast={(m) => toast(m)} />}
+      {find && editor && <FindBar key={find.key} editor={editor} canReplace={canEdit} replace={find.replace} initial={find.initial} onClose={() => setFind(null)} toast={(m) => toast(m)} />}
       {info && (
         <NoteInfoDialog note={note} title={title} notebook={nb} tags={tags} readOnly={!canEdit} onClose={() => setInfo(false)}
           onHistory={getSession() ? () => setHistory(true) : undefined}

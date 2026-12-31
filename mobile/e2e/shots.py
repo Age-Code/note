@@ -316,6 +316,22 @@ def s_search():
     back()
 
 
+def s_search_jump():
+    # 결과를 누르면 노트가 열리고 본문의 찾은 곳에 표시된다 ('목요일'은 본문에만 있음).
+    # Enter·Esc 뒤에는 포커스가 뒤로 단추로 가 글자가 안 들어가므로, 검색 화면을 새로 열고 치기만 한다
+    try:
+        tab('홈')
+        tap('검색', timeout=10)
+        type_text('목요일')
+        wait_for('결과 1개', timeout=10)
+        tap('(?s)주간 회의 메모.*', timeout=10)
+        wait_for('1 / 1', timeout=15)
+        log('확인 검색 결과에서 찾은 위치로 이동: 1 / 1')
+        shot('14b-검색-찾은-위치')
+    finally:
+        launch(clear=False)  # 실패해도 다음 단계는 홈에서 시작
+
+
 def s_event():
     tab('홈')
     tap('이벤트', timeout=10)
@@ -453,7 +469,7 @@ for name, fn in [
     ('welcome', s_welcome), ('login', s_login), ('local', s_local),
     ('note1', s_note1), ('note2', s_note2), ('note3', s_note3),
     ('home', s_home), ('notes', s_notes), ('tasks', s_tasks), ('calendar', s_calendar),
-    ('notebooks', s_notebooks), ('more', s_more), ('search', s_search), ('event', s_event), ('dark', s_dark),
+    ('notebooks', s_notebooks), ('more', s_more), ('search', s_search), ('search_jump', s_search_jump), ('event', s_event), ('dark', s_dark),
     ('diary_photo', s_diary_photo), ('toolbar_3button', s_toolbar_3button), ('memory', s_memory), ('diary_export', s_diary_export),
 ]:
     log(f'== {name}')

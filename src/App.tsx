@@ -41,6 +41,7 @@ import { AiProvider } from './ui/ai/AiContext';
 import { useAlerts } from './ui/planner/alerts';
 import { HomePane } from './ui/home/HomePane';
 import { setNoteIntent } from './ui/noteIntent';
+import { setNoteFind } from './ui/noteFind';
 import { TwoFactorPrompt } from './ui/TwoFactor';
 import { TemplatePicker } from './ui/templates/TemplatePicker';
 import { PREF_GUIDS, dailySettings, dayStart } from './core/templates';
@@ -360,6 +361,11 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
   useEffect(() => { try { localStorage.setItem('sn.lastView', JSON.stringify(view)); } catch { /* 저장 못 해도 괜찮다 */ } }, [view]);
   const setViewRaw = (v: View) => setTabs((s) => updateActive(s, { view: v }));
   const setSelected = (g: string | null) => setTabs((s) => updateActive(s, { selected: g }));
+  /** 노트 목록에서 고르기: 검색 결과면 본문의 찾은 곳으로 간다 */
+  const pickNote = (g: string | null) => {
+    setSelected(g);
+    if (g && view.type === 'search') setNoteFind(g, view.query);
+  };
   const [sort, setSort] = useStored<SortKey>('sort', 'updated');
   const [mode, setMode] = useStored<ListMode>('mode', 'snippets');
   const [query, setQuery] = useState('');
@@ -489,7 +495,7 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
   //  여기서 노트를 열면 '목록'을 눌러도 곧바로 노트가 다시 열려 목록을 볼 수 없다)
   const blankTab = useRef<string | null>(null);
   useEffect(() => {
-    if (!narrow && !selected && notes[0] && !NOTELESS.has(view.type) && blankTab.current !== tabs.active) setSelected(notes[0].guid);
+    if (!narrow && !selected && notes[0] && !NOTELESS.has(view.type) && blankTab.current !== tabs.active) pickNote(notes[0].guid);
   }, [narrow, notes, selected, view.type, tabs.active]);
 
   // 입력하면서 바로 검색 (250ms 지연), 지우면 원래 목록으로
@@ -577,7 +583,7 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
     switchTabs((s) => openTab(s, { view: { type: start } }));
   };
   const openInNewTab = (init: { view: View; selected?: string | null }) => switchTabs((s) => openTab(s, { view: init.view, selected: init.selected ?? null }));
-  const openNoteInNewTab = (guid: string) => switchTabs((s) => openTab(s, { view: view.type === 'search' || view.type === 'shared' ? { type: 'all' } : view, selected: guid }));
+  const openNoteInNewTab = (guid: string) => { if (view.type === 'search') setNoteFind(guid, view.query); switchTabs((s) => openTab(s, { view: view.type === 'search' || view.type === 'shared' ? { type: 'all' } : view, selected: guid })); };
   const tabActions: TabActions = {
     activate: (id) => switchTabs((s) => activateTab(s, id)),
     close: (id) => switchTabs((s) => closeTab(s, id)),
@@ -812,7 +818,8 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
   latest.current = { newNote, newTab, focusSearch, openSelectedInWindow };
 
   // 작업·일정·캘린더에서 노트 열기: 노트 목록으로 돌아가 그 노트를 고른다
-  const openNote = (guid: string) => {
+  const openNote = (guid: string, find?: string) => {
+    if (find) setNoteFind(guid, find);
     setTabs((s) => updateActive(s, { view: { type: 'all' }, selected: guid }));
     setQuery('');
   };
@@ -928,7 +935,7 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
         // 노트 목록은 바탕 위에, 편집기는 따로 둥근 판 위에 (명세 ④ 3단 배치)
         <main className={`flex min-w-0 flex-1 overflow-hidden ${mode === 'top' && !narrow ? 'flex-col' : ''}`}>
           {!(narrow && selected) && !(!narrow && (lay.listHidden || lay.expanded)) && (
-            <NoteList view={view} selected={selected} onSelect={setSelected} onOpenInNewTab={isDesktop ? openNoteInNewTab : undefined} sort={sort} setSort={setSort} mode={mode} setMode={setMode} onNewNote={newNote} narrow={narrow} />
+            <NoteList view={view} selected={selected} onSelect={pickNote} onOpenInNewTab={isDesktop ? openNoteInNewTab : undefined} sort={sort} setSort={setSort} mode={mode} setMode={setMode} onNewNote={newNote} narrow={narrow} />
           )}
           {(!narrow || selected) && (
             <div className={`flex min-h-0 min-w-0 flex-1 overflow-hidden bg-editor ${narrow ? '' : mode === 'top' ? 'mx-1.5 mb-1.5 mt-1 rounded-lg border border-line/70 shadow-pop' : 'my-1.5 ml-2 mr-1.5 rounded-lg border border-line/70 shadow-pop'}`}>
@@ -990,7 +997,7 @@ function Shell({ theme, toggleTheme: flipTheme, account }: { theme: Theme; toggl
       {tabSearch && (
         <SearchDialog newTab shared={!!user} onClose={() => setTabSearch(false)} actions={{
           search: (q) => { openInNewTab({ view: { type: 'search', query: q } }); setQuery(q); },
-          openNote: (g) => openInNewTab({ view: { type: 'all' }, selected: g }),
+          openNote: (g, find) => { if (find) setNoteFind(g, find); openInNewTab({ view: { type: 'all' }, selected: g }); },
           newNote: async (title) => { const n = await safeRun(() => repo.createNote(undefined, title ? { title } : {})); if (n) { setFreshGuid(n.guid); openInNewTab({ view: { type: 'all' }, selected: n.guid }); } },
           setView: (v) => openInNewTab({ view: v }),
           openInWindow: isDesktop ? (g) => void openSelectedInWindow(g) : undefined,

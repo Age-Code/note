@@ -18,7 +18,8 @@ import { noteWebUrl } from './noteLink';
 
 export interface SearchDialogActions {
   search(q: string): void;
-  openNote(guid: string): void;
+  /** query: 친 검색어 (열린 노트에서 찾은 곳으로 간다) */
+  openNote(guid: string, query?: string): void;
   newNote(title: string): void;
   setView(v: View): void;
   ask?(q: string): void;
@@ -118,7 +119,7 @@ export function SearchDialog({ initial = '', actions, onClose, shared, newTab }:
       out.push({ key: `tag:${t.guid}`, icon: <Hash size={15} />, title: t.name, group: '가장 맞는 것', run: () => close(() => actions.setView({ type: 'tag', guid: t.guid })) });
     for (const nb of data.notebooks.filter((n) => n.name.toLocaleLowerCase().includes(low)).slice(0, 3))
       out.push({ key: `nb:${nb.guid}`, icon: <BookOpen size={15} />, title: nb.name, group: '가장 맞는 것', run: () => close(() => actions.setView({ type: 'notebook', guid: nb.guid })) });
-    for (const n of hits) out.push({ key: n.guid, note: n.guid, icon: <FileText size={15} />, title: noteTitle(n), sub: nbName(n.notebookGuid), group: '가장 맞는 것', run: () => close(() => actions.openNote(n.guid)) });
+    for (const n of hits) out.push({ key: n.guid, note: n.guid, icon: <FileText size={15} />, title: noteTitle(n), sub: nbName(n.notebookGuid), group: '가장 맞는 것', run: () => close(() => actions.openNote(n.guid, term)) });
     return out;
   }, [data, term, actions, newTab, ai.texts, ai.version]);
 
@@ -184,7 +185,7 @@ export function SearchDialog({ initial = '', actions, onClose, shared, newTab }:
               <div className="flex items-center gap-1.5 px-1 pb-2 pt-1 text-[13px] font-semibold text-ink"><Sparkles size={14} className="text-ink-2" /> 스마트 결과</div>
               <div className="flex flex-col gap-1.5">
                 {smartRef.current.map((n) => (
-                  <button key={n.guid} onClick={() => close(() => actions.openNote(n.guid))} className="rounded-lg border border-line/70 bg-app px-2.5 py-2 text-left hover:border-line hover:bg-surface/60">
+                  <button key={n.guid} onClick={() => close(() => actions.openNote(n.guid, term))} className="rounded-lg border border-line/70 bg-app px-2.5 py-2 text-left hover:border-line hover:bg-surface/60">
                     <div className="flex items-center gap-1 truncate text-[11px] text-ink-3"><BookOpen size={11} />{nbName(n.notebookGuid)}</div>
                     <div className="mt-0.5 truncate text-[13px] font-semibold text-ink">{noteTitle(n)}</div>
                     {n.contentText && <div className="sn-ko mt-0.5 line-clamp-2 text-[12px] leading-[17px] text-ink-2">{n.contentText.slice(0, 120)}</div>}

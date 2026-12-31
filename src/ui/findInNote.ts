@@ -80,7 +80,45 @@ function reveal(editor: Editor) {
   const s = findState(editor.state);
   const m = s.matches[s.index];
   if (!m) return;
-  editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, m.from, m.to)).scrollIntoView());
+  editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, m.from, m.to)));
+  openToggles(editor);
+  scrollToCurrent(editor);
+}
+
+const currentEl = (editor: Editor) => editor.view.dom.querySelector<HTMLElement>('.sn-find-current');
+
+/** 접힌 토글 안에 있으면 펼친다. 토글 단추를 누르면 본문에 포커스가 가(휴대폰은 키보드가 올라옴) 단추가 하는 일만 한다 */
+function openToggles(editor: Editor) {
+  const root = editor.view.dom;
+  for (let el = currentEl(editor)?.parentElement; el && el !== root; el = el.parentElement) {
+    if (el.dataset.type !== 'detailsContent' || !el.hasAttribute('hidden')) continue;
+    el.closest('[data-type="details"]')?.classList.add('is-open');
+    el.dispatchEvent(new Event('toggleDetailsContent'));
+  }
+}
+
+/** 찾은 곳을 화면 가운데로. 편집기의 scrollIntoView는 포커스가 찾기 칸에 있으면 움직이지 않아 직접 한다 */
+function scrollToCurrent(editor: Editor) {
+  currentEl(editor)?.scrollIntoView?.({ block: 'center', inline: 'nearest' });
+}
+
+/**
+ * 막 연 노트는 그림이 늦게 떠서 찾은 곳이 아래로 밀린다. 잠깐 동안 본문 높이가 바뀔 때마다 다시 맞춘다.
+ * 사람이 손대면(스크롤·누르기·글쇠) 바로 그만둔다. 돌려주는 함수로도 그만둔다.
+ */
+export function holdFind(editor: Editor, ms = 4000): () => void {
+  if (typeof ResizeObserver === 'undefined') return () => {};
+  const events = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
+  const ro = new ResizeObserver(() => { if (!editor.isDestroyed) scrollToCurrent(editor); });
+  const stop = () => {
+    clearTimeout(timer);
+    ro.disconnect();
+    events.forEach((e) => window.removeEventListener(e, stop, true));
+  };
+  const timer = setTimeout(stop, ms);
+  events.forEach((e) => window.addEventListener(e, stop, { capture: true, passive: true }));
+  ro.observe(editor.view.dom);
+  return stop;
 }
 
 export function setFindQuery(editor: Editor, query: string, caseSensitive: boolean) {

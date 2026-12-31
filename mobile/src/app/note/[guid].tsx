@@ -38,9 +38,10 @@ import type { Snapshot } from '../../editor/protocol';
 import { AiEditSheet } from '../../ui/AiEdit';
 import { DiaryBar, diaryPlaceholder } from '../../ui/DiaryBar';
 import { isDiary, noteTitle } from '@core/diary';
+import { findTarget } from '@core/search';
 
 export default function NoteScreen() {
-  const { guid, fresh } = useLocalSearchParams<{ guid: string; fresh?: string }>();
+  const { guid, fresh, find } = useLocalSearchParams<{ guid: string; fresh?: string; find?: string }>();
   const version = useVersion();
   const t = useTheme();
   const note = get('note', guid);
@@ -50,7 +51,10 @@ export default function NoteScreen() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [titleFocus, setTitleFocus] = useState(false);
   // 노트 안 찾기 (노트 작업 메뉴 → 찾기)
-  const [finding, setFinding] = useState(false);
+  // 검색 결과에서 왔으면 찾기 막대를 연 채로 시작해 본문의 찾은 곳으로 간다 (제목·태그로만 걸렸으면 그냥 연다)
+  const [target] = useState(() => (find && note ? findTarget(find, note.content) : null));
+  const [jumping, setJumping] = useState(!!target);
+  const [finding, setFinding] = useState(!!target);
   const [found, setFound] = useState({ index: 0, total: 0 });
   const [active, setActive] = useState<ActiveState | null>(null);
   const [title, setTitle] = useState(note?.title ?? '');
@@ -302,6 +306,7 @@ export default function NoteScreen() {
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: t.editor }} behavior={KAV_BEHAVIOR}>
       {finding ? (
         <FindBar
+          initial={jumping && target ? target : ''}
           total={found.total}
           index={found.index}
           editable={!readOnly}
@@ -309,7 +314,7 @@ export default function NoteScreen() {
           onQuery={(query, caseSensitive) => editor.current?.post({ type: 'findQuery', query, caseSensitive })}
           onStep={(dir) => editor.current?.post({ type: 'findStep', dir })}
           onReplace={(text, all) => editor.current?.post({ type: 'findReplace', text, all })}
-          onClose={() => { editor.current?.post({ type: 'findQuery', query: '', caseSensitive: false }); setFinding(false); }}
+          onClose={() => { editor.current?.post({ type: 'findQuery', query: '', caseSensitive: false }); setFinding(false); setJumping(false); }}
         />
       ) : (
       <NoteHeader
@@ -398,6 +403,7 @@ export default function NoteScreen() {
           setReady(true);
           shown.current = note.content;
           editor.current?.post({ type: 'load', content: note.content, editable: !readOnly, theme: t.scheme, placeholder: PLACEHOLDER });
+          if (jumping && target) editor.current?.post({ type: 'findQuery', query: target, caseSensitive: false, hold: true });
         }}
         onChange={(content) => {
           shown.current = content;
@@ -452,13 +458,15 @@ function Round({ children, onPress, label, disabled }: { children: ReactNode; on
  * 노트 안 찾기 막대 (실물 보충 기록 307~310): ‹ [노트에서 찾기 · Aa] ×
  * 아래 줄 = ‹ 1/3 › · 태그 · 바꾸기 ⌄. 바꾸기를 펼치면 둘째 칸 + 바꾸기 / 모두 바꾸기 + ⌃.
  */
-function FindBar({ total, index, editable, tags, onQuery, onStep, onReplace, onClose }: {
+function FindBar({ initial, total, index, editable, tags, onQuery, onStep, onReplace, onClose }: {
+  /** 검색 결과에서 왔을 때 이미 찾고 있는 글 (키보드는 올리지 않는다) */
+  initial: string;
   total: number; index: number; editable: boolean; tags: string[];
   onQuery(q: string, caseSensitive: boolean): void; onStep(dir: 1 | -1): void; onReplace(text: string, all: boolean): void; onClose(): void;
 }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
-  const [q, setQ] = useState('');
+  const [q, setQ] = useState(initial);
   const [cs, setCs] = useState(false);
   const [replacing, setReplacing] = useState(false);
   const [rep, setRep] = useState('');
@@ -492,7 +500,7 @@ function FindBar({ total, index, editable, tags, onQuery, onStep, onReplace, onC
       <View style={fb.row}>
         <Pressable onPress={onClose} hitSlop={8} accessibilityRole="button" accessibilityLabel="찾기 끝내기"><ChevronLeft size={26} color={t.accent} /></Pressable>
         <View style={box}>
-          <TextInput value={q} onChangeText={(v) => change(v)} placeholder="노트에서 찾기" placeholderTextColor={t.ink3} autoFocus returnKeyType="search"
+          <TextInput value={q} onChangeText={(v) => change(v)} placeholder="노트에서 찾기" placeholderTextColor={t.ink3} autoFocus={!initial} returnKeyType="search"
             onSubmitEditing={() => onStep(1)} accessibilityLabel="노트에서 찾기" style={[fb.input, { color: t.ink }]} />
           <Pressable onPress={() => { setCs(!cs); onQuery(q, !cs); }} accessibilityRole="switch" accessibilityState={{ checked: cs }} accessibilityLabel="대소문자 구분" hitSlop={6}
             style={[fb.aa, cs && { backgroundColor: t.pill }]}>

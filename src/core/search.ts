@@ -287,3 +287,30 @@ function evalExpr(e: Expr, note: Note, ctx: SearchContext): boolean {
 export function matchNote(q: ParsedQuery, note: Note, ctx: SearchContext): boolean {
   return evalExpr(q.root, note, ctx);
 }
+
+/** 제외(-·NOT)가 아닌 낱말들: 본문에서 표시하거나 찾아갈 글 */
+function wantedWords(e: Expr, not = false): string[] {
+  if (e.op === 'not') return wantedWords(e.item, !not);
+  if (e.op !== 'term') return e.items.flatMap((x) => wantedWords(x, not));
+  return e.term.kind === 'word' && e.term.negate === not ? [e.term.value.replace(/\*$/, '')].filter(Boolean) : [];
+}
+
+interface TextNode { text?: string; content?: TextNode[] }
+/** 본문에 직접 쓴 글자만, 문단마다 줄을 바꿔 (노트 안 찾기 findMatches가 찾을 수 있는 것과 같게) */
+function typedText(n: unknown): string {
+  const kids = (n as TextNode | null)?.content;
+  if (!Array.isArray(kids)) return '';
+  return kids.map((k) => (typeof k?.text === 'string' ? k.text : `\n${typedText(k)}\n`)).join('');
+}
+
+/**
+ * 검색 결과를 눌러 노트를 열 때 본문에서 찾아갈 글.
+ * 친 낱말들이 본문에 그대로 이어져 있으면 그 구절, 아니면 본문에 든 첫 낱말.
+ * 제목·태그·첨부, 본문 속 작업·노트 링크의 제목으로만 걸린 노트는 찾아갈 글자가 없으므로 null.
+ */
+export function findTarget(query: string, content: unknown): string | null {
+  const bodyText = typedText(content);
+  const words = wantedWords(parseQuery(query).root);
+  const phrase = words.join(' ');
+  return [phrase, ...words].find((w) => !!w && textMatches(bodyText, w)) ?? null;
+}

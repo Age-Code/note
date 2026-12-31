@@ -61,6 +61,7 @@ export default function SearchTab() {
         <NoteList
           notes={results}
           showNotebook
+          find={query}
           header={<>{ai?.enabled ? <AiSearch query={query} /> : null}{online() ? <SimilarNotes query={query} shown={results.map((n) => n.guid)} /> : null}<CountLabel>{`결과 ${results.length}개`}</CountLabel></>}
           empty={<Empty title="찾는 노트가 없습니다" body="다른 낱말이나 검색어를 써 보세요." />}
         />
@@ -109,7 +110,7 @@ function SimilarNotes({ query, shown }: { query: string; shown: string[] }) {
     <View style={[st.ai, { borderColor: t.line, backgroundColor: t.panel }]} accessibilityLabel={SEMANTIC_LABEL[res.mode]}>
       <View style={st.aiRow}><Orbit size={14} color={t.accent} /><Text style={{ color: t.ink3, fontSize: 12, fontWeight: '600' }}>{SEMANTIC_LABEL[res.mode]}</Text></View>
       {extra.map((r) => (
-        <Pressable key={r.guid} onPress={() => openNote(r.guid)} style={{ paddingVertical: 4 }}>
+        <Pressable key={r.guid} onPress={() => openNote(r.guid, query)} style={{ paddingVertical: 4 }}>
           <Text style={{ color: t.ink, fontSize: 14, fontWeight: '600' }} numberOfLines={1}>{r.title || '제목 없음'}</Text>
           {r.snippet ? <Text style={{ color: t.ink2, fontSize: 12 }} numberOfLines={1}>{r.snippet}</Text> : null}
         </Pressable>
@@ -147,7 +148,7 @@ function AiSearch({ query }: { query: string }) {
           <View style={st.aiRow}><Sparkles size={14} color={t.primary} /><Text style={{ color: t.ink3, fontSize: 12, fontWeight: '600' }}>AI 검색</Text></View>
           {state.result?.answer ? <Text style={{ color: t.ink, fontSize: 14, lineHeight: 20 }}>{state.result.answer}</Text> : null}
           {state.result?.results.map((r) => (
-            <Pressable key={r.guid} onPress={() => get('note', r.guid) && openNote(r.guid)} style={{ paddingVertical: 4, opacity: get('note', r.guid) ? 1 : 0.5 }}>
+            <Pressable key={r.guid} onPress={() => get('note', r.guid) && openNote(r.guid, query)} style={{ paddingVertical: 4, opacity: get('note', r.guid) ? 1 : 0.5 }}>
               <Text style={{ color: t.ink, fontSize: 14, fontWeight: '600' }} numberOfLines={1}>{r.title}</Text>
               {r.reason ? <Text style={{ color: t.ink2, fontSize: 12 }} numberOfLines={1}>{r.reason}</Text> : null}
             </Pressable>

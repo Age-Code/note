@@ -22,7 +22,7 @@ import { setTaskInfo } from '../../src/ui/noteTaskNode';
 import { domPrompt, encryptSelection, insertMath, insertToggle, richExtensions, type RichOptions } from '../../src/ui/editorKit';
 import { setMermaidBase } from '../../src/ui/mermaidRender';
 import { currentTableFiltered } from '../../src/ui/tableTools';
-import { clearFind, FindInNote, findState, replaceAll, replaceCurrent, setFindQuery, stepFind } from '../../src/ui/findInNote';
+import { clearFind, FindInNote, findState, holdFind, replaceAll, replaceCurrent, setFindQuery, stepFind } from '../../src/ui/findInNote';
 import '../../src/index.css';
 import './mobile.css';
 
@@ -230,6 +230,9 @@ function run(e: Editor, name: Command) {
   }
 }
 
+/** load 뒤, 편집기가 뜨기 전에 온 메시지 (작업 상태·찾기 등) */
+const early: ToEditor[] = [];
+
 function App({ init }: { init: Extract<ToEditor, { type: 'load' }> }) {
   const exts = useMemo(() => extensions(init.placeholder), [init.placeholder]);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -301,6 +304,7 @@ function App({ init }: { init: Extract<ToEditor, { type: 'load' }> }) {
           break;
         case 'findQuery':
           if (m.query) setFindQuery(editor, m.query, m.caseSensitive);
+          if (m.query && m.hold) holdFind(editor);
           else clearFind(editor);
           sendFind(editor);
           break;
@@ -330,6 +334,7 @@ function App({ init }: { init: Extract<ToEditor, { type: 'load' }> }) {
         }
       }
     };
+    early.splice(0).forEach((m) => window.__note.receive(m));
     send({ type: 'state', active: activeOf(editor) });
     // 빈 곳을 눌러도 본문 끝에 커서가 가게
     const tapBelow = (ev: MouseEvent) => {
@@ -346,7 +351,7 @@ function App({ init }: { init: Extract<ToEditor, { type: 'load' }> }) {
   );
 }
 
-// 앱이 load를 보내면 그린다. 그 전 메시지는 무시(앱은 ready를 받은 뒤에 보낸다).
+// 앱이 load를 보내면 그린다. 그 전 메시지는 무시(앱은 ready를 받은 뒤에 보낸다). load 뒤 편집기가 뜨기 전에 온 것은 모아 두었다 처리한다.
 let root: ReturnType<typeof createRoot> | null = null;
 window.__note = {
   receive(m) {
@@ -355,7 +360,7 @@ window.__note = {
       waiting.delete(m.id);
       return;
     }
-    if (m.type !== 'load') return;
+    if (m.type !== 'load') { if (root) early.push(m); return; }
     setMermaidBase(m.serverUrl ?? null);
     document.documentElement.dataset.theme = m.theme;
     root ??= createRoot(document.getElementById('root')!);
