@@ -69,3 +69,27 @@ export function moreSheet(post: (m: ToEditor) => void, attach: (a: 'image' | 'ca
     { label: '표: 이 열까지 고정·풀기', onPress: cmd('tableFreeze') },
   ], '넣기');
 }
+
+/** 표 안에서 툴바의 표 단추를 누르면: 행·열 더하기와 지우기, 칸 크기, 정렬 */
+export function tableSheet(post: (m: ToEditor) => void) {
+  const item = (label: string, name: Command, more: { divider?: boolean; danger?: boolean } = {}) => ({ label, ...more, onPress: () => post({ type: 'command', name }) });
+  return sheet([
+    item('아래에 행 추가', 'tableRowAfter'),
+    item('위에 행 추가', 'tableRowBefore'),
+    item('오른쪽에 열 추가', 'tableColAfter'),
+    item('왼쪽에 열 추가', 'tableColBefore'),
+    item('이 열 넓게', 'tableColWider', { divider: true }),
+    item('이 열 좁게', 'tableColNarrower'),
+    item('이 행 높게', 'tableRowTaller'),
+    item('이 행 낮게', 'tableRowShorter'),
+    item('칸 크기 처음대로', 'tableSizeReset'),
+    item('머리글 행 켜기·끄기', 'tableHeaderRow', { divider: true }),
+    item('이 열 오름차순 정렬', 'tableSortAsc'),
+    item('이 열 내림차순 정렬', 'tableSortDesc'),
+    item('이 열로 거르기', 'tableFilter'),
+    item('이 열까지 고정·풀기', 'tableFreeze'),
+    item('이 행 삭제', 'tableRowDelete', { divider: true, danger: true }),
+    item('이 열 삭제', 'tableColDelete', { danger: true }),
+    item('표 삭제', 'tableDelete', { danger: true }),
+  ], '표');
+}

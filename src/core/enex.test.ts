@@ -95,6 +95,13 @@ describe('ENEX 가져오기', () => {
 });
 
 describe('ENEX 내보내기', () => {
+  it('표의 열 너비와 행 높이가 오가도 남는다', () => {
+    const c = (text: string, colwidth: number[]) => ({ type: 'tableCell', attrs: { colspan: colwidth.length, rowspan: 1, colwidth }, content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
+    const table = { type: 'table', content: [{ type: 'tableRow', attrs: { rowHeight: 80 }, content: [c('a', [90]), c('b', [210])] }, { type: 'tableRow', content: [c('합침', [90, 210])] }] };
+    const [src] = parseEnex(sample);
+    const [n] = parseEnex(buildEnex([{ title: 't', created: src.created!, updated: src.updated!, tags: [], attributes: src.attributes, content: { type: 'doc', content: [table] }, resources: [] }]));
+    expect(n.content.content![0]).toEqual(table);
+  });
   it('내보낸 것을 다시 가져오면 같은 내용', () => {
     const [n] = parseEnex(sample);
     const xml = buildEnex([{ title: n.title, created: n.created!, updated: n.updated!, tags: n.tags, attributes: n.attributes, content: n.content, resources: n.resources }]);

@@ -5,6 +5,8 @@
  * 같은 길을 지나므로, 열기 전에 모양을 고친다. 정상 문서는 그대로(같은 객체) 돌려준다.
  */
 
+import { validRowHeight } from './tableSize';
+
 type Json = Record<string, unknown>;
 
 const MAX_SPAN = 1000;
@@ -29,6 +31,8 @@ function fixAttrs(type: string, attrs: Json): Json | null {
     const w = attrs.colwidth;
     const okW = w == null || (Array.isArray(w) && w.length === colspan && w.every((x) => x === 0 || (typeof x === 'number' && Number.isFinite(x) && x > 0 && x < 100_000)));
     if (!okW) set('colwidth', null);
+  } else if (type === 'tableRow') {
+    if (attrs.rowHeight != null) set('rowHeight', validRowHeight(attrs.rowHeight));
   } else if (type === 'heading') {
     if (attrs.level !== undefined) set('level', posInt(attrs.level, 6) ?? 1);
   } else if (type === 'orderedList') {

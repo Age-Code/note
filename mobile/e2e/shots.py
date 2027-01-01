@@ -284,6 +284,48 @@ def s_note3():
     back()
 
 
+def s_table():
+    # 표 넣기 → 표 메뉴로 열 추가 → 손잡이를 끌어 첫 열을 넓힌다 (둘째 열의 글이 오른쪽으로 밀려야 한다)
+    try:
+        wait_for('새 노트', timeout=10)
+        write_note('개선사항 표', [''])
+        for _ in range(6):
+            if find('표 넣기') is not None:
+                break
+            x1, y1, x2, y2 = bounds(wait_for('키보드 내리기', timeout=5))
+            y = (y1 + y2) // 2
+            sh(f'input swipe 800 {y} 300 {y} 400')
+            time.sleep(1)
+        tap('표 넣기', timeout=5)
+        wait_for('표 편집.*', timeout=10)  # 표가 들어가고 커서가 첫 칸에 있다
+        shot('05c0-표-넣은-직후')
+        type_text('번호')
+        sh('input keyevent 61')  # Tab: 다음 칸
+        type_text('내용')
+        tap('번호', timeout=10)
+        tap('표 편집.*', timeout=10)
+        shot('05c-표-메뉴')
+        tap('오른쪽에 열 추가', timeout=5)
+        wait_for('키보드 내리기', timeout=5)
+        tap('번호', timeout=10)
+        a = bounds(wait_for('번호', timeout=5))
+        b = bounds(wait_for('내용', timeout=5))
+        # '내용'은 새 열 때문에 두 칸 옆. 첫 열의 오른쪽 경계 = 첫 글 자리 - 칸 여백 + 열 너비
+        # 칸 여백 10px의 화면 배율은 글 시작 자리(여백 18+1+10px)로 셈
+        edge = a[0] - round(a[0] * 10 / 29) + (b[0] - a[0]) // 2
+        y = (a[1] + a[3]) // 2
+        sh(f'input swipe {edge} {y} {edge + 200} {y} 800')
+        time.sleep(1)
+        moved = bounds(wait_for('내용', timeout=5))[0] - b[0]
+        log(f'{"확인" if moved > 100 else "실패"} 표 손잡이로 열 넓히기: {moved}px')
+        shot('05d-표-크기')
+    except Exception:
+        shot('fail-table-그때')  # 앱을 다시 켜기 전의 화면
+        raise
+    finally:
+        launch(clear=False)
+
+
 def s_home():
     tab('홈')
     shot('06-홈-노트있음')
@@ -483,7 +525,7 @@ def s_diary_export():
 
 for name, fn in [
     ('welcome', s_welcome), ('login', s_login), ('local', s_local),
-    ('note1', s_note1), ('note2', s_note2), ('note3', s_note3),
+    ('note1', s_note1), ('note2', s_note2), ('note3', s_note3), ('table', s_table),
     ('home', s_home), ('notes', s_notes), ('tasks', s_tasks), ('calendar', s_calendar),
     ('notebooks', s_notebooks), ('more', s_more), ('search', s_search), ('search_jump', s_search_jump), ('event', s_event), ('dark', s_dark),
     ('diary_photo', s_diary_photo), ('toolbar_3button', s_toolbar_3button), ('memory', s_memory), ('diary_export', s_diary_export),
