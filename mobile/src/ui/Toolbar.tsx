@@ -7,7 +7,7 @@ import {
   Bold, Camera, ChevronDown, Code, Heading1, Heading2, Image as ImageIcon, Indent, Italic, Link, List, ListChecks, ListOrdered,
   Minus, Outdent, Paperclip, Plus, Quote, Sparkles, SquareCode, Strikethrough, Table, Underline,
 } from 'lucide-react-native';
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, type ComponentRef, type ReactNode } from 'react';
 import type { ActiveState, Command } from '../editor/protocol';
 import { useBottomGap } from '../lib/keyboard';
 import { useTheme } from '../lib/theme';
@@ -17,7 +17,7 @@ export type ToolAction = Command | 'link' | 'image' | 'camera' | 'file' | 'ai' |
 export function Toolbar({ active, onAction, ai }: { active: ActiveState | null; onAction(a: ToolAction): void; ai?: boolean }) {
   const t = useTheme();
   const gap = useBottomGap();
-  const row = useRef<ScrollView>(null);
+  const row = useRef<ComponentRef<typeof ScrollView>>(null);
   const inTable = !!active?.table;
   // 표에 들어가면 맨 앞으로 온 표 단추가 보이게
   useEffect(() => { if (inTable) row.current?.scrollTo({ x: 0, animated: true }); }, [inTable]);
