@@ -235,6 +235,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(mcp.router)
     app.include_router(mailin.router)
     app.include_router(presence.router)
+    app.router.on_shutdown.append(files.gc_flush)
     app.router.on_shutdown.append(calsync.start_background(s))
     app.router.on_shutdown.append(mailin.start_background(s))
 

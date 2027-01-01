@@ -17,6 +17,7 @@ import { Menu } from './Menu';
 import { AccountBar, type Account, type AccountExtras } from './Account';
 import type { View } from './view';
 import { tagIconStyle } from './tagStyle';
+import { toggleStack, useClosedStacks } from './stackFold';
 import { hasShortcut, useOrgMenus, type NotebookShareHook } from './orgMenus';
 
 interface Props {
@@ -85,6 +86,7 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
   const { notebookMenu, tagMenu, colorDialog, newNotebook, newTag, shortcuts } = useOrgMenus({ view, setView, notebookShare });
   const [hintClosed, setHintClosed] = useState(() => localStorage.getItem(HINT_KEY) === '1');
 
+  const closed = useClosedStacks();
   const stacks = new Map<string, typeof notebooks>();
   const loose: typeof notebooks = [];
   for (const nb of notebooks) {
@@ -244,8 +246,8 @@ export const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vi
             <Group title="노트북" icon={<BookOpen size={16} />} onAdd={newNotebook} addLabel="새 노트북" onOpen={() => setView({ type: 'notebooks' })} defaultOpen={false}>
               {[...stacks.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([stack, nbs]) => (
                 <div key={stack}>
-                  <NavItem depth={1} icon={<Layers size={14} />} label={stack} active={isActive({ type: 'stack', name: stack })} onClick={() => setView({ type: 'stack', name: stack })} />
-                  {nbs.map((nb) => (
+                  <NavItem depth={1} icon={<Layers size={14} />} label={stack} active={isActive({ type: 'stack', name: stack })} onClick={() => setView({ type: 'stack', name: stack })} fold={{ open: !closed.has(stack), toggle: () => toggleStack(stack) }} />
+                  {!closed.has(stack) && nbs.map((nb) => (
                     <NavItem key={nb.guid} depth={2} icon={notebookShare?.isShared(nb.guid) ? <Users size={13} aria-label="공유 중" /> : nb.isDefault ? <BookOpen size={13} aria-label="기본 노트북" /> : undefined} label={nb.name} count={showCounts ? counts?.byNb.get(nb.guid) : undefined} active={isActive({ type: 'notebook', guid: nb.guid })} onClick={() => setView({ type: 'notebook', guid: nb.guid })} menu={notebookMenu(nb)} />
                   ))}
                 </div>
@@ -426,14 +428,20 @@ function Group({ title, icon, children, onAdd, addLabel, onOpen, defaultOpen = t
   );
 }
 
-function NavItem({ icon, label, count, active, onClick, depth = 0, menu }: { icon?: ReactNode; label: string; count?: number; active: boolean; onClick(): void; depth?: number; menu?: Parameters<typeof Menu>[0]['items'] }) {
+function NavItem({ icon, label, count, active, onClick, depth = 0, menu, fold }: { icon?: ReactNode; label: string; count?: number; active: boolean; onClick(): void; depth?: number; menu?: Parameters<typeof Menu>[0]['items']; /** 있으면 아이콘 왼쪽에 펼침 화살표 (터치 화면에서도 보이게 늘 표시) */ fold?: { open: boolean; toggle(): void } }) {
   return (
-    <div className={`group flex h-[30px] items-center rounded-md pr-1 ${active ? 'bg-surface' : 'hover:bg-surface/60'}`}>
+    <div className={`group relative flex h-[30px] items-center rounded-md pr-1 ${active ? 'bg-surface' : 'hover:bg-surface/60'}`}>
       <button onClick={onClick} aria-current={active ? 'page' : undefined} className="flex min-w-0 flex-1 items-center gap-2.5 px-2 text-left text-[14px] font-medium text-ink" style={{ paddingLeft: 8 + depth * 16 }}>
         {icon && <span className="shrink-0 text-ink-2">{icon}</span>}
         <span className="truncate">{label}</span>
         {count != null && <span className="ml-auto text-[12px] text-ink-3">{count}</span>}
       </button>
+      {fold && (
+        <button onClick={fold.toggle} aria-expanded={fold.open} aria-label={fold.open ? `'${label}' 접기` : `'${label}' 펼치기`} title={fold.open ? '접기' : '펼치기'}
+          className="absolute inset-y-0 flex w-[22px] items-center justify-center rounded text-ink-2 hover:text-ink" style={{ left: depth * 16 - 15 }}>
+          {fold.open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+        </button>
+      )}
       {menu && (
         <div className="opacity-0 group-hover:opacity-100 focus-within:opacity-100">
           <Menu items={menu} align="left" />
