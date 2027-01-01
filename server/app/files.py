@@ -20,7 +20,9 @@ import re
 import shutil
 import sqlite3
 import tempfile
+import threading
 from pathlib import Path
+from typing import Iterable
 
 from fastapi.concurrency import run_in_threadpool
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -80,6 +82,7 @@ async def store(request: Request, s: Settings, c: sqlite3.Connection, user_id: s
     """user_id의 저장소에 올린다. actor_id는 실제로 올린 사람(공유 노트 편집자·링크 방문자면 주인과 다름, 링크는 None)"""
     """요청 본문을 받아 MD5를 확인하고 저장한다. 이미 있으면 받기만 하고 버린다."""
     h = check_hash(h)
+    gc_keep(s, user_id, [h])
     limit = s.max_file_mb * 1024 * 1024
     declared = request.headers.get("content-length")
     if declared and declared.isdigit() and int(declared) > limit:
@@ -168,6 +171,56 @@ def gc_user(c: sqlite3.Connection, s: Settings, user_id: str, only: set[str] | N
     return len(gone)
 
 
+# 노트를 지울 때마다 정리하면 그때마다 남은 노트를 모두 읽는다(쓰기 잠금을 잡은 채로). 휴지통에 노트가 수백 개면
+# 비우는 데 몇십 분이 걸려서, 지우기가 잠잠해진 뒤 모아서 한 번만 한다.
+GC_DELAY = 5.0
+_gc_lock = threading.Lock()
+_gc_pending: dict[tuple[Path, str], tuple[Settings, set[str]]] = {}
+_gc_timer: threading.Timer | None = None
+
+
+def gc_soon(s: Settings, user_id: str, hashes: set[str]) -> None:
+    """영구 삭제한 노트에 들었던 첨부를 곧 정리한다"""
+    global _gc_timer
+    if not hashes:
+        return
+    with _gc_lock:
+        _gc_pending.setdefault((s.database, user_id), (s, set()))[1].update(hashes)
+        if _gc_timer:
+            _gc_timer.cancel()
+        _gc_timer = threading.Timer(GC_DELAY, gc_flush)
+        _gc_timer.daemon = True
+        _gc_timer.start()
+
+
+def gc_keep(s: Settings, user_id: str, hashes: Iterable[str]) -> None:
+    """곧 노트에 다시 들어갈 첨부(기기가 서버에 있는지 물었거나 다시 올림)는 기다리던 정리에서 뺀다"""
+    with _gc_lock:
+        p = _gc_pending.get((s.database, user_id))
+        if p:
+            p[1].difference_update(hashes)
+
+
+def gc_flush() -> None:
+    """모아 둔 정리를 지금 한다 (서버를 끌 때도). 실패해도 파일이 남을 뿐이고, 관리 명령 gc로 지울 수 있다"""
+    global _gc_timer
+    with _gc_lock:
+        if _gc_timer:
+            _gc_timer.cancel()
+        _gc_timer = None
+        todo = dict(_gc_pending)
+        _gc_pending.clear()
+    for (path, user_id), (s, hashes) in todo.items():
+        try:
+            c = db.connect(path)
+            try:
+                gc_user(c, s, user_id, only=hashes)
+            finally:
+                c.close()
+        except Exception:  # noqa: BLE001 — 뒤에서 도는 일이라 다른 계정까지 멈추지 않게
+            log.exception("첨부 정리 실패")
+
+
 def remove_user_files(s: Settings, user_id: str) -> None:
     shutil.rmtree(files_root(s) / user_id, ignore_errors=True)
 
@@ -184,6 +237,7 @@ def missing(body: MissingIn, user: User = Depends(current_user), c: sqlite3.Conn
     if len(body.hashes) > 1000:
         raise HTTPException(422, "한 번에 1,000개까지 물어볼 수 있습니다.")
     hs = sorted({check_hash(h) for h in body.hashes})
+    gc_keep(s, user.id, hs)
     have = {r[0] for r in c.execute(f"select hash from files where user_id = ? and hash in ({','.join('?' * len(hs))})", (user.id, *hs))} if hs else set()
     return {"missing": [h for h in hs if h not in have or not blob_path(s, user.id, h).is_file()]}
 

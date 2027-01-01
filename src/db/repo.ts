@@ -127,25 +127,28 @@ export function createRepo(db: NoteDB = defaultDb) {
   }
 
   /** 영구 삭제: 휴지통에 있는 노트만 */
-  async function expungeNote(guid: Guid) {
-    const n = await db.notes.get(guid);
-    if (!n || n.active) return;
-    await db.transaction('rw', [db.notes, db.expunges, db.tasks, db.events], async () => {
-      await db.notes.delete(guid);
-      if (n.usn > 0) await db.expunges.put({ id: `note:${guid}`, kind: 'note', guid });
-      // 노트의 작업은 함께 지우고, 연결된 일정은 연결만 끊는다
-      for (const t of await db.tasks.where('noteGuid').equals(guid).toArray()) {
-        await db.tasks.delete(t.guid);
-        if (t.usn > 0) await db.expunges.put({ id: `task:${t.guid}`, kind: 'task', guid: t.guid });
-      }
-      for (const e of await db.events.where('noteGuid').equals(guid).toArray()) await db.events.update(e.guid, { noteGuid: null, updated: now(), dirty: true });
-    });
-    await gcLocalFiles(db).catch(() => 0);
-  }
+  const expungeNote = (guid: Guid) => expungeTrashed(() => db.notes.where('guid').equals(guid).toArray());
 
-  async function emptyTrash() {
-    const trashed = await db.notes.filter((n) => !n.active).toArray();
-    for (const n of trashed) await expungeNote(n.guid);
+  /** 휴지통에 노트가 많아도 한 번에 지운다. 하나씩 지우면 그때마다 첨부 정리와 화면이 노트 전체를 다시 읽는다 */
+  const emptyTrash = () => expungeTrashed(() => db.notes.filter((n) => !n.active).toArray());
+
+  async function expungeTrashed(find: () => Promise<Note[]>) {
+    const done = await db.transaction('rw', [db.notes, db.expunges, db.tasks, db.events], async () => {
+      const trashed = (await find()).filter((n) => !n.active);
+      if (!trashed.length) return false;
+      const guids = trashed.map((n) => n.guid);
+      // 노트의 작업은 함께 지우고, 연결된 일정은 연결만 끊는다
+      const tasks = await db.tasks.where('noteGuid').anyOf(guids).toArray();
+      await db.notes.bulkDelete(guids);
+      await db.tasks.bulkDelete(tasks.map((t) => t.guid));
+      await db.expunges.bulkPut([
+        ...trashed.filter((n) => n.usn > 0).map((n) => ({ id: `note:${n.guid}`, kind: 'note' as const, guid: n.guid })),
+        ...tasks.filter((t) => t.usn > 0).map((t) => ({ id: `task:${t.guid}`, kind: 'task' as const, guid: t.guid })),
+      ]);
+      for (const e of await db.events.where('noteGuid').anyOf(guids).toArray()) await db.events.update(e.guid, { noteGuid: null, updated: now(), dirty: true });
+      return true;
+    });
+    if (done) await gcLocalFiles(db).catch(() => 0);
   }
 
   async function createTag(name: string, parentGuid: Guid | null = null): Promise<Tag> {

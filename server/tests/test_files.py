@@ -75,6 +75,7 @@ def test_expunge_removes_unreferenced_files(client):
     conn = db.connect(settings.database)
     conn.execute("update files set created_at = 0")
     assert client.delete(f"/api/sync/note/{n1}", headers=h(t)).status_code == 200
+    files.gc_flush()
     assert client.get(f"/api/files/{md5(a)}", headers=h(t)).status_code == 404
     assert not files.blob_path(settings, uid, md5(a)).exists()
     assert client.get(f"/api/files/{md5(b)}", headers=h(t)).status_code == 200  # 다른 노트에 남아 있음
@@ -85,6 +86,34 @@ def test_expunge_removes_unreferenced_files(client):
     conn.execute("update files set created_at = 0")
     assert files.gc_user(conn, settings, uid) == 1
     conn.close()
+
+
+def test_emptying_trash_cleans_files_once(client, monkeypatch):
+    """노트를 여러 개 지워도 첨부 정리(남은 노트를 모두 읽음)는 끝에 한 번만. 그사이 기기가 다시 쓰려는 첨부는 남긴다"""
+    s = signup(client)
+    t, uid = s["token"], s["user"]["id"]
+    blobs = [f"file {i}".encode() for i in range(5)]
+    notes = [str(uuid.uuid4()) for _ in blobs]
+    for g, d in zip(notes, blobs):
+        client.put(f"/api/files/{md5(d)}", content=d, headers=h(t))
+        put_note(client, t, g, [md5(d)])
+    conn = db.connect(client.app.state.settings.database)
+    conn.execute("update files set created_at = 0")
+    conn.close()
+    calls = []
+    real = files.gc_user
+    monkeypatch.setattr(files, "gc_user", lambda *a, **k: calls.append(k["only"]) or real(*a, **k))
+    for g in notes:
+        assert client.delete(f"/api/sync/note/{g}", headers=h(t)).status_code == 200
+    assert calls == []
+    # 되살릴 노트의 첨부가 서버에 있는지 물으면 지우지 않는다 (물은 뒤 노트가 올라오기 전에 지워지면 그림이 사라진다)
+    kept = md5(blobs[0])
+    assert client.post("/api/files/missing", json={"hashes": [kept]}, headers=h(t)).json() == {"missing": []}
+    files.gc_flush()
+    files.gc_flush()
+    assert len(calls) == 1
+    left = [d for d in blobs if client.get(f"/api/files/{md5(d)}", headers=h(t)).status_code == 200]
+    assert left == [blobs[0]]
 
 
 def test_shared_and_public_files(client):
