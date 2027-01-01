@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NoteDB } from './db';
 import { claimLocalData, createRepo, dexieSyncStore, pendingChanges } from './repo';
 import { MemorySyncServer, runSync } from '../core/sync';
@@ -71,6 +71,31 @@ describe('로컬 저장소', () => {
     await repo.trashNote(n.guid);
     await repo.emptyTrash();
     expect(await db.notes.get(n.guid)).toBeUndefined();
+  });
+
+  it('휴지통 비우기는 한꺼번에 지우고 첨부 정리는 한 번만 한다', async () => {
+    const keep = await repo.createNote();
+    const synced = [await repo.createNote(), await repo.createNote(), await repo.createNote()];
+    const local = await repo.createNote(); // 서버에 올린 적 없는 노트
+    for (const [i, n] of synced.entries()) await db.notes.update(n.guid, { usn: i + 1 });
+    const task = await repo.createTask({ noteGuid: synced[0].guid });
+    await db.tasks.update(task.guid, { usn: 9 });
+    const event = await repo.createEvent({ start: 1, noteGuid: synced[1].guid });
+    await db.files.add({ hash: 'a'.repeat(32), data: new ArrayBuffer(1), mime: 'image/png', size: 1, uploaded: 1, created: 0 });
+    // 쓰고 있는 오래된 첨부가 하나라도 있으면 정리할 때마다 노트를 모두 읽는다
+    const used = 'b'.repeat(32);
+    await db.files.add({ hash: used, data: new ArrayBuffer(1), mime: 'image/png', size: 1, uploaded: 1, created: 0 });
+    await db.notes.update(keep.guid, { resources: [{ hash: used, mime: 'image/png', size: 1 }] } as never);
+    for (const n of [...synced, local]) await repo.trashNote(n.guid);
+
+    const scans = vi.spyOn(db.notes, 'each');
+    await repo.emptyTrash();
+    expect(scans).toHaveBeenCalledTimes(1);
+    expect((await db.notes.toArray()).map((n) => n.guid)).toEqual([keep.guid]);
+    expect((await db.expunges.toArray()).map((e) => e.id).sort()).toEqual([...synced.map((n) => `note:${n.guid}`), `task:${task.guid}`].sort());
+    expect(await db.tasks.count()).toBe(0);
+    expect((await db.events.get(event.guid))!.noteGuid).toBeNull();
+    expect((await db.files.toArray()).map((f) => f.hash)).toEqual([used]);
   });
 
   it('노트북을 지우면 노트는 휴지통으로 간다', async () => {

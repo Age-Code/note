@@ -8,7 +8,10 @@ export type Command =
   /** 노트 링크([[)·멘션(@)을 쓰기 시작 · 토글 · 콜아웃 · 목차 · 수식 · 수식 블록 */
   | 'noteLink' | 'mention' | 'toggle' | 'callout' | 'toc' | 'math' | 'mathBlock' | 'encrypt'
   /** 도표(Mermaid) · 표 정렬(커서 열 기준) · 표 필터 */
-  | 'diagram' | 'tableSortAsc' | 'tableSortDesc' | 'tableFilter' | 'tableFreeze';
+  | 'diagram' | 'tableSortAsc' | 'tableSortDesc' | 'tableFilter' | 'tableFreeze'
+  /** 표 안에서: 행·열 더하기와 지우기 · 칸 크기 · 머리글 행 · 표 지우기 */
+  | 'tableRowBefore' | 'tableRowAfter' | 'tableColBefore' | 'tableColAfter' | 'tableRowDelete' | 'tableColDelete'
+  | 'tableColWider' | 'tableColNarrower' | 'tableRowTaller' | 'tableRowShorter' | 'tableSizeReset' | 'tableHeaderRow' | 'tableDelete';
 
 export type InsertNode =
   | { type: 'image' | 'attachment'; attrs: { hash: string; mime: string; size: number; fileName: string; width?: number | null; height?: number | null } }

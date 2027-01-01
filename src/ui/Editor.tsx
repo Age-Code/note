@@ -9,7 +9,7 @@ import StarterKit from '@tiptap/starter-kit';
 import Placeholder from '@tiptap/extension-placeholder';
 import TaskList from '@tiptap/extension-task-list';
 import TaskItem from '@tiptap/extension-task-item';
-import { TableKit } from '@tiptap/extension-table';
+import { NoteTableKit } from './tableResize';
 import { DiaryBar } from './diary/DiaryBar';
 import { clearDiary, convertToDiary } from '../db/diary';
 import { isDiary, noteTitle } from '../core/diary';
@@ -90,7 +90,7 @@ export function noteExtensions(placeholder: string | ((p: { editor: { isEmpty: b
     TaskList,
     TaskItem.configure({ nested: true }),
     Placeholder.configure({ placeholder }),
-    TableKit.configure({ table: { resizable: false, renderWrapper: true, cellMinWidth: 72 } }),
+    NoteTableKit,
     ImageNode.configure(files),
     AttachmentNode.configure(files),
     FileDrop.configure(files),

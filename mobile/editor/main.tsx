@@ -12,7 +12,7 @@ import StarterKit from '@tiptap/starter-kit';
 import Placeholder from '@tiptap/extension-placeholder';
 import TaskList from '@tiptap/extension-task-list';
 import TaskItem from '@tiptap/extension-task-item';
-import { TableKit } from '@tiptap/extension-table';
+import { NoteTableKit } from '../../src/ui/tableResize';
 import { AttachmentNode, ImageNode } from '../../src/ui/fileNodes';
 import { safeDoc } from '../../src/core/safeDoc';
 import { isRealEdit } from '../../src/core/realEdit';
@@ -145,7 +145,7 @@ function extensions(placeholder: string) {
     TaskList,
     TaskItem.configure({ nested: true }),
     Placeholder.configure({ placeholder }),
-    TableKit.configure({ table: { resizable: false, renderWrapper: true, cellMinWidth: 72 } }),
+    NoteTableKit,
     ImageNode.configure(files),
     AttachmentNode.configure(files),
     ...richExtensions(rich),
@@ -164,6 +164,7 @@ function printHtml(editor: Editor): string {
   const css = [...document.querySelectorAll('style')].map((s) => s.textContent ?? '').join('\n');
   return `<!doctype html><html data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>${css}
 @page { margin: 16mm 14mm; } body { background: #fff; color: #111; margin: 0; } img { max-width: 100%; } .sn-prose { color: #111; }
+/* 너비를 정한 표는 종이 폭에 맞춰 줄인다 */ .sn-prose .sn-table { width: auto !important; } .sn-prose table[style^='width:'] { table-layout: auto; width: auto !important; max-width: 100%; }
 h1.sn-print-title { font-size: 24pt; margin: 0 0 4px; } .sn-print-meta { font-size: 9pt; color: #666; margin-bottom: 14pt; }</style></head><body>__TITLE__<div class="sn-prose">${c.innerHTML}</div></body></html>`;
 }
 
@@ -196,6 +197,23 @@ function run(e: Editor, name: Command) {
     case 'codeBlock': return c.toggleCodeBlock().run();
     case 'hr': return c.setHorizontalRule().run();
     case 'table': return e.isActive('table') ? c.addRowAfter().run() : c.insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run();
+    case 'tableRowBefore': return c.addRowBefore().run();
+    case 'tableRowAfter': return c.addRowAfter().run();
+    case 'tableColBefore': return c.insertTableColumn('before').run();
+    case 'tableColAfter': return c.insertTableColumn('after').run();
+    case 'tableRowDelete':
+      if (!c.deleteRow().run()) send({ type: 'error', message: '마지막 행은 지울 수 없습니다. 표 삭제를 쓰세요.' });
+      return;
+    case 'tableColDelete':
+      if (!c.deleteColumn().run()) send({ type: 'error', message: '마지막 열은 지울 수 없습니다. 표 삭제를 쓰세요.' });
+      return;
+    case 'tableColWider': return c.stepColumnWidth(40).run();
+    case 'tableColNarrower': return c.stepColumnWidth(-40).run();
+    case 'tableRowTaller': return c.stepRowHeight(20).run();
+    case 'tableRowShorter': return c.stepRowHeight(-20).run();
+    case 'tableSizeReset': return c.resetTableSize().run();
+    case 'tableHeaderRow': return c.toggleHeaderRow().run();
+    case 'tableDelete': return c.deleteTable().run();
     case 'undo': return c.undo().run();
     case 'redo': return c.redo().run();
     case 'indent': return e.isActive('taskItem') ? c.sinkListItem('taskItem').run() : c.sinkListItem('listItem').run();
