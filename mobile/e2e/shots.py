@@ -308,8 +308,9 @@ def s_table():
         tap('번호', timeout=10)
         a = bounds(wait_for('번호', timeout=5))
         b = bounds(wait_for('내용', timeout=5))
-        # 칸 안쪽 여백 10px, 화면 배율은 글 시작 자리(여백 18+1+10px)로 셈
-        edge = b[0] - round(a[0] * 10 / 29)
+        # '내용'은 새 열 때문에 두 칸 옆. 첫 열의 오른쪽 경계 = 첫 글 자리 - 칸 여백 + 열 너비
+        # 칸 여백 10px의 화면 배율은 글 시작 자리(여백 18+1+10px)로 셈
+        edge = a[0] - round(a[0] * 10 / 29) + (b[0] - a[0]) // 2
         y = (a[1] + a[3]) // 2
         sh(f'input swipe {edge} {y} {edge + 200} {y} 800')
         time.sleep(1)
