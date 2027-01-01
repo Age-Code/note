@@ -14,4 +14,4 @@ body {
 .sn-prose ul[data-type='taskList'] li > label input { width: 20px; height: 20px; }
 .sn-attachment-btn { width: 36px; height: 36px; }
 /* 표 손잡이: 손가락 입력이라고 알려 주지 않는 WebView(에뮬레이터 등)에서도 늘 보인다 */
-.sn-prose[contenteditable='true'] .sn-table-grip { display: flex; }
+.sn-table-grips > .sn-table-grip { display: flex; }

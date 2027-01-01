@@ -297,6 +297,8 @@ def s_table():
             sh(f'input swipe 800 {y} 300 {y} 400')
             time.sleep(1)
         tap('표 넣기', timeout=5)
+        wait_for('표 편집.*', timeout=10)  # 표가 들어가고 커서가 첫 칸에 있다
+        shot('05c0-표-넣은-직후')
         type_text('번호')
         sh('input keyevent 61')  # Tab: 다음 칸
         type_text('내용')
@@ -317,6 +319,9 @@ def s_table():
         moved = bounds(wait_for('내용', timeout=5))[0] - b[0]
         log(f'{"확인" if moved > 100 else "실패"} 표 손잡이로 열 넓히기: {moved}px')
         shot('05d-표-크기')
+    except Exception:
+        shot('fail-table-그때')  # 앱을 다시 켜기 전의 화면
+        raise
     finally:
         launch(clear=False)
 
