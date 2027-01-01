@@ -304,8 +304,103 @@ mark.sn-hit {
 
 /* 표 */
 .sn-prose .tableWrapper {
+  position: relative;
   overflow-x: auto;
   margin: 12px 0;
+}
+/* 편집기의 표: 가로로 넘기는 칸 바깥에 행·열 더하기 단추를 둔다 */
+.sn-prose .sn-table {
+  position: relative;
+  max-width: 100%;
+  margin: 12px 0;
+}
+.sn-prose .sn-table > .tableWrapper {
+  margin: 0;
+}
+.sn-prose[contenteditable='true'] .sn-table {
+  margin-bottom: 22px;
+}
+.sn-table-add {
+  position: absolute;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--ink-3);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.sn-table-add:hover {
+  background: var(--accent);
+  color: #fff;
+}
+.sn-table-add-col {
+  top: 0;
+  bottom: 0;
+  left: calc(100% + 3px);
+  width: 15px;
+}
+.sn-table-add-row {
+  left: 0;
+  right: 0;
+  top: calc(100% + 3px);
+  height: 15px;
+}
+/* 단추와 표 사이 틈으로 마우스가 지나가도 사라지지 않게 */
+.sn-table-add::before {
+  content: '';
+  position: absolute;
+  inset: -4px;
+}
+.sn-prose[contenteditable='true'] .sn-table:hover > .sn-table-add,
+.sn-prose[contenteditable='true'] .sn-table:has(.sn-table-grip) > .sn-table-add {
+  display: flex;
+}
+/* 크기 조절: 경계 안내선, 손가락용 손잡이 */
+.sn-table-guide {
+  position: absolute;
+  z-index: 3;
+  background: var(--accent);
+  pointer-events: none;
+}
+html[data-table-resize='col'],
+html[data-table-resize='col'] * {
+  cursor: col-resize !important;
+}
+html[data-table-resize='row'],
+html[data-table-resize='row'] * {
+  cursor: row-resize !important;
+}
+.sn-table-grip {
+  position: absolute;
+  z-index: 4;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  transform: translate(-50%, -50%);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.sn-table-grip::after {
+  content: '';
+  border-radius: 999px;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--editor);
+}
+.sn-table-grip-col { width: 26px; height: 40px; }
+.sn-table-grip-col::after { width: 5px; height: 22px; }
+.sn-table-grip-row { width: 48px; height: 24px; }
+.sn-table-grip-row::after { width: 22px; height: 5px; }
+@media (any-pointer: coarse) {
+  .sn-prose[contenteditable='true'] .sn-table-grip {
+    display: flex;
+  }
 }
 .sn-prose table {
   border-collapse: collapse;
@@ -321,6 +416,10 @@ mark.sn-hit {
 .sn-prose table[data-freeze-cols] {
   min-width: max(100%, calc(var(--sn-cols, 3) * 140px)) !important;
   overflow: visible;
+}
+/* 너비를 정한 표는 정한 대로 */
+.sn-prose table[data-freeze-cols][style^='width:'] {
+  min-width: 0 !important;
 }
 .sn-prose .sn-frozen {
   position: sticky;
@@ -784,6 +883,19 @@ mark.sn-hit {
   #sn-print-root img {
     max-width: 100%;
     break-inside: avoid;
+  }
+  /* 너비를 정한 표는 종이 폭에 맞춰 줄인다 */
+  #sn-print-root .sn-table {
+    width: auto !important;
+  }
+  #sn-print-root table[style^='width:'] {
+    table-layout: auto;
+    width: auto !important;
+    max-width: 100%;
+  }
+  #sn-print-root .sn-table-grip,
+  #sn-print-root .sn-table-guide {
+    display: none !important;
   }
   #sn-print-root table,
   #sn-print-root pre,

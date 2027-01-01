@@ -99,3 +99,57 @@ describe('도표·태그 색', () => {
     expect(tagColorHex(null)).toBeNull();
   });
 });
+
+describe('표 칸 추가와 크기', () => {
+  const open = async (content: unknown) => {
+    const { Editor } = await import('@tiptap/core');
+    const { NoteTableKit, TableResize } = await import('./tableResize');
+    const { TableTools } = await import('./tableTools');
+    return new Editor({ element: document.createElement('div'), extensions: [StarterKit, NoteTableKit, TableTools, TableResize], content: content as object });
+  };
+  const at = (ed: Awaited<ReturnType<typeof open>>, text: string) => { let p = -1; ed.state.doc.descendants((n, q) => { if (n.isText && n.text === text) p = q; }); ed.commands.setTextSelection(p); };
+  const cellW = (text: string, w: number[] | null, attrs = {}) => cell('tableCell', text, { colwidth: w, colspan: w?.length ?? 1, ...attrs });
+  const row = (cells: unknown[], attrs = {}) => ({ type: 'tableRow', attrs, content: cells });
+  const docOf = (...rows: unknown[]) => ({ type: 'doc', content: [{ type: 'table', content: rows }] });
+
+  it('끝에 행·열을 더하고, 너비를 정한 표는 새 열도 너비를 갖는다', async () => {
+    const { columnWidths } = await import('./tableResize');
+    const ed = await open(docOf(row([cellW('a', [100]), cellW('b', [200])]), row([cellW('합침', [100, 200])])));
+    at(ed, 'a');
+    ed.commands.insertTableColumn('after');
+    expect(columnWidths(ed.state.doc.child(0))).toEqual([100, 120, 200]);
+    // 합친 칸도 같은 너비를 적는다
+    expect(ed.state.doc.child(0).child(1).child(0).attrs).toMatchObject({ colspan: 3, colwidth: [100, 120, 200] });
+    (ed.view.dom.querySelector('.sn-table-add-row') as HTMLElement).click();
+    expect(ed.state.doc.child(0).childCount).toBe(3);
+    (ed.view.dom.querySelector('.sn-table-add-col') as HTMLElement).click();
+    expect(columnWidths(ed.state.doc.child(0))).toEqual([100, 120, 200, 120]);
+    ed.destroy();
+  });
+
+  it('너비·높이를 바꾸고 처음대로 돌리고, HTML로 오가도 남는다', async () => {
+    const { columnWidths } = await import('./tableResize');
+    const ed = await open(docOf(row([cellW('a', [100]), cellW('b', [200])], { rowHeight: 80 })));
+    at(ed, 'b');
+    const html = ed.getHTML();
+    const ed2 = await open(html);
+    expect(columnWidths(ed2.state.doc.child(0))).toEqual([100, 200]);
+    expect(ed2.state.doc.child(0).child(0).attrs.rowHeight).toBe(80);
+    ed2.destroy();
+    ed.commands.stepColumnWidth(-5000);
+    expect(columnWidths(ed.state.doc.child(0))[1]).toBe(40);
+    ed.commands.resetTableSize();
+    expect(columnWidths(ed.state.doc.child(0))).toEqual([0, 0]);
+    expect(ed.state.doc.child(0).child(0).attrs.rowHeight).toBeNull();
+    expect([...ed.view.dom.querySelectorAll('col')].map((c) => c.style.width)).toEqual(['', '']);
+    ed.commands.undo();
+    expect(columnWidths(ed.state.doc.child(0))[0]).toBe(100);
+    ed.destroy();
+  });
+
+  it('잘못된 행 높이는 버린다', async () => {
+    const { safeDoc } = await import('../core/safeDoc');
+    const bad = safeDoc(docOf(row([cellW('a', null)], { rowHeight: '10;color:red' }))) as { content: { content: { attrs: unknown }[] }[] };
+    expect(bad.content[0].content[0].attrs).toEqual({ rowHeight: null });
+  });
+});

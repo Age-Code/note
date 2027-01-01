@@ -15,6 +15,7 @@ import { Mathematics } from '@tiptap/extension-mathematics';
 import 'katex/dist/katex.min.css';
 import { Mermaid } from './diagram';
 import { TableTools } from './tableTools';
+import { TableResize } from './tableResize';
 import { extraExtensions, type ExtraOptions } from './editorExtras';
 import { NoteTask, type NoteTaskOptions } from './noteTaskNode';
 
@@ -653,6 +654,7 @@ export function richExtensions(rich: RichOptions = {}) {
     NoteTask.configure({ renderTask: rich.renderTask, openTask: rich.openTask, toggleTask: rich.toggleTask }),
     Mermaid,
     TableTools,
+    TableResize,
     ...formatExtensions(),
     Mathematics.configure({
       katexOptions: { throwOnError: false },

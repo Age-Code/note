@@ -4,6 +4,7 @@
  * 가져올 때는 아래 허용 목록에 있는 요소만 노드로 옮기므로 script·iframe·on* 속성 같은 것은 자연히 버려진다.
  * 브라우저의 DOMParser를 쓴다(테스트는 jsdom).
  */
+import { MIN_COL_WIDTH, validRowHeight } from './tableSize';
 import { noteTitle } from './diary';
 import { safeColor, safeFont, safeSize } from './color';
 import { ATTACHMENT_NODE, IMAGE_NODE, cleanFileName, guessMime, isImageMime, md5Bytes } from './files';
@@ -358,6 +359,25 @@ function firstParagraph(b: PMNode[]): PMNode[] {
   return b;
 }
 
+/** note가 내보낸 행 높이 */
+function rowAttrs(r: Element): { attrs?: { rowHeight: number } } {
+  const h = validRowHeight(Number(/(?:^|;)height:([\d.]+)px/.exec(styleOf(r))?.[1]));
+  return h ? { attrs: { rowHeight: h } } : {};
+}
+
+/** 첫 행에 적힌 열 너비를 <colgroup>으로 (모든 열을 정했을 때만) */
+function colgroup(table: PMNode): string {
+  const w = (table.content?.[0]?.content ?? []).flatMap((c) => (Array.isArray(c.attrs?.colwidth) ? (c.attrs!.colwidth as unknown[]) : [0]));
+  return w.length && w.every((x) => typeof x === 'number' && x > 0) ? `<colgroup>${w.map((x) => `<col style="width:${Math.round(x as number)}px;"/>`).join('')}</colgroup>` : '';
+}
+
+/** <colgroup>의 열 너비(px). 모든 열에 px 너비가 있을 때만 (Evernote와 note가 내보낸 표) */
+function colWidths(e: Element, cols: number): number[] | null {
+  const group = Array.from(e.children).find((c) => tag(c) === 'colgroup');
+  const w = Array.from(group?.children ?? []).map((c) => Math.round(Number(/(?:^|;)width:([\d.]+)px/.exec(styleOf(c))?.[1]) || 0));
+  return w.length === cols && w.every((x) => x > 0 && x < 10_000) ? w.map((x) => Math.max(MIN_COL_WIDTH, x)) : null;
+}
+
 function tableOf(e: Element, ctx: Ctx): PMNode[] {
   const rows: Element[] = [];
   const walk = (x: Element) => {
@@ -373,9 +393,10 @@ function tableOf(e: Element, ctx: Ctx): PMNode[] {
       const cells = Array.from(r.children).filter((c) => tag(c) === 'td' || tag(c) === 'th');
       return {
         type: 'tableRow',
+        ...rowAttrs(r),
         content: cells.map((c) => ({
           type: tag(c) === 'th' ? 'tableHeader' : 'tableCell',
-          attrs: { colspan: Math.max(1, Number(c.getAttribute('colspan')) || 1), rowspan: Math.max(1, Number(c.getAttribute('rowspan')) || 1), colwidth: null },
+          attrs: { colspan: Math.max(1, Number(c.getAttribute('colspan')) || 1), rowspan: Math.max(1, Number(c.getAttribute('rowspan')) || 1), colwidth: null as number[] | null },
           content: cellBlocks(c, ctx).filter((b) => b.type !== 'table'), // 표 안의 표는 펼친다
         })),
       };
@@ -389,7 +410,16 @@ function tableOf(e: Element, ctx: Ctx): PMNode[] {
     for (const c of r.content) if (!c.content.length) c.content = [para()];
     for (let w = width(r); w < cols; w++) r.content.push({ type: 'tableCell', attrs: { colspan: 1, rowspan: 1, colwidth: null }, content: [para()] });
   }
-  for (const r of pmRows) for (const c of r.content) c.attrs.rowspan = 1;
+  const widths = colWidths(e, cols);
+  for (const r of pmRows) {
+    let col = 0;
+    for (const c of r.content) {
+      c.attrs.rowspan = 1;
+      const span = Number(c.attrs.colspan);
+      if (widths) c.attrs.colwidth = widths.slice(col, col + span);
+      col += span;
+    }
+  }
   return [{ type: 'table', content: pmRows }];
 }
 
@@ -644,8 +674,8 @@ function blockEnml(n: PMNode, have: Set<string>): string {
     case 'detailsSummary':
       return `<div><b>${inlineEnml(n.content)}</b></div>`;
     case 'table':
-      return `<table style="border-collapse:collapse;"><tbody>${(n.content ?? [])
-        .map((r) => `<tr>${(r.content ?? [])
+      return `<table style="border-collapse:collapse;">${colgroup(n)}<tbody>${(n.content ?? [])
+        .map((r) => `<tr${validRowHeight(r.attrs?.rowHeight) ? ` style="height:${validRowHeight(r.attrs!.rowHeight)}px;"` : ''}>${(r.content ?? [])
           .map((c) => {
             const t = c.type === 'tableHeader' ? 'th' : 'td';
             const span = `${Number(c.attrs?.colspan) > 1 ? ` colspan="${Number(c.attrs!.colspan)}"` : ''}${Number(c.attrs?.rowspan) > 1 ? ` rowspan="${Number(c.attrs!.rowspan)}"` : ''}`;

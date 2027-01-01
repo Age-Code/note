@@ -23,7 +23,7 @@ import { useAiStatus } from '../../lib/ai';
 import { requestSnapshot } from '../../editor/bridge';
 import type { Snapshot } from '../../editor/protocol';
 import { AiEditSheet } from '../../ui/AiEdit';
-import { editorFinder, moreSheet, notifyMention } from '../../lib/mentions';
+import { editorFinder, moreSheet, notifyMention, tableSheet } from '../../lib/mentions';
 
 const SAVE_DELAY = 800;
 const REFRESH = 60_000;
@@ -189,6 +189,7 @@ export default function SharedNoteScreen() {
       return;
     }
     if (a === 'more') return void moreSheet((m) => editor.current?.post(m), (x) => void onAction(x), false);
+    if (a === 'table' && active?.table) return void tableSheet((m) => editor.current?.post(m));
     editor.current?.post({ type: 'command', name: a });
   };
 

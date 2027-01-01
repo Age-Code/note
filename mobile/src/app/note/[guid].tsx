@@ -22,7 +22,7 @@ import { pickFiles, pickImages } from '../../lib/pick';
 import { useTheme } from '../../lib/theme';
 import { EditorView, type EditorHandle } from '../../editor/EditorView';
 import type { ActiveState, InsertNode } from '../../editor/protocol';
-import { editorFinder, moreSheet, notifyMention } from '../../lib/mentions';
+import { editorFinder, moreSheet, notifyMention, tableSheet } from '../../lib/mentions';
 import { exportPdf, printNote } from '../../lib/print';
 import { Empty, Header, tagChipColor } from '../../ui/kit';
 import { NoteActionsModal, type NoteActionItem, type NoteTile } from '../../ui/NoteActions';
@@ -161,6 +161,7 @@ export default function NoteScreen() {
     }
     if (a === 'ai') return void openAi();
     if (a === 'more') return void moreSheet((m) => editor.current?.post(m), (x) => void onAction(x));
+    if (a === 'table' && active?.table) return void tableSheet((m) => editor.current?.post(m));
     editor.current?.post({ type: 'command', name: a });
   };
 
