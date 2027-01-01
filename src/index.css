@@ -360,6 +360,9 @@ mark.sn-hit {
 .sn-prose[contenteditable='true'] .sn-table:has(.sn-table-grip) > .sn-table-add {
   display: flex;
 }
+.sn-prose tr.sn-row-sizing {
+  height: var(--sn-row-h) !important;
+}
 /* 크기 조절: 경계 안내선, 손가락용 손잡이 */
 .sn-table-guide {
   position: absolute;

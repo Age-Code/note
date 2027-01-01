@@ -246,7 +246,7 @@ function edgeAt(view: EditorView, e: MouseEvent): Edge | null {
 }
 
 interface RowPreview { pos: number; height: number }
-const resizeKey = new PluginKey<RowPreview | null>('tableResize');
+export const resizeKey = new PluginKey<RowPreview | null>('tableResize');
 
 class Resizer {
   private guide = document.createElement('div');
@@ -354,7 +354,7 @@ class Resizer {
       // 끄는 동안 다른 기기의 글이 들어와 표 모양이 바뀌었으면 적지 않는다
       if (commit && size != null && now && sameShape(now.node, table.node)) {
         if (kind === 'col') setColumnWidths(tr, now.pos, widths.map((w, i) => (i === index ? size! : w)));
-        else tr.setNodeAttribute(rowPosOf(now, index), 'rowHeight', size);
+        else if (now.node.child(index).attrs.rowHeight !== size) tr.setNodeAttribute(rowPosOf(now, index), 'rowHeight', size);
       }
       if (tr.docChanged || kind === 'row') view.dispatch(tr);
       if (!tr.docChanged && now) this.tableView(now.pos)?.showWidths(columnWidths(now.node));
@@ -486,10 +486,11 @@ export const TableResize = Extension.create({
           },
         },
         props: {
+          // height를 바로 쓰면 걷힐 때 행에 정해 둔 height까지 지워진다
           decorations(state) {
             const p = resizeKey.getState(state);
             const row = p && p.pos < state.doc.content.size ? state.doc.nodeAt(p.pos) : null;
-            return p && row?.type.name === 'tableRow' ? DecorationSet.create(state.doc, [Decoration.node(p.pos, p.pos + row.nodeSize, { style: `height: ${p.height}px` })]) : null;
+            return p && row?.type.name === 'tableRow' ? DecorationSet.create(state.doc, [Decoration.node(p.pos, p.pos + row.nodeSize, { class: 'sn-row-sizing', style: `--sn-row-h: ${p.height}px` })]) : null;
           },
           handleDOMEvents: {
             pointermove(view, e) {

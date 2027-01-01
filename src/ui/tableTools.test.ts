@@ -147,6 +147,18 @@ describe('표 칸 추가와 크기', () => {
     ed.destroy();
   });
 
+  it('높이를 정한 행을 다시 끌다 취소해도 정한 높이로 보인다', async () => {
+    const { resizeKey } = await import('./tableResize');
+    const ed = await open(docOf(row([cellW('a', null)], { rowHeight: 77 })));
+    const tr = () => ed.view.dom.querySelector('tr')!;
+    ed.view.dispatch(ed.state.tr.setMeta(resizeKey, { pos: 1, height: 120 }));
+    expect(tr().getAttribute('style')).toContain('120px');
+    ed.view.dispatch(ed.state.tr.setMeta(resizeKey, null));
+    expect(tr().style.height).toBe('77px');
+    expect(tr().getAttribute('style')).not.toContain('120px');
+    ed.destroy();
+  });
+
   it('잘못된 행 높이는 버린다', async () => {
     const { safeDoc } = await import('../core/safeDoc');
     const bad = safeDoc(docOf(row([cellW('a', null)], { rowHeight: '10;color:red' }))) as { content: { content: { attrs: unknown }[] }[] };
