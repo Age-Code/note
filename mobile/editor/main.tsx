@@ -321,9 +321,10 @@ function App({ init }: { init: Extract<ToEditor, { type: 'load' }> }) {
           setTaskInfo(m.list);
           break;
         case 'findQuery':
-          if (m.query) setFindQuery(editor, m.query, m.caseSensitive);
-          if (m.query && m.hold) holdFind(editor);
-          else clearFind(editor);
+          if (m.query) {
+            setFindQuery(editor, m.query, m.caseSensitive);
+            if (m.hold) holdFind(editor);
+          } else clearFind(editor);
           sendFind(editor);
           break;
         case 'findStep':
