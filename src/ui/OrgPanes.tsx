@@ -16,6 +16,7 @@ import { Menu } from './Menu';
 import { useDialogs, useSafe } from './dialogs';
 import { NewTagDialog, TagColorPicker, tagIconStyle } from './tagStyle';
 import { relTime, type View } from './view';
+import { toggleStack, useClosedStacks } from './stackFold';
 
 import type { NotebookShareHook } from './orgMenus';
 
@@ -58,7 +59,7 @@ export function NotebooksPane({ setView, notebookShare, onOpenNote }: { setView(
   const me = getSession()?.user.email.split('@')[0] ?? '나';
   const [q, setQ] = useState('');
   const [sort, setSort] = useState<NbSort>('name');
-  const [closed, setClosed] = useState<Set<string>>(new Set());
+  const closed = useClosedStacks();
   const [openNb, setOpenNb] = useState<Set<string>>(new Set());
   const toggleNb = (g: string) => setOpenNb((c) => { const n = new Set(c); if (n.has(g)) n.delete(g); else n.add(g); return n; });
 
@@ -154,13 +155,13 @@ export function NotebooksPane({ setView, notebookShare, onOpenNote }: { setView(
           <tbody>
             {stacks.map((st) => {
               const nbs = shown.filter((n) => n.stack === st).sort(cmp);
-              const open = !closed.has(st);
+              const open = !!s || !closed.has(st); // 찾는 중에는 맞은 노트북이 보이게 펼친다
               return (
                 <Fragment key={`s:${st}`}>
                   <tr className="group border-b border-line/60 hover:bg-surface/60">
                     <td className={td}>
                       <div className="flex items-center gap-1.5">
-                        <button onClick={() => setClosed((c) => { const n = new Set(c); if (n.has(st)) n.delete(st); else n.add(st); return n; })} aria-label={open ? '접기' : '펼치기'} className="rounded p-0.5 text-ink-2 hover:bg-surface">{open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</button>
+                        <button onClick={() => toggleStack(st)} disabled={!!s} aria-expanded={open} aria-label={open ? `'${st}' 접기` : `'${st}' 펼치기`} className="rounded p-0.5 text-ink-2 hover:bg-surface">{open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</button>
                         <button onClick={() => setView({ type: 'stack', name: st })} className="flex min-w-0 items-center gap-2 font-semibold text-ink hover:underline"><Layers size={15} className="shrink-0 text-ink-2" /><span className="truncate">{st}</span></button>
                         <span className="text-[12px] text-ink-3">노트북 {nbs.length}</span>
                       </div>
