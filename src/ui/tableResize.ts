@@ -203,7 +203,7 @@ export class NoteTableView extends TableView {
   }
 
   stopEvent(e: Event): boolean {
-    return !!(e.target as HTMLElement | null)?.closest?.('.sn-table-add, .sn-table-grip');
+    return !!(e.target as HTMLElement | null)?.closest?.('.sn-table-add');
   }
 
   override ignoreMutation(m: ViewMutationRecord): boolean {
@@ -251,6 +251,10 @@ export const resizeKey = new PluginKey<RowPreview | null>('tableResize');
 class Resizer {
   private guide = document.createElement('div');
   private grips: Record<'col' | 'row', HTMLDivElement>;
+  /** 손잡이를 담는 칸. 글 쓰는 칸(contenteditable) 안에 두면 휴대폰 자판의 입력과 얽힐 수 있어 바깥에 둔다 */
+  private layer = document.createElement('div');
+  private active: HTMLElement | null = null;
+  private onScroll = () => this.place();
   private stop: (() => void) | null = null;
   private frame = 0;
   private ro: ResizeObserver | null = null;
@@ -258,6 +262,9 @@ class Resizer {
   constructor(private view: EditorView) {
     this.guide.className = 'sn-table-guide';
     this.grips = { col: this.grip('col'), row: this.grip('row') };
+    this.layer.className = 'sn-table-grips';
+    this.layer.append(this.grips.col, this.grips.row);
+    view.dom.addEventListener('scroll', this.onScroll, true); // 표를 가로로 넘길 때
     if (typeof ResizeObserver !== 'undefined') {
       this.ro = new ResizeObserver(() => this.schedule());
       this.ro.observe(view.dom);
@@ -270,7 +277,6 @@ class Resizer {
   private grip(kind: 'col' | 'row') {
     const g = document.createElement('div');
     g.className = `sn-table-grip sn-table-grip-${kind}`;
-    g.contentEditable = 'false';
     g.setAttribute('aria-hidden', 'true');
     // 자판이 내려가거나 화면이 밀리지 않게
     g.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
@@ -381,15 +387,23 @@ class Resizer {
     const map = edge && TableMap.get(edge.table.node);
     const r = edge && selectedRect(view.state);
     const cell = edge && map && r ? cellDom(view, edge.table, map.map[(r.bottom - 1) * map.width + r.right - 1]) : null;
-    if (!tv || !cell) { this.grips.col.remove(); this.grips.row.remove(); return; }
+    if (!tv || !cell) { this.layer.remove(); this.active?.classList.remove('sn-table-active'); this.active = null; return; }
     const box = tv.scroller.getBoundingClientRect();
     const c = cell.getBoundingClientRect();
     const t = tv.table.getBoundingClientRect();
     const x = c.left - t.left;
     const y = c.top - box.top;
-    for (const g of [this.grips.col, this.grips.row]) if (g.parentNode !== tv.scroller) tv.scroller.append(g);
-    Object.assign(this.grips.col.style, { left: `${Math.min(x + c.width, t.width - 7)}px`, top: `${y + c.height / 2}px` });
-    Object.assign(this.grips.row.style, { left: `${x + c.width / 2}px`, top: `${Math.min(y + c.height, t.height - 7)}px` });
+    if (tv.dom !== this.active) { this.active?.classList.remove('sn-table-active'); tv.dom.classList.add('sn-table-active'); this.active = tv.dom; }
+    const host = view.dom.parentElement;
+    if (host && this.layer.parentElement !== host) host.append(this.layer);
+    const o = this.layer.getBoundingClientRect();
+    const right = Math.min(x + c.width, t.width - 7) + t.left;
+    const mid = x + c.width / 2 + t.left;
+    const seen = (at: number) => at >= box.left && at <= box.right + 1; // 가로로 넘겨 가려진 경계
+    this.grips.col.hidden = !seen(right);
+    this.grips.row.hidden = !seen(mid);
+    Object.assign(this.grips.col.style, { left: `${right - o.left}px`, top: `${c.top + c.height / 2 - o.top}px` });
+    Object.assign(this.grips.row.style, { left: `${mid - o.left}px`, top: `${Math.min(y + c.height, t.height - 7) + box.top - o.top}px` });
   }
 
   update() { if (!this.dragging) this.schedule(); }
@@ -399,8 +413,8 @@ class Resizer {
     if (this.frame) cancelAnimationFrame(this.frame);
     this.stop = null;
     this.mark(null);
-    this.grips.col.remove();
-    this.grips.row.remove();
+    this.view.dom.removeEventListener('scroll', this.onScroll, true);
+    this.layer.remove();
   }
 }
 
