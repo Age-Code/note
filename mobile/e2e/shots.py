@@ -339,6 +339,15 @@ def s_search_jump():
         wait_for('1 / 1', timeout=15)
         log('확인 검색 결과에서 찾은 위치로 이동: 1 / 1')
         shot('14b-검색-찾은-위치')
+        # 노트 안에서 직접 찾기: 결과가 남아 있고 다음으로 넘어가야 한다
+        tap('찾기 끝내기', timeout=10)
+        tap('노트 작업 메뉴', timeout=10)
+        tap('노트에서 찾기', timeout=10)
+        time.sleep(1.5)
+        type_text('목요일')
+        wait_for('1 / 1', timeout=10)
+        log('확인 노트 안에서 직접 찾기: 1 / 1')
+        shot('14c-노트에서-찾기')
     finally:
         launch(clear=False)  # 실패해도 다음 단계는 홈에서 시작
 
