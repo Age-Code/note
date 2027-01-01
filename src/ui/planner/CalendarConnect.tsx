@@ -4,6 +4,7 @@
  * - 내 캘린더 보내기: 서버의 구독 주소(.ics)를 켜고 복사하거나 구글 캘린더에 바로 추가. 일정·작업 마감·노트 리마인더가 보인다(읽기 전용).
  * - 가져오기: 다른 캘린더에서 내려받은 .ics 파일의 일정을 넣는다. 같은 일정(UID)은 다시 가져오면 덮어쓴다.
  */
+import { focusDialog } from '../focusDialog';
 import { useEffect, useRef, useState } from 'react';
 import { CalendarPlus, Copy, ExternalLink, Loader2, RefreshCw, Upload, X } from 'lucide-react';
 import { eventInit, feedUrls, guidForUid, localTimeZone, parseIcs, type CalFeed } from '../../core/ical';
@@ -69,8 +70,10 @@ export function CalendarConnect({ onClose }: { onClose(): void }) {
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/20 backdrop-blur-[2px]" onMouseDown={onClose}>
       <div
         role="dialog"
+        ref={focusDialog}
+        tabIndex={-1}
         aria-label="다른 캘린더와 연결"
-        className="max-h-[calc(100vh-32px)] w-[520px] max-w-[calc(100vw-32px)] overflow-y-auto rounded-2xl border border-line bg-app p-6 shadow-modal"
+        className="outline-none max-h-[calc(100vh-32px)] w-[520px] max-w-[calc(100vw-32px)] overflow-y-auto rounded-2xl border border-line bg-app p-6 shadow-modal"
         onMouseDown={(e) => e.stopPropagation()}
         onKeyDown={(e) => e.key === 'Escape' && onClose()}
       >

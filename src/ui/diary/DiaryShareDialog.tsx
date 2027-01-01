@@ -2,6 +2,7 @@
  * 일기 공유·내보내기: 기간을 고르고(일기마다 빼기 가능) → 링크로 공유(비밀번호·위치 숨기기·기한) / Word / PDF.
  * 만든 링크 목록도 여기서 복사하고 끈다.
  */
+import { focusDialog } from '../focusDialog';
 import { useEffect, useMemo, useState } from 'react';
 import { Copy, FileDown, Link2, Loader2, Printer, Trash2, X } from 'lucide-react';
 import { dayKey, formatDiaryDate, type DiaryNote } from '../../core/diary';
@@ -42,8 +43,8 @@ export function DiaryShareDialog({ all, initial, syncNow, onClose }: { all: Diar
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/20 backdrop-blur-[2px]" onMouseDown={onClose}>
-      <div role="dialog" aria-label="일기 공유·내보내기" onMouseDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.key === 'Escape' && onClose()}
-        className="flex max-h-[calc(100dvh-32px)] w-[560px] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-2xl border border-line bg-app shadow-modal">
+      <div role="dialog" ref={focusDialog} tabIndex={-1} aria-label="일기 공유·내보내기" onMouseDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.key === 'Escape' && onClose()}
+        className="outline-none flex max-h-[calc(100dvh-32px)] w-[560px] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-2xl border border-line bg-app shadow-modal">
         <div className="flex items-center gap-3 px-6 pb-3 pt-5">
           <h2 className="flex-1 text-[19px] font-semibold text-ink">일기 공유·내보내기</h2>
           <button onClick={onClose} aria-label="닫기" className="rounded-full p-1 text-ink-2 hover:bg-surface"><X size={18} /></button>

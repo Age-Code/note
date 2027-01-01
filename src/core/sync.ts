@@ -81,6 +81,8 @@ export interface SyncStore {
    * 노트가 많은 계정을 새 기기에서 받을 때 시간이 노트 수의 제곱으로 늘어난다. fn 안에서는 서버에 요청하지 않는다.
    */
   batch?(fn: () => Promise<void>): Promise<void>;
+  /** 되살린 노트의 첨부를 '안 올림'으로 되돌린다. 노트를 영구 삭제할 때 서버가 그 첨부를 지웠을 수 있어, 다음 동기화에서 없는 것만 다시 올린다 */
+  recheckFiles?(note: Note): Promise<void>;
 }
 
 export interface SyncReport {
@@ -140,19 +142,29 @@ export async function runSync(store: SyncStore, server: SyncServer, maxEntries =
         else await store.putClean(kind, entity);
         report.received++;
       }
-      for (const e of chunk.expunged) await store.remove(e.kind, e.guid);
+      for (const e of chunk.expunged) {
+        const local = e.kind === 'note' ? ((await store.get('note', e.guid)) as Note | undefined) : undefined;
+        // 다른 기기에서 영구 삭제했지만 이 기기에 아직 안 올린 글이 있으면 지우지 않고 새 노트처럼 다시 올린다 (서버도 되살리기를 받는다)
+        if (local?.dirty && local.active) {
+          await store.addLocal('note', { ...local, usn: 0 });
+          await store.recheckFiles?.(local);
+        } else await store.remove(e.kind, e.guid);
+      }
     };
     if (store.batch) await store.batch(apply);
     else await apply();
     if (chunk.chunkHighUSN <= afterUSN) break; // 안전장치
     afterUSN = chunk.chunkHighUSN;
   }
-  let lastUsn = Math.max(afterUSN, state.updateCount);
+  // 여기까지는 빠짐없이 받았다. 올린 USN이 바로 다음 번호로 이어질 때만 앞당긴다. 번호가 건너뛰면 그사이 다른 기기가 올린 것이 있다는
+  // 뜻이라 멈추고, 다음 동기화에서 그 뒤를 받는다. (마지막 번호만 견주던 때는 다른 기기의 변경을 영영 못 받는 일이 있었다)
+  let mark = Math.max(afterUSN, state.updateCount);
+  const wrote = (usn: number) => { if (usn === mark + 1) mark = usn; };
   await store.afterReceive?.();
 
   // 2) 영구 삭제 올리기
   for (const e of await store.pendingExpunges()) {
-    lastUsn = Math.max(lastUsn, await server.expunge(e.kind, e.guid));
+    wrote(await server.expunge(e.kind, e.guid));
     await store.clearExpunge(e.kind, e.guid);
   }
 
@@ -183,33 +195,41 @@ export async function runSync(store: SyncStore, server: SyncServer, maxEntries =
       if (!(await (kind === 'note' ? noteErrors : errors).run(async () => { res = await server.upload(kind, { ...entity, dirty: false }, entity.usn); }))) continue;
       if (res.ok) {
         marks.push({ kind, entity, usn: res.usn });
-        lastUsn = Math.max(lastUsn, res.usn);
+        wrote(res.usn);
         report.sent++;
         if (marks.length >= MARK_MAX || Date.now() - marked >= MARK_MS) await flush();
       } else {
-        if (kind === 'note' && !sameToReader(entity as Note, res.server as Note)) {
-          const copy = conflictCopy(entity as Note, Date.now());
-          await store.addLocal('note', copy);
-          const up = await server.upload('note', { ...copy, dirty: false }, 0);
-          if (up.ok) {
-            await store.markUploaded('note', copy, up.usn);
-            lastUsn = Math.max(lastUsn, up.usn);
-          }
+        const theirs = res.server;
+        // 보낸 뒤로 사용자가 더 고쳤을 수 있으니 지금 판으로 사본을 만든다
+        const cur = ((await store.get(kind, entity.guid)) ?? entity) as Note;
+        const copy = kind === 'note' && !sameToReader(cur, theirs as Note) ? conflictCopy(cur, Date.now()) : null;
+        const kept = kind === 'note' ? keepAutofill(cur, theirs as Note) : null;
+        // 사본 만들기와 서버본 넣기를 함께 끝낸 뒤에 사본을 올린다. 올리다 끊겨도 다음에 사본을 또 만들지 않게
+        const settle = async () => {
+          if (copy) await store.addLocal('note', copy);
+          if (kept) await store.addLocal('note', kept); // 다음 동기화 때 올라간다
+          else await store.putClean(kind, theirs);
+        };
+        if (store.batch) await store.batch(settle);
+        else await settle();
+        wrote(theirs.usn);
+        if (copy) {
           report.conflicts++;
+          await noteErrors.run(async () => {
+            const up = await server.upload('note', { ...copy, dirty: false }, 0);
+            if (!up.ok) return;
+            await store.markUploaded('note', copy, up.usn);
+            wrote(up.usn);
+          });
         }
-        const kept = kind === 'note' ? keepAutofill(entity as Note, res.server as Note) : null;
-        if (kept) await store.addLocal('note', kept); // 다음 동기화 때 올라간다
-        else await store.putClean(kind, res.server);
-        lastUsn = Math.max(lastUsn, res.server.usn);
       }
     }
   } finally {
     await flush();
   }
 
-  // 받기 이후 다른 기기가 올린 변경을 건너뛰지 않도록, 올린 USN이 연속일 때만 마크를 앞당긴다.
   const after = await server.getSyncState();
-  await store.setSyncMark(after.updateCount === lastUsn ? lastUsn : afterUSN, after.currentTime);
+  await store.setSyncMark(mark, after.currentTime);
   if (kindsOutdated) await store.setKindsVersion?.(KINDS_VERSION);
   errors.done();
   noteErrors.done();

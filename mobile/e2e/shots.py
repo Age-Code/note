@@ -465,11 +465,16 @@ def s_diary_export():
     shot('27-일기-공유내보내기')
     for kind, ext in (('Word', 'docx'), ('PDF', 'pdf')):
         tap(kind, timeout=10)
-        time.sleep(6)
-        shot(f'28-{kind}-공유시트')
+        # 에뮬레이터는 PDF 변환이 느리다: 파일이 생길 때까지 최대 90초 기다려, 느린 것과 멈춘 것을 가린다
         cache = f'/data/data/{PKG}/cache'
-        hit = [x.strip() for x in sh(f'su 0 ls {cache}').splitlines() if x.strip().endswith(f'.{ext}')]
-        log(f'{"확인" if hit else "실패"} {kind} 파일: {hit[0] if hit else "없음"}')
+        hit, began = [], time.time()
+        while not hit and time.time() - began < 90:
+            time.sleep(3)
+            hit = [x.strip() for x in sh(f'su 0 ls {cache}').splitlines() if x.strip().endswith(f'.{ext}')]
+        took = round(time.time() - began)
+        time.sleep(3)
+        shot(f'28-{kind}-공유시트')
+        log(f'{"확인" if hit else "실패"} {kind} 파일: {hit[0] if hit else "없음"} ({took}초)')
         if hit:
             data = subprocess.run(['adb', 'exec-out', f"su 0 cat '{cache}/{hit[0]}'"], capture_output=True, timeout=60).stdout
             (OUT / f'export.{ext}').write_bytes(data)

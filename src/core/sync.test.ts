@@ -283,4 +283,52 @@ describe('USN 동기화', () => {
     expect(a.all('note')).toHaveLength(1);
     expect(await a.dirty()).toHaveLength(0);
   });
+
+  it('올리는 사이 다른 기기가 올린 것을 건너뛰지 않는다', async () => {
+    const server = new MemorySyncServer();
+    const a = new MemorySyncStore();
+    await a.addLocal('notebook', nb('nb1'));
+    await a.addLocal('note', note('mine', '내 노트'));
+    const upload = server.upload.bind(server);
+    server.upload = async (kind, entity, usn) => {
+      if (kind === 'note' && entity.guid === 'mine') await upload('note', note('theirs', '다른 기기 노트'), 0);
+      return upload(kind, entity, usn);
+    };
+    await runSync(a, server);
+    await runSync(a, server);
+    expect(a.all('note').map((n) => n.guid).sort()).toEqual(['mine', 'theirs']);
+    expect(a.lastUsn).toBe(server.updateCount);
+  });
+
+  it('다른 기기에서 영구 삭제한 노트도 안 올린 글이 있으면 되살리고, 없으면 지운다', async () => {
+    const server = new MemorySyncServer();
+    const a = new MemorySyncStore();
+    for (const g of ['edited', 'plain']) await a.addLocal('note', note(g, g));
+    await runSync(a, server);
+    a.edit('note', 'edited', { title: '오프라인에서 고침' });
+    for (const g of ['edited', 'plain']) await server.expunge('note', g);
+    await runSync(a, server);
+    const b = new MemorySyncStore();
+    await runSync(b, server);
+    for (const s of [a, b]) expect(s.all('note').map((n) => (n as Note).title)).toEqual(['오프라인에서 고침']);
+  });
+
+  it('충돌 사본을 올리다 끊겨도 사본은 하나만 생긴다', async () => {
+    const server = new MemorySyncServer();
+    const a = new MemorySyncStore();
+    await a.addLocal('note', note('n1', '원본'));
+    await runSync(a, server);
+    a.edit('note', 'n1', { title: '내가 고침' });
+    const upload = server.upload.bind(server);
+    let drop = true;
+    server.upload = async (kind, entity, usn) => {
+      if (entity.guid === 'n1' && drop) await upload('note', { ...note('n1', '남이 고침') }, 1);
+      else if (drop) { drop = false; throw Object.assign(new Error('끊김'), { status: 0 }); }
+      return upload(kind, entity, usn);
+    };
+    await runSync(a, server).catch(() => undefined);
+    await runSync(a, server);
+    await runSync(a, server);
+    expect(a.all('note').map((n) => (n as Note).title).sort()).toEqual(['남이 고침', '내가 고침 (충돌 사본)']);
+  });
 });

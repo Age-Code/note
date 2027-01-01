@@ -2,6 +2,7 @@
  * AI 정리 비서: 지금 목록의 노트(최대 30개)를 읽고 노트북·태그·제목을 제안한다.
  * 바로 바꾸지 않고, 사용자가 고른 제안만 적용한다(적용 뒤에도 노트북·태그 메뉴나 실행 취소로 되돌릴 수 있음).
  */
+import { focusDialog } from '../focusDialog';
 import { useEffect, useState } from 'react';
 import { ArrowRight, Book, Check, Hash, Loader2, Sparkles, X } from 'lucide-react';
 import { ORGANIZE_MAX, type OrganizeSuggestion } from '../../core/ai';
@@ -77,8 +78,10 @@ export function OrganizeDialog({ guids, onClose }: { guids: string[]; onClose():
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/20 backdrop-blur-[2px]" onMouseDown={onClose}>
       <div
         role="dialog"
+        ref={focusDialog}
+        tabIndex={-1}
         aria-label="AI 정리 비서"
-        className="flex max-h-[min(720px,calc(100vh-48px))] w-[560px] max-w-[calc(100vw-32px)] flex-col rounded-2xl border border-line bg-app shadow-modal"
+        className="outline-none flex max-h-[min(720px,calc(100vh-48px))] w-[560px] max-w-[calc(100vw-32px)] flex-col rounded-2xl border border-line bg-app shadow-modal"
         onMouseDown={(e) => e.stopPropagation()}
         onKeyDown={(e) => e.key === 'Escape' && onClose()}
       >

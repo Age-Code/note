@@ -82,7 +82,7 @@ export class SyncController {
     this.stopped = false;
     // 로컬 쓰기를 감지해 잠시 뒤 올린다.
     const onWrite = () => this.schedule(EDIT_DELAY);
-    for (const t of [this.d.notes, this.d.notebooks, this.d.tags, this.d.searches, this.d.expunges, this.d.files, this.d.tasks, this.d.events] as Table<any, any>[]) {
+    for (const t of [this.d.notes, this.d.notebooks, this.d.tags, this.d.searches, this.d.expunges, this.d.files, this.d.tasks, this.d.events, this.d.templates, this.d.prefs] as Table<any, any>[]) {
       t.hook('creating', onWrite);
       t.hook('updating', onWrite);
       t.hook('deleting', onWrite);
