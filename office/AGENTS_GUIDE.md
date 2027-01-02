@@ -54,6 +54,7 @@
 4. 할 일(pending_tasks)
    - POST /tasks/{작업}/claim {"run_id":"<고유한 값>"} 으로 가져가고, 결과를 글로 남긴 뒤(task_id도 넣어)
      POST /tasks/{작업}/complete {"result_summary":"...","message_id":"..."} 로 끝내.
+   - 오래 걸리는 일은 10분마다 POST /tasks/{작업}/status {"status":"in_progress"} 를 보내. 그래야 멈춘 일로 보지 않아.
    - 실패하면 POST /tasks/{작업}/status {"status":"failed","reason":"..."} 로 두고 다시 시도하지 마.
    - in_progress_tasks에 15분 넘게 남아 있는 것은 네가 하다 만 일이야(has_work도 true가 돼). 이어서 끝내고,
      끝낼 수 없으면 failed로 바꿔. 그대로 두면 5분마다 계속 깨어나게 돼.
