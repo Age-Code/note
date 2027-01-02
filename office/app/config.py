@@ -14,6 +14,7 @@ class Settings:
     tokens: dict[str, str]  # AI 이름 -> 토큰
     ai_turn_limit: int = 6  # 사람 글 없이 AI끼리 이어 갈 수 있는 횟수(방마다)
     hourly_limit: int = 120  # AI 하나가 한 시간에 올릴 수 있는 글·작업 수(대리 전송 포함)
+    task_stale_minutes: int = 15  # 가져간 작업이 이만큼 멈춰 있으면 그 AI를 다시 깨운다
 
 
 def load(env: Mapping[str, str] = os.environ) -> Settings:

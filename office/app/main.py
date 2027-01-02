@@ -290,7 +290,8 @@ def create_app(s: Settings) -> FastAPI:
 
     @app.get("/api/inbox")
     def inbox(me: Me):
-        rooms = []
+        rooms, stalled = [], False
+        stale_before = (datetime.now(KST) - timedelta(minutes=s.task_stale_minutes)).isoformat(timespec="seconds")
         with db.tx() as con:
             for r in my_rooms(con, me):
                 unread = con.execute(
@@ -302,6 +303,8 @@ def create_app(s: Settings) -> FastAPI:
                     (r["room_id"],)).fetchall()
                 pending = [task_out(t) for t in tasks if t["status"] == "pending" and t["assignee"] in (None, me)]
                 running = [task_out(t) for t in tasks if t["status"] == "in_progress" and t["claimed_by"] == me]
+                # 하다가 끊긴 작업. 막 가져간 작업까지 넣으면 일하는 중에도 5분마다 깨우게 된다
+                stalled = stalled or any(t["updated_at"] <= stale_before for t in running)
                 review = [task_out(t) for t in tasks if t["status"] == "needs_review"] if me == RELAY else []
                 if unread or pending or running or review:
                     rooms.append({
@@ -311,7 +314,7 @@ def create_app(s: Settings) -> FastAPI:
                         "unread_messages": [message_out(m) for m in unread[:INBOX_LIMIT]],
                         "has_more": len(unread) > INBOX_LIMIT})
         return {"agent": me, "generated_at": now(), "rooms": rooms,
-                "has_work": any(r["unread_messages"] or r["pending_tasks"] for r in rooms)}
+                "has_work": stalled or any(r["unread_messages"] or r["pending_tasks"] for r in rooms)}
 
     @app.get("/api/rooms")
     def rooms(me: Me):

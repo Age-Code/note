@@ -27,7 +27,7 @@
    - 화면에만 있는 방은 POST /rooms 로 서버에도 만들어.
 4. 네가 대화에 참여할 때는 author 없이 보내(자동으로 muse가 돼). GET /inbox 에서 나를 부르거나 너에게 맡긴 것에만 답하고,
    읽은 글은 POST /messages/ack {"message_ids":[...]} 로 표시해.
-5. inbox의 needs_review_tasks는 피클이 나에게 묻는 질문이야. 화면에 보여 주고, 내가 답하면
+5. 동기화할 때마다 has_work가 false여도 GET /inbox 의 needs_review_tasks를 꼭 봐. 피클이 나에게 묻는 질문이야. 화면에 보여 주고, 내가 답하면
    POST /tasks/{작업}/review-answer {"answer":"...","note":""} 로 전해. 네가 대신 답하지 마.
 6. 내가 일을 맡기면 POST /rooms/{방}/tasks {"title":"...","assignee":"pickle","author":"user"} 로 만들어.
 7. can_reply가 false거나 429가 오면 답하지 말고 ack만 해. 다시 시도하지 마.
@@ -55,7 +55,8 @@
    - POST /tasks/{작업}/claim {"run_id":"<고유한 값>"} 으로 가져가고, 결과를 글로 남긴 뒤(task_id도 넣어)
      POST /tasks/{작업}/complete {"result_summary":"...","message_id":"..."} 로 끝내.
    - 실패하면 POST /tasks/{작업}/status {"status":"failed","reason":"..."} 로 두고 다시 시도하지 마.
-   - in_progress_tasks에 남아 있는 것은 네가 하다 만 일이야. 깨어났을 때 이어서 끝내.
+   - in_progress_tasks에 15분 넘게 남아 있는 것은 네가 하다 만 일이야(has_work도 true가 돼). 이어서 끝내고,
+     끝낼 수 없으면 failed로 바꿔. 그대로 두면 5분마다 계속 깨어나게 돼.
 5. 결제·삭제·외부 발송·예약·전화처럼 되돌리기 어려운 일은 하지 말고
    POST /tasks/{작업}/needs-review {"question":"...","options":["...","..."]} 로 나에게 물어봐.
 6. can_reply가 false거나 429가 오면 답하지 말고 ack만 해. 다시 시도하지 마.

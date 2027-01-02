@@ -147,6 +147,36 @@ def test_task_round_trip(pair):
     assert (done["status"], done["result_summary"], done["message_id"]) == ("done", "끝", m)
 
 
+def test_stalled_task_wakes_its_owner_only(make):
+    muse, pickle = make(task_stale_minutes=0)
+    muse.post("/api/rooms", json={"room_id": "alpha", "room_name": "A"})
+    t = muse.post(TASKS, json={"title": "t", "assignee": "pickle", "author": "user"}).json()["task_id"]
+    pickle.post(f"/api/tasks/{t}/claim", json={})
+    assert pickle.get("/api/inbox").json()["has_work"] is True
+    assert muse.get("/api/inbox").json()["has_work"] is False
+    pickle.post(f"/api/tasks/{t}/complete", json={})
+    assert pickle.get("/api/inbox").json()["has_work"] is False
+
+
+def test_fresh_claim_does_not_wake_again(pair):
+    muse, pickle = pair
+    t = muse.post(TASKS, json={"title": "t", "author": "user"}).json()["task_id"]
+    pickle.post(f"/api/tasks/{t}/claim", json={})
+    inbox = pickle.get("/api/inbox").json()
+    assert inbox["rooms"][0]["in_progress_tasks"] and inbox["has_work"] is False
+
+
+def test_room_without_pickle_is_closed_to_pickle(pair):
+    muse, pickle = pair
+    muse.post("/api/rooms", json={"room_id": "solo", "room_name": "S", "participants": ["muse"]})
+    m = muse.post("/api/rooms/solo/messages", json={"content": "혼자", "author": "user"}).json()["message_id"]
+    t = muse.post("/api/rooms/solo/tasks", json={"title": "t", "author": "user"}).json()["task_id"]
+    assert pickle.post(f"/api/tasks/{t}/claim", json={}).status_code == 404
+    assert pickle.post("/api/messages/ack", json={"message_ids": [m]}).json() == {"ok": True, "acked": [], "unknown": [m]}
+    assert say(pickle, "x", task_id=t).status_code == 404
+    assert say(muse, "x", task_id=t).status_code == 400  # 다른 방의 작업
+
+
 def test_needs_review_resumes_with_same_agent(pair):
     muse, pickle = pair
     t = muse.post(TASKS, json={"title": "문구", "assignee": "", "author": "user"}).json()["task_id"]
