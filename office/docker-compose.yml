@@ -1,0 +1,19 @@
+# 라즈베리파이에서 (office 폴더 안에서): ./setup.sh && docker compose up -d
+# note와 컨테이너·데이터·포트가 모두 따로다. 이쪽을 멈추거나 지워도 note에는 영향이 없다.
+name: office
+services:
+  office:
+    image: ghcr.io/age-code/office:${OFFICE_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${OFFICE_PORT:-8100}:8000"  # Pi 안에서만 열린다. 밖에서는 터널로만 들어온다.
+    env_file: .env
+    mem_limit: 256m
+    volumes:
+      - office-data:/data
+    logging:
+      driver: json-file
+      options: {max-size: 5m, max-file: "2"}
+
+volumes:
+  office-data:
