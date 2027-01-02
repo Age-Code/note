@@ -328,6 +328,7 @@ def s_table():
 
 def s_home():
     tab('홈')
+    wait_for('최근 노트 모두 보기', timeout=10)
     shot('06-홈-노트있음')
 
 

@@ -2,7 +2,7 @@
  * 홈 탭 (실물 Evernote 휴대폰 앱 '만들기 홈', 드라이브 기록 14·112·284 픽셀 측정):
  * 머리(프로필) / 가운데 큰 제목 '내 노트' + 오늘 날짜 / 검색칸(높이 47) / 큰 타일 2개(새 노트 코랄·새 작업 보라, 124pt)
  * / 작은 회색 타일 가로 줄(90×100) / 스크래치 패드(연노랑 메모지, 웹과 같은 pref 'scratch').
- * 최근 노트·작업·바로가기는 실물처럼 '내 위젯' 화면에 있다.
+ * 검색칸 바로 아래 '최근 노트'는 쓰는 사람 요청으로 넣었다(실물 아이폰 캡처 263에는 없음). 작업·바로가기는 '내 위젯' 화면에 있다.
  */
 import { useMemo, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -10,6 +10,7 @@ import { router } from 'expo-router';
 import { BookPlus, CalendarPlus, LayoutTemplate, Paperclip, Plus, ScanLine, Search, Sun } from 'lucide-react-native';
 import { listDiaries } from '../../lib/diary';
 import { openDailyNote, useVersion } from '../../lib/store';
+import { RecentNotes } from '../../ui/NoteCards';
 import { Memories } from '../../ui/Memories';
 import { useTheme } from '../../lib/theme';
 import { newNote, openNote, startScan } from '../../ui/kit';
@@ -45,6 +46,8 @@ export default function HomeTab() {
           <Text style={[st.searchText, { color: t.ink3 }]} numberOfLines={1}>노트, 작업 또는 문서를 찾아보세요</Text>
           <Search size={21} color={t.ink2} />
         </Pressable>
+
+        <RecentNotes style={{ marginTop: 24 }} />
 
         <Memories list={diaries} style={{ marginTop: 22 }} />
 
